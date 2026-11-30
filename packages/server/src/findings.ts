@@ -53,6 +53,9 @@ import { requestLaneJobs } from "./authoring.js";
 import { workspaceLocation } from "./workflow-source.js";
 import { createRound, saveQuestion } from "./questionnaire/store.js";
 import { listWorkflowBindings } from "./workflows.js";
+import { findingQuestion, reportObservations } from "./drafting/report.js";
+import { reconcileDossier } from "./dossier.js";
+import { readWorkingRevision } from "./working-dossier-store.js";
 import { workingDossierBasis } from "./working-dossier.js";
 
 export interface FindingWorkContext {
@@ -153,7 +156,7 @@ export async function indexFindingReports(tx: Queryable, versionId: string) {
       coalesce(j.decision->'decision'->'laneOutput',j.review_result->'laneOutput',j.result->'laneOutput') as output,
       coalesce(j.review_result->'nodeGuidance',j.result->'nodeGuidance') as guidance
     from drafting_jobs j where j.workflow_version_id=$1 and j.lane_id is not null
-      and j.status in ('submitted','accepted','cancelled','rejected') and j.result_hash is not null
+      and j.status in ('claimed','submitted','accepted','cancelled','rejected') and j.result_hash is not null
       and not exists(select 1 from finding_report_versions indexed where indexed.job_id=j.id and indexed.revision_key=coalesce(j.decision->>'confirmationHash',j.review_hash,j.result_hash))
     order by j.created_at,j.id`,
     [versionId],
@@ -167,20 +170,7 @@ export async function indexFindingReports(tx: Queryable, versionId: string) {
       "insert into finding_report_versions values($1,$2,$3) on conflict do nothing",
       [row.id, row.revision_key, resultHash],
     );
-    const items = [row.output, row.guidance].flatMap((output) => {
-      if (!output) return [];
-      const findings = [
-        ...(output.findings ?? []),
-        ...(output.review?.findings ?? []),
-      ];
-      if (!findings.length && output.action)
-        findings.push({
-          severity: "important",
-          problem: output.action.requirement,
-          fix: output.action.prompt,
-        });
-      return findings.map((finding) => ({ finding, lane: output.lane }));
-    });
+    const items = reportObservations([row.output, row.guidance]);
     for (const [ordinal, { finding, lane }] of items.entries()) {
       const id = canonicalHash({ job: row.id, result: resultHash, ordinal });
       await tx.query(
@@ -288,6 +278,50 @@ function currentSubject(
         : (inputs.pkg.assembled_hash ?? inputs.pkg.scaffold_hash)
       : null;
   return { hash, fileCount: null };
+}
+export async function findingConversation(tx: Queryable, versionId: string) {
+  return (
+    await tx.query<{
+      id: string;
+      findingId: string;
+      personId: string;
+      action: "answer" | "defer" | "instruct";
+      text: string | null;
+      question: string;
+      fieldId: string | null;
+      pinsHash: string | null;
+      workRevision: number;
+      observationId: string;
+      jobId: string;
+    }>(
+      `select e.id,e.finding_id as "findingId",e.person_id as "personId",e.payload->>'action' as action,e.payload->>'text' as text,e.payload->>'question' as question,e.payload->>'fieldId' as "fieldId",e.payload->>'pinsHash' as "pinsHash",
+      (e.payload->>'workRevision')::int as "workRevision",e.payload->>'observationId' as "observationId",e.payload->>'jobId' as "jobId"
+    from finding_events e join authoring_findings f on f.id=e.finding_id where f.workflow_version_id=$1 and e.kind='agent-conversation'
+    order by (e.payload->>'sequence')::int,e.created_at,e.id`,
+      [versionId],
+    )
+  ).rows;
+}
+
+export function mapChatAnswers(
+  history: Awaited<ReturnType<typeof findingConversation>>,
+  pinsHash: string,
+) {
+  const latest = new Map<string, (typeof history)[number]>();
+  for (const entry of history)
+    if (entry.action !== "instruct")
+      latest.set(
+        canonicalHash([entry.findingId, entry.workRevision, entry.question]),
+        entry,
+      );
+  return [...latest.values()].flatMap((entry) =>
+    entry.action === "answer" &&
+    entry.fieldId &&
+    entry.text &&
+    entry.pinsHash === pinsHash
+      ? [{ id: entry.id, fieldId: entry.fieldId, text: entry.text }]
+      : [],
+  );
 }
 export async function readFindings(tx: Queryable, versionId: string) {
   await indexFindingReports(tx, versionId);
@@ -403,12 +437,47 @@ export async function readFindings(tx: Queryable, versionId: string) {
       roundId: string;
       questionId: string;
       workRevision: number;
+      state: string;
     }>(
-      `select e.finding_id as "findingId",e.payload->>'roundId' as "roundId",e.payload->>'questionId' as "questionId",(e.payload->>'workRevision')::int as "workRevision"
-     from finding_events e join authoring_findings f on f.id=e.finding_id where f.workflow_version_id=$1 and e.kind='question-drafted' order by e.created_at,e.id`,
+      `select e.finding_id as "findingId",e.payload->>'roundId' as "roundId",e.payload->>'questionId' as "questionId",(e.payload->>'workRevision')::int as "workRevision",q.state
+     from finding_events e join questions q on q.id=e.payload->>'questionId' join authoring_findings f on f.id=e.finding_id where f.workflow_version_id=$1 and e.kind='question-drafted' order by e.created_at,e.id`,
       [versionId],
     )
   ).rows;
+  const conversation = await findingConversation(tx, versionId);
+  const responses = new Map<string, (typeof conversation)[number]>();
+  for (const entry of conversation) {
+    if (entry.action !== "instruct")
+      responses.set(
+        canonicalHash([entry.findingId, entry.workRevision, entry.question]),
+        entry,
+      );
+  }
+  const manualQuestions = [...responses.values()].flatMap((entry) => {
+    if (
+      entry.action !== "defer" ||
+      !items.some(
+        (item) =>
+          item.id === entry.findingId &&
+          !item.dismissal &&
+          item.work_revision === entry.workRevision,
+      )
+    )
+      return [];
+    const question = questions.find(
+      (question) =>
+        question.findingId === entry.findingId &&
+        question.workRevision === entry.workRevision,
+    );
+    if (
+      question &&
+      ["confirmed", "withdrawn", "deferred", "followed-up"].includes(
+        question.state,
+      )
+    )
+      return [];
+    return [{ ...entry, questionId: question?.questionId ?? null }];
+  });
   const hash = canonicalHash({
     package: inputs.pkg?.id,
     findings: items.map((row) => [
@@ -421,6 +490,9 @@ export async function readFindings(tx: Queryable, versionId: string) {
     work: work.map((w) => [w.id, w.revision]),
     existingRepairs,
     questions,
+    ...(conversation.length && {
+      conversation: conversation.map((entry) => entry.id),
+    }),
   });
   return {
     hash,
@@ -437,6 +509,8 @@ export async function readFindings(tx: Queryable, versionId: string) {
         }),
       ) ?? [],
     findings: items,
+    conversation,
+    manualQuestions,
     observations,
     work,
     existingRepairs,
@@ -478,6 +552,11 @@ export async function findingHandoff(
     status: item.status,
     disposition: item.disposition,
     subjectHash: item.subjectHash,
+    conversation: view.conversation.filter(
+      (entry) =>
+        entry.findingId === item.id &&
+        entry.workRevision === item.work_revision,
+    ),
     observations: observations
       .filter((o) => o.finding_ids.includes(item.id))
       .map((o) => ({
@@ -575,8 +654,10 @@ export async function findingGate(
   gate: "assembly" | "review",
 ) {
   const view = await readFindings(tx, versionId);
+  const manual = new Set(view.manualQuestions.map((entry) => entry.findingId));
   const current = view.findings.filter(
-    (finding) => finding.reviewed && !finding.dismissal,
+    (finding) =>
+      (finding.reviewed || manual.has(finding.id)) && !finding.dismissal,
   );
   return {
     hash: current.length
@@ -593,8 +674,8 @@ export async function findingGate(
       .filter((finding) =>
         findingBlocksGate(
           finding.disposition,
-          finding.reviewed,
-          finding.status,
+          finding.reviewed || manual.has(finding.id),
+          manual.has(finding.id) ? "open" : finding.status,
           gate,
         ),
       )
@@ -629,14 +710,16 @@ async function event(
   kind: string,
   payload: unknown,
 ) {
+  const eventId = deps.ids.next();
   await tx.query("insert into finding_events values($1,$2,$3,$4,$5,$6)", [
-    deps.ids.next(),
+    eventId,
     id,
     kind,
     actor.personId,
     JSON.stringify(payload),
     deps.clock.now(),
   ]);
+  return eventId;
 }
 function ids(value: unknown, maximum = 100): string[] {
   if (
@@ -771,6 +854,106 @@ async function group(
   await event(tx, deps, actor, id, "reviewed", { observationIds, disposition });
   return id;
 }
+export async function recordFindingResponse(
+  tx: Queryable,
+  deps: ServiceDependencies,
+  actor: DraftingActor,
+  job: DraftingJobRow,
+  entry: { findingId: string; observationId: string },
+  response: unknown,
+  text: unknown,
+  view: Awaited<ReturnType<typeof readFindings>>,
+) {
+  const versionId = job.workflow_version_id;
+  const observation = view.observations.find(
+    (report) =>
+      report.id === entry.observationId &&
+      report.job_id === job.id &&
+      report.current,
+  );
+  const item = view.findings.find(
+    (finding) => finding.id === entry.findingId && !finding.dismissal,
+  );
+  if (!item || !observation?.finding_ids.includes(item.id))
+    throw new RequestError(
+      409,
+      "This finding changed. Read the current job assessment.",
+    );
+  if (response !== "answer" && response !== "defer" && response !== "instruct")
+    throw new RequestError(
+      400,
+      "Choose an answer, a manual deferral, or an instruction.",
+    );
+  if (response !== "instruct" && item.disposition?.route !== "question")
+    throw new RequestError(400, "Choose a human question to answer or defer.");
+  if (
+    response !== "defer" &&
+    (typeof text !== "string" || !text.trim() || text.length > 20000)
+  )
+    throw new RequestError(
+      400,
+      "Supply the Engineer's exact answer or instruction.",
+    );
+  const question = findingQuestion(
+    item.disposition?.acceptance ?? observation.finding.problem,
+    [observation.finding.fix, observation.finding.problem],
+  );
+  const target = item.disposition?.target;
+  const workflowField = WORKING_DOSSIER_FIELDS.workflow.find(
+    (field) => target === "/topics/" + field.key,
+  );
+  const fieldId = workflowField
+    ? "workflow/workflow/" + workflowField.key
+    : target && /^(workflow|skill|node|interface)\//u.test(target)
+      ? target
+      : null;
+  const payload = {
+    sequence: item.revision + 1,
+    fieldId,
+    pinsHash:
+      job.context_bundle.authoring?.plan.semanticDossier?.workingDossier
+        ?.pinsHash ?? null,
+    question,
+    action: response,
+    text: response === "defer" ? null : text,
+    observationId: observation.id,
+    jobId: job.id,
+    workRevision: item.work_revision,
+  };
+  await tx.query(
+    "update authoring_findings set revision=revision+1 where id=$1",
+    [item.id],
+  );
+  const eventId = await event(
+    tx,
+    deps,
+    actor,
+    item.id,
+    "agent-conversation",
+    payload,
+  );
+  if (response !== "instruct") {
+    const previousAnswers = new Set(
+      view.conversation
+        .filter(
+          (entry) => entry.findingId === item.id && entry.action === "answer",
+        )
+        .map((entry) => entry.id),
+    );
+    if (
+      previousAnswers.size &&
+      Object.values(
+        (await readWorkingRevision(tx, versionId))?.content.fields ?? {},
+      ).some(
+        (field) =>
+          field.chatAnswerId && previousAnswers.has(field.chatAnswerId),
+      )
+    )
+      await reconcileDossier(tx, deps, actor, versionId);
+  }
+  return { id: eventId, findingId: item.id, ...payload };
+}
+
 export async function findingCommand(
   tx: Queryable,
   deps: ServiceDependencies,
@@ -891,12 +1074,25 @@ export async function findingCommand(
     response = { jobId: job.id };
   } else if (value.action === "ask-expert") {
     const item = view.findings.find((f) => f.id === value.findingId);
+    const manual = view.manualQuestions.find(
+      (entry) =>
+        entry.findingId === item?.id &&
+        (!value.manualId || entry.id === value.manualId),
+    );
+    if (value.manualId && !manual)
+      throw new RequestError(
+        409,
+        "This manual question changed. Reload Questionnaire.",
+      );
     if (
       !item ||
       item.dismissal ||
       item.disposition?.route !== "question" ||
-      !view.observations.some(
-        (o) => o.current && o.finding_ids.includes(item.id),
+      !(
+        manual ||
+        view.observations.some(
+          (o) => o.current && o.finding_ids.includes(item.id),
+        )
       )
     )
       throw new RequestError(
@@ -906,7 +1102,13 @@ export async function findingCommand(
     const prior = view.questions.find(
       (q) => q.findingId === item.id && q.workRevision === item.work_revision,
     );
-    if (prior) response = prior;
+    if (prior)
+      response = {
+        findingId: prior.findingId,
+        roundId: prior.roundId,
+        questionId: prior.questionId,
+        workRevision: prior.workRevision,
+      };
     else {
       const reference = item.disposition.target;
       const basis = await workingDossierBasis(tx, versionId);
@@ -927,15 +1129,11 @@ export async function findingCommand(
           observation.current && observation.finding_ids.includes(item.id),
       );
       const questionText =
-        [
+        manual?.question ??
+        findingQuestion(
           item.disposition.acceptance,
-          ...observations.flatMap(({ finding }) => [
-            finding.fix,
-            finding.problem,
-          ]),
-        ]
-          .map((text) => text?.match(/^[\s\S]*[?？]/u)?.[0]?.trim())
-          .find(Boolean) ?? item.disposition.acceptance;
+          observations.flatMap(({ finding }) => [finding.fix, finding.problem]),
+        );
       const bindings = await listWorkflowBindings(tx, workflowId);
       const role = bindings.some((binding) => binding.role === "Field expert")
         ? "Field expert"
@@ -998,7 +1196,7 @@ export async function findingCommand(
   ]);
   return response;
 }
-async function dispatchFindingWork(
+export async function dispatchFindingWork(
   tx: Queryable,
   deps: ServiceDependencies,
   actor: DraftingActor,
@@ -1007,6 +1205,7 @@ async function dispatchFindingWork(
   value: Record<string, unknown>,
   view: Awaited<ReturnType<typeof readFindings>>,
   config: ServiceConfig,
+  draftFromSession = false,
 ) {
   const selected = ids(value.findingIds, Infinity).map((id) =>
     view.findings.find((f) => f.id === id),
@@ -1089,7 +1288,7 @@ async function dispatchFindingWork(
       assignments.push(remaining.slice(start, start + 100));
   } else {
     for (const item of items) {
-      if (!item.reviewed || !item.disposition)
+      if ((!item.reviewed && !draftFromSession) || !item.disposition)
         throw new RequestError(
           409,
           "Review the finding disposition before dispatch",
@@ -1833,41 +2032,12 @@ export async function acceptFindingResult(
     "implementation" in result &&
     result.implementation.changes.length
   ) {
-    const inputs = await packageInputs(tx, version);
-    for (const change of result.implementation.changes) {
-      const existing = inputs.files.find(
-        (f) => f.path.toLowerCase() === change.path.toLowerCase(),
-      );
-      if (
-        (existing?.hash ?? null) !== change.previousHash ||
-        (existing && existing.path !== change.path)
-      )
-        throw new RequestError(
-          409,
-          "The package file changed. Dispatch a fresh implementation job.",
-        );
-      if (change.content === null)
-        await tx.query(
-          "delete from package_implementation_files where workflow_version_id=$1 and path=$2",
-          [version, change.path],
-        );
-      else
-        await tx.query(
-          "insert into package_implementation_files values($1,$2,$3,$4,$5) on conflict(workflow_version_id,path) do update set content=excluded.content,hash=excluded.hash,job_id=excluded.job_id",
-          [
-            version,
-            change.path,
-            change.content,
-            digest(change.content),
-            job.id,
-          ],
-        );
-    }
-    await invalidateGeneratedPackage(
+    await writeWorkingFiles(
       tx,
       deps,
       actor,
-      version,
+      job,
+      result,
       "Reviewed package implementation changed. Regenerate to include the adopted files.",
     );
   }
@@ -1887,15 +2057,6 @@ export async function acceptFindingResult(
     const { hash: subjectHash } = currentSubject(item!, inputs, removed);
     if ("verification" in result && subjectHash !== work.subjectHash)
       throw new RequestError(409, "The verified target has changed");
-    if (
-      "implementation" in result &&
-      result.implementation.changes.length &&
-      !work.sourcePin
-    )
-      await tx.query(
-        "update authoring_findings set adopted_hash=$2,verified_hash=null,revision=revision+1 where id=$1",
-        [item!.id, subjectHash],
-      );
     if ("verification" in result)
       await tx.query(
         "update authoring_findings set verified_hash=$2,verified_protocol_hash=$3,verified_requirement_hash=$4,revision=revision+1 where id=$1",
@@ -1913,5 +2074,74 @@ export async function acceptFindingResult(
       subjectHash,
       resultHash: canonicalHash(result),
     });
+  }
+}
+
+export async function writeWorkingFiles(
+  tx: Queryable,
+  deps: ServiceDependencies,
+  actor: DraftingActor,
+  job: DraftingJobRow,
+  result: Extract<DraftResult, { implementation: unknown }>,
+  reason: string,
+) {
+  const version = job.workflow_version_id;
+  if (
+    !job.context_bundle.findingWork ||
+    job.context_bundle.findingWork.sourcePin ||
+    !result.implementation.changes.length
+  )
+    throw new RequestError(
+      400,
+      "Choose a package implementation job with a saved file change.",
+    );
+  validateFindingResult(job, result);
+  const inputs = await packageInputs(tx, version);
+  for (const change of result.implementation.changes) {
+    const existing = inputs.files.find(
+      (f) => f.path.toLowerCase() === change.path.toLowerCase(),
+    );
+    if (
+      (existing?.hash ?? null) !== change.previousHash ||
+      (existing && existing.path !== change.path)
+    )
+      throw new RequestError(
+        409,
+        "The package file changed. Dispatch a fresh implementation job.",
+      );
+    if (change.content === null)
+      await tx.query(
+        "delete from package_implementation_files where workflow_version_id=$1 and path=$2",
+        [version, change.path],
+      );
+    else
+      await tx.query(
+        "insert into package_implementation_files values($1,$2,$3,$4,$5) on conflict(workflow_version_id,path) do update set content=excluded.content,hash=excluded.hash,job_id=excluded.job_id",
+        [version, change.path, change.content, digest(change.content), job.id],
+      );
+  }
+  await invalidateGeneratedPackage(tx, deps, actor, version, reason);
+  const after = await packageInputs(tx, version);
+  try {
+    validatePackageImplementationFiles(after.files);
+  } catch (error) {
+    throw new RequestError(409, String(error));
+  }
+  const targets = (
+    await tx.query<FindingRow>(
+      "select * from authoring_findings where workflow_version_id=$1 and id=any($2::text[])",
+      [version, job.context_bundle.findingWork.findingIds],
+    )
+  ).rows;
+  for (const target of targets) {
+    const removed = result.implementation.changes.some(
+      (change) =>
+        change.content === null && change.path === target.disposition?.target,
+    );
+    const { hash } = currentSubject(target, after, removed);
+    await tx.query(
+      "update authoring_findings set adopted_hash=$2,verified_hash=null,revision=revision+1 where id=$1",
+      [target.id, hash],
+    );
   }
 }

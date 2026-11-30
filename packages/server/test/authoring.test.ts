@@ -1183,8 +1183,8 @@ it("offers only current Wave lanes as bounded Agent jobs and keeps submitted out
   ]);
   for (const job of jobs) {
     const { prompt } = await call(`${base}/drafting-jobs/${job.id}/prompt`);
-    expect(prompt).toContain("After saving the final draft, call finish_job");
-    expect(prompt).toContain("I authorize this handoff for the final draft");
+    expect(prompt).toContain("Ask each unresolved question here");
+    expect(prompt).toContain("Ask me before ending the session");
   }
   const script = jobs.find((j: any) => j.laneId === "script");
   const { secret } = await call(
@@ -1204,7 +1204,7 @@ it("offers only current Wave lanes as bounded Agent jobs and keeps submitted out
     secret,
   );
   expect(claimed.instructions).toContain(
-    "The person's copied dispatch prompt can authorize finish_job after the final verified save.",
+    "Only finish when the Engineer asks to hand off a ready draft.",
   );
   expect(claimed.contextBundle.authoring).toMatchObject({
     lane: "script",

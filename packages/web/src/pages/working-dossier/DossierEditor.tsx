@@ -219,6 +219,11 @@ export function DossierEditor({
             fields: {
               [field.id]: {
                 state: values.state,
+                ...(previous?.chatAnswerId &&
+                  values.state === "decision" &&
+                  value === previous.value && {
+                    chatAnswerId: previous.chatAnswerId,
+                  }),
                 ...(value ? { value } : {}),
                 ...(values.reason?.trim()
                   ? { reason: values.reason.trim() }

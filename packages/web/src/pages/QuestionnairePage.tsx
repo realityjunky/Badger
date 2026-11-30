@@ -109,6 +109,11 @@ export function QuestionnairePage() {
   const roundsContentId = useId();
   const headingTarget = useOutletContext<HTMLDivElement | null>();
   const [busy, setBusy] = useState(false);
+  const [manualDraft, setManualDraft] = useState<{
+    id: string;
+    findingId: string;
+    question: string;
+  } | null>(null);
   const [newRound, setNewRound] = useState(false);
   const [roundTitle, setRoundTitle] = useState("");
   const [questionSeed, setQuestionSeed] = useState<QuestionContent>();
@@ -864,6 +869,73 @@ export function QuestionnairePage() {
             data-testid="main-pane"
             aria-label={t("questionnaire.thread")}
           >
+            {!!workflowView?.manualFindingQuestions?.length && !editing && (
+              <section aria-label={t("finding.manual")}>
+                <h3>{t("finding.manual")}</h3>
+                <ul>
+                  {workflowView.manualFindingQuestions.map((item) => (
+                    <li key={item.id}>
+                      {item.question}{" "}
+                      {item.questionId ? (
+                        <Link
+                          to={
+                            "/questionnaire/questions/" +
+                            encodeURIComponent(item.questionId)
+                          }
+                        >
+                          {t("finding.openManual")}
+                        </Link>
+                      ) : (
+                        <Button onClick={() => setManualDraft(item)}>
+                          {t("finding.prepareManual")}
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            <Modal
+              title={t("finding.prepareManual")}
+              open={!!manualDraft}
+              confirmLoading={busy}
+              okText={t("finding.prepareManual")}
+              onCancel={() => setManualDraft(null)}
+              onOk={() =>
+                void run(async () => {
+                  if (!manualDraft || !workflowView) return;
+                  const endpoint =
+                    "/workflows/" +
+                    encodeURIComponent(workflowView.workflow.id) +
+                    "/versions/" +
+                    encodeURIComponent(workflowView.version.id) +
+                    "/package/findings";
+                  const { hash } = await questionnaireRequest<{ hash: string }>(
+                    basePath,
+                    endpoint,
+                  );
+                  const draft = await questionnaireRequest<{
+                    questionId: string;
+                  }>(basePath, endpoint, "POST", {
+                    action: "ask-expert",
+                    findingId: manualDraft.findingId,
+                    manualId: manualDraft.id,
+                    confirmed: true,
+                    hash,
+                    requestId: crypto.randomUUID(),
+                  });
+                  setManualDraft(null);
+                  navigate(
+                    "/questionnaire/questions/" +
+                      encodeURIComponent(draft.questionId),
+                  );
+                })
+              }
+            >
+              <p>{manualDraft?.question}</p>
+              <p>{t("finding.manualEffect")}</p>
+              {failure && <Alert type="error" title={failure} />}
+            </Modal>
             {view && path && compose && editing ? (
               <QuestionComposer
                 key={

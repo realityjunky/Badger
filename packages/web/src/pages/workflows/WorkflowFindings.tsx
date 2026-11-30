@@ -1,3 +1,4 @@
+import { DraftAssessment } from "../../components/DraftAssessment.js";
 import {
   Alert,
   Button,
@@ -192,7 +193,12 @@ export function WorkflowFindings({
       const reports = reportsFor(item);
       if (writerJob)
         return reports.some((report) => report.job_id === writerJob);
-      if (item.id === requestedId || item.reviewed) return true;
+      if (
+        item.id === requestedId ||
+        item.reviewed ||
+        view?.manualQuestions?.some((entry) => entry.findingId === item.id)
+      )
+        return true;
       return (
         reports.some(
           (report) =>
@@ -630,7 +636,11 @@ export function WorkflowFindings({
             renderItem={(item) => {
               const reports = reportsFor(item),
                 route = item.disposition?.route;
-              const current = reports.some((report) => report.current);
+              const current =
+                reports.some((report) => report.current) ||
+                !!view.manualQuestions?.some(
+                  (entry) => entry.findingId === item.id,
+                );
               const here = reports.some(
                 (report) => report.package_id === view.packageId,
               );
@@ -804,6 +814,26 @@ export function WorkflowFindings({
                           />
                         )}
                     </Space>
+                    {view.conversation
+                      ?.filter(
+                        (entry) =>
+                          entry.findingId === item.id &&
+                          entry.workRevision === item.work_revision,
+                      )
+                      .map((entry) => (
+                        <p key={entry.id}>
+                          <strong>
+                            {t(
+                              entry.action === "defer"
+                                ? "finding.manual"
+                                : entry.action === "answer"
+                                  ? "finding.chatAnswer"
+                                  : "finding.chatInstruction",
+                            )}
+                          </strong>
+                          {entry.text && " · " + entry.text}
+                        </p>
+                      ))}
                     <FindingReports
                       reports={reports}
                       packageId={view.packageId}
@@ -1137,6 +1167,13 @@ export function WorkflowFindings({
         onOk={() => void perform(accept)}
         confirmLoading={busy}
       >
+        {review && (
+          <DraftAssessment
+            basePath={basePath}
+            jobPath={reviewPath}
+            revision={review.revision}
+          />
+        )}
         {review && (
           <FindingWorkResult
             job={review}

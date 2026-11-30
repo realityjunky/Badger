@@ -1,3 +1,4 @@
+import { DraftAssessment } from "../../components/DraftAssessment.js";
 import { Alert, Button, Collapse, Input, Modal, Space, Table, Tag } from "antd";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -796,6 +797,13 @@ export function WorkflowAuthoring({
         width={860}
       >
         {!decision && dialogAlert}
+        {canManage && review && (
+          <DraftAssessment
+            basePath={basePath}
+            jobPath={path + "/drafting-jobs/" + encodeURIComponent(review.id)}
+            revision={review.revision}
+          />
+        )}
         {canReviewSelected && review?.result?.nodeGuidance && (
           <Alert type="info" showIcon title={t("mapping.writerFollowUp")} />
         )}

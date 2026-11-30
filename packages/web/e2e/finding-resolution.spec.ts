@@ -232,6 +232,73 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
       200,
       secret,
     );
+    const reference = jobs.find(
+      (entry: { laneId: string }) => entry.laneId === "reference",
+    );
+    const referencePath = jobPath + reference.id;
+    const referenceClaim = await call(
+      referencePath + "/claim",
+      "POST",
+      { revision: reference.revision },
+      engineer,
+      200,
+      secret,
+    );
+    const lease = {
+      leaseId: referenceClaim.job.lease.id,
+      contextHash: referenceClaim.job.contextHash,
+    };
+    const question = "Who should record the final workbook?";
+    const { assessment } = await call(
+      referencePath + "/submit",
+      "POST",
+      {
+        ...lease,
+        keepClaim: true,
+        result: {
+          laneOutput: {
+            schemaVersion: 2,
+            lane: "reference",
+            status: "BLOCKED",
+            summary: question,
+            semanticDossierHash:
+              referenceClaim.contextBundle.authoring.plan.semanticDossierHash,
+            findings: [
+              {
+                severity: "important",
+                problem: question,
+                disposition: {
+                  route: "question",
+                  subject: "Workbook owner",
+                  target: "/topics/guardrails",
+                  authority: "The workflow owner determines this.",
+                  acceptance: question,
+                },
+              },
+            ],
+          },
+        },
+      },
+      engineer,
+      200,
+      secret,
+    );
+    const [reported] = assessment.findings;
+    await call(
+      referencePath + "/respond",
+      "POST",
+      {
+        ...lease,
+        assessmentHash: assessment.assessmentHash,
+        requestId: "manual-workbook",
+        action: "defer",
+        findingId: reported.findingId,
+        observationId: reported.observationId,
+      },
+      engineer,
+      200,
+      secret,
+    );
     await call(
       jobPath + assignment.id + "/submit",
       "POST",
@@ -274,6 +341,27 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
         (finding: { status: string }) => finding.status === "awaiting-evidence",
       ),
     ).toBe(true);
+    const [, , workflowId, , versionId] = base.split("/");
+    await page.goto(
+      service.baseUrl +
+        "/questionnaire?workflow=" +
+        workflowId +
+        "&version=" +
+        versionId,
+    );
+    const manual = page.getByRole("region", {
+      name: "Questions deferred from chat",
+    });
+    await expect(manual.getByText(question, { exact: false })).toBeVisible();
+    await manual.getByRole("button", { name: "Draft this question" }).click();
+    await page
+      .getByRole("dialog", { name: "Draft this question" })
+      .getByRole("button", { name: "Draft this question" })
+      .click();
+    await expect(page).toHaveURL(/questionnaire\/questions\//);
+    await expect(
+      page.getByRole("button", { name: "Revise question" }),
+    ).toBeVisible();
   } finally {
     await page.close();
     await service.close();

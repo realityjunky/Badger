@@ -313,15 +313,23 @@ export class LocalWorkingDossiers {
       throw new Error(
         "The working dossier edit exceeds 512 KiB. Split it into smaller saves.",
       );
-    const { revision, savedRevision, pinsHash, reviewUrl } =
-      await this.api.request<WorkingDossierView>(
-        dossierPath(input),
-        "PATCH",
-        edit,
-      );
+    const {
+      revision,
+      savedRevision,
+      pinsHash,
+      reviewUrl,
+      readiness,
+      questions,
+    } = await this.api.request<WorkingDossierView>(
+      dossierPath(input),
+      "PATCH",
+      edit,
+    );
     return {
       revision,
       savedRevision,
+      readiness,
+      questions,
       pinsHash,
       reviewUrl: new URL(reviewUrl, `${this.api.url}/`).href,
     };

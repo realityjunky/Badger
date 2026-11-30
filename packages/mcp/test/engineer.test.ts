@@ -146,6 +146,26 @@ it("opens an Engineer's working dossier job for the exact checked pins", async (
   expect(names.filter((name) => name.includes("working_dossier"))).toEqual([]);
 });
 
+it("saves an Engineer-directed successor on the server and keeps the source pin explicit", async () => {
+  const { base, context, skill, preview } = await pinCatalog();
+  const client = await connect();
+  const edit = {
+    ...context,
+    skillId: skill.id,
+    baseHash: preview.hash,
+    changes: [{ path: "references/check.md", content: "Check the report.\n" }],
+  };
+  const candidate = await call(client, "edit_skill_files", edit);
+  const saved = await call(client, "edit_skill_files", { ...edit, save: true });
+  expect(saved.version.hash).toBe(candidate.preview.hash);
+  expect((await request(base)).pins[0].hash).toBe(preview.hash);
+  expect(
+    saved.version.inventory.some(
+      (f: { path: string }) => f.path === "references/check.md",
+    ),
+  ).toBe(true);
+});
+
 it("uses exact pinned bytes for matching, modified, missing, and empty Skill files", async () => {
   const longPath = `references/${"x".repeat(251)}.txt`;
   const bundled = {
@@ -293,7 +313,7 @@ it("saves a partial dossier from the MCP, replays its edit, and refuses a stale 
     ...context,
     folder: sources.folder,
   });
-  expect(saved).toEqual({
+  expect(saved).toMatchObject({
     revision: 1,
     savedRevision: 1,
     pinsHash,
@@ -316,7 +336,19 @@ it("saves a partial dossier from the MCP, replays its edit, and refuses a stale 
     ...context,
     edit,
   });
-  expect(replay).toEqual({ ...saved, revision: 2 });
+  expect(replay).toMatchObject({
+    savedRevision: saved.savedRevision,
+    pinsHash,
+    revision: 2,
+    reviewUrl: saved.reviewUrl,
+  });
+  expect(replay.readiness.flatMap((topic: any) => topic.blockers)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        message: expect.stringContaining("Which team prepares notices?"),
+      }),
+    ]),
+  );
   const stale = await client.callTool({
     name: "save_working_dossier",
     arguments: { ...context, edit: { ...edit, editId: "stale-edit" } },
@@ -594,6 +626,7 @@ it("uploads a scripted Skill without declarations and drafts effects from the ha
   });
   expect(submitted).toMatchObject({
     requiresPerson: false,
+    assessment: { state: "ready-for-handoff", revision: expect.any(Number) },
     job: { status: "claimed", result: { scriptEffects: [suggestion] } },
   });
   const revisedResult = {
@@ -636,6 +669,14 @@ it("uploads a scripted Skill without declarations and drafts effects from the ha
     currentResultHash: canonicalHash(revisedResult),
     currentResultPath: "review.result",
   });
+  const status = await call(client, "job_assessment", context);
+  expect(status.assessment.resultHash).toBe(revised.job.currentResultHash);
+  const waited = await call(client, "job_assessment", {
+    ...context,
+    since: status.assessment.assessmentHash,
+    waitSeconds: 0,
+  });
+  expect(waited.changed).toBe(false);
   const finished = await call(client, "finish_job", {
     ...context,
     folder: claim.folder,

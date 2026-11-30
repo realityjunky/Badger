@@ -6,6 +6,7 @@ export interface DraftingSession {
   jobId: string;
   leaseId: string;
   contextHash: string;
+  assessmentHash?: string;
 }
 
 export class LocalDraftingSessions {
@@ -30,6 +31,16 @@ export class LocalDraftingSessions {
   remember(session: DraftingSession) {
     if (this.closing) throw new Error("The drafting session is closing");
     this.active.set(this.path(session), session);
+  }
+
+  assessed(session: DraftingSession, hash: string) {
+    const owned = this.active.get(this.path(session));
+    if (owned?.leaseId === session.leaseId) owned.assessmentHash = hash;
+  }
+  lastAssessment(session: DraftingSession) {
+    return this.owns(session)
+      ? this.active.get(this.path(session))?.assessmentHash
+      : undefined;
   }
 
   owns(session: DraftingSession) {

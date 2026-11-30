@@ -8,6 +8,14 @@ import { promptsEn, promptsZh } from "./prompts.js";
  * keep the language they were written in; only the interface is translated.
  */
 const en = {
+  "finding.manual": "Questions deferred from chat",
+  "finding.openManual": "Open question",
+  "finding.prepareManual": "Draft this question",
+  "finding.manualEffect":
+    "Creating the round can withdraw a candidate whose inputs change. Review the draft before publishing.",
+  "finding.chatAnswer": "Engineer’s answer in chat",
+  "finding.chatInstruction": "Engineer’s instruction",
+  "finding.handoff": "Server assessment",
   ...promptsEn,
   ...effectsEn,
   ...documentationEn,
@@ -1877,6 +1885,14 @@ const en = {
 export type MessageId = keyof typeof en;
 
 const zh: Record<MessageId, string> = {
+  "finding.manual": "从对话转交的问题",
+  "finding.openManual": "打开问题",
+  "finding.prepareManual": "起草这个问题",
+  "finding.manualEffect":
+    "创建轮次可能会撤回输入已变化的候选包。请先审核草稿再发布。",
+  "finding.chatAnswer": "工程师在对话中的回答",
+  "finding.chatInstruction": "工程师的指示",
+  "finding.handoff": "服务器评估",
   ...promptsZh,
   ...effectsZh,
   ...documentationZh,

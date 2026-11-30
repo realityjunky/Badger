@@ -171,7 +171,7 @@ export const documentationEn = {
     "Once the required authoring evidence is current, choose Assemble package and confirm the preview. Use the assembled package's exact hash for Evaluation.",
   "documentation.findings.title": "Working through package findings",
   "documentation.findings.list":
-    "Open Build and release → Package → Findings or Workflow mapping → Package findings. Filter Where to act to see one destination, such as Questionnaire. Start with one finding. Suggested means the writer has proposed it for review. Where to act shows who or what can change it. What should happen gives the result to check. A report without a destination goes to the agent for a suggestion.",
+    "Copy the Package writer’s Agent prompt to work on its findings in chat. Badger returns an assessment after each save. Answer questions in chat or say “Defer to Questionnaire” to create a manual task. To review the same report in the dashboard, open Build and release → Package → Findings or Workflow mapping → Package findings. Filter Where to act to see one destination, such as Questionnaire. Start with one finding. Suggested means the writer has proposed it for review. Where to act shows who or what can change it. What should happen gives the result to check. A report without a destination goes to the agent for a suggestion.",
   "documentation.findings.lanes":
     "Expand Source reports to see who raised an issue, the original wording and the evidence. Each report starts numbering its own items at 1. The report, build and version identify the source. Include earlier builds shows older suggestions. The Package writer supplies entry and Skill Core guidance. In a mapped build the generator supplies Script and Reference materials. Reports from older builds keep their original lanes. Any lane can raise an issue about a source Skill, a map rule or missing code.",
   "documentation.findings.group":
@@ -187,7 +187,7 @@ export const documentationEn = {
   "documentation.findings.due":
     "When proof is needed tells you whether to collect evidence before assembly, release review or the affected Run step. A Run receipt can only come from an actual Run. The map and package must still contain the rule and any required implementation. A writer report marked BLOCKED or containing an important or critical finding holds the writer handoff. Review the rule or ask the writer to revise its draft against the evidence.",
   "documentation.questionnaire.findingTarget":
-    "On the finding choose Draft question. Read the effect, then choose Save draft and open Questionnaire. An open question changes readiness and can withdraw the current candidate and cancel its pending authoring jobs. Open in Questionnaire returns to an existing question. In Questionnaire → Questions, choose Revise question before publishing the round. Check the question text, Topic and Assignees. Under Targets set Target type to Dossier field and choose the Target reference. A recognized map field is prefilled. For a decision about continuing, choose Guardrails and Workflow · Workflow guardrails. For send-back rules, choose Recovery policy and Workflow · Workflow recovery. For visit limits, choose Bounded cycles and Workflow · Bounded cycles. The topic and field must match. Save question, then choose Review round and Publish round.",
+    "On the finding choose Draft question. Read the effect, then choose Save draft and open Questionnaire. Deferring in chat first puts the question in Questionnaire → Questions deferred from chat. The candidate changes when you open a formal round and save its draft. An open question changes readiness and can withdraw the current candidate and cancel its pending authoring jobs. Open in Questionnaire returns to an existing question. In Questionnaire → Questions, choose Revise question before publishing the round. Check the question text, Topic and Assignees. Under Targets set Target type to Dossier field and choose the Target reference. A recognized map field is prefilled. For a decision about continuing, choose Guardrails and Workflow · Workflow guardrails. For send-back rules, choose Recovery policy and Workflow · Workflow recovery. For visit limits, choose Bounded cycles and Workflow · Bounded cycles. The topic and field must match. Save question, then choose Review round and Publish round.",
   "documentation.questionnaire.findingReview":
     "The assignee submits an answer. The Engineer opens that question, chooses the Confirmed resolution, reviews the facts and their answer revisions, then chooses Review resolution → Sign off. The signed-off answer can now be cited in its linked map field. Apply any rule or route changes in Workflow mapping and build one candidate after the edits. When the existing rule already covers the answer, give the writer the citation and revise its saved draft.",
   "documentation.workflows.findings.title": "Lane reports and follow-up work",
@@ -508,7 +508,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
     "所需创作证据均为当前状态后，选择“组装软件包”并确认预览。评估时使用组装后软件包的确切哈希。",
   "documentation.findings.title": "处理工作流包问题",
   "documentation.findings.list":
-    "打开“构建与发布 → 工作流包 → 问题”或“工作流映射 → 工作流包问题”。可按“处理位置”筛出问卷等相应工作。每条问题只需读一次。“建议”表示编写 Agent 提出了这条问题。“处理位置”说明应在哪里处理；“预期结果”说明怎样算做好。尚未分配去向的问题可交给 Agent 建议。",
+    "复制工作流包编写任务的 Agent 提示词，即可在对话中处理问题。每次保存后，Badger 都会返回评估。直接在对话中回答，或明确要求“转到问卷”，即可留下手工处理任务。也可打开“构建与发布 → 工作流包 → 问题”或“工作流映射 → 工作流包问题”查看报告。可按“处理位置”筛出问卷等相应工作。每条问题只需读一次。“建议”表示编写 Agent 提出了这条问题。“处理位置”说明应在哪里处理；“预期结果”说明怎样算做好。尚未分配去向的问题可交给 Agent 建议。",
   "documentation.findings.lanes":
     "展开“来源报告”可查看提出者、原文和证据。每份报告都从 1 开始编号，报告、构建及版本标明出处。选择“包含较早构建”可显示旧建议。映射构建中，编写 Agent 编写入口和 Skill Core 节点指引，生成器提供 Script 和 Reference 材料。旧报告保留原分道。任何分道都可能指出来源 Skill、映射规则或代码的问题。",
   "documentation.findings.group":
@@ -524,7 +524,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.findings.due":
     "“需要证据的时间”说明应在组装、发布审核还是运行相应步骤时取得证据。运行回执来自实际运行；规则和必要实现须先写入映射及工作流包。编写报告为 BLOCKED 或仍有重要、严重问题时，交接会暂停。请核对规则或让编写 Agent 依据证据修改草稿。",
   "documentation.questionnaire.findingTarget":
-    "在问题上点击“起草问题”，阅读提示后选择“保存草稿并打开问卷”。新增待解决的问题会影响就绪状态，可能撤回当前候选包并取消其待处理编写任务。已有草稿则点击“在问卷中打开”。在“问卷 → 问题”选择“修订问题”，在发布轮次之前核对正文、主题和回答人。在“对象”中把“对象类型”设为“档案字段”，选择“对象标识”。可识别的映射字段会预填。有关是否能继续的决定选约束主题及 Workflow · Workflow guardrails；退回规则选恢复策略及 Workflow · Workflow recovery；访问次数选有界循环及 Workflow · Bounded cycles。主题和字段必须匹配。保存问题，再审核并发布轮次。",
+    "在问题上点击“起草问题”，阅读提示后选择“保存草稿并打开问卷”。在对话里转交问题时，可先在“问卷 → 从对话转交的问题”中找到它。保存正式问卷草稿后，新增待解决的问题会影响就绪状态，可能撤回当前候选包并取消其待处理编写任务。已有草稿则点击“在问卷中打开”。在“问卷 → 问题”选择“修订问题”，在发布轮次之前核对正文、主题和回答人。在“对象”中把“对象类型”设为“档案字段”，选择“对象标识”。可识别的映射字段会预填。有关是否能继续的决定选约束主题及 Workflow · Workflow guardrails；退回规则选恢复策略及 Workflow · Workflow recovery；访问次数选有界循环及 Workflow · Bounded cycles。主题和字段必须匹配。保存问题，再审核并发布轮次。",
   "documentation.questionnaire.findingReview":
     "回答人提交答案后，工程师打开同一问题，选择“已确认”，核对事实及其引用的答案版本，再选择“审阅结论 → 签字确认”。映射字段现在可以引用该答案。在工作流映射中更新有变化的规则或路线，再统一构建候选包。如果已有规则已覆盖答案，可把依据交给编写 Agent 修改已保存的草稿。",
   "documentation.workflows.findings.title": "通道报告与后续工作",

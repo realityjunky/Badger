@@ -1,3 +1,4 @@
+import { findingConversation, mapChatAnswers } from "./findings.js";
 import {
   applyWorkingDossierEdit,
   workflowMapAnnotations,
@@ -232,11 +233,16 @@ export async function readWorkingDossier(
       }),
     ),
   );
+  const chatAnswers = mapChatAnswers(
+    await findingConversation(tx, version.id),
+    basis.pinsHash,
+  );
   const projection = projectWorkingDossier(
     content,
     basis.pins,
     reviewedAnswers,
     changes,
+    chatAnswers,
   );
   const reviewUrl = workingDossierReviewUrl(version.workflowId, version.id);
   const head =
@@ -291,6 +297,7 @@ export async function readWorkingDossier(
     pins: basis.pins,
     content,
     reviewedAnswers,
+    ...(editable && { chatAnswers }),
     reviewedRestatements: [...restatements.values()],
     questions: inputs.questions.flatMap(({ id, text, state, targets }) => {
       const fields = targetFields(targets);
@@ -407,7 +414,11 @@ export async function workingDossierJob(
     fields: WORKING_DOSSIER_FIELDS,
     schema: WORKING_DOSSIER_EDIT_SCHEMA,
     reviewedAnswers,
-    instructions: WORKING_DOSSIER_INSTRUCTIONS,
+    chatAnswers: view.chatAnswers,
+    findingResponses: await findingConversation(tx, version.id),
+    instructions:
+      WORKING_DOSSIER_INSTRUCTIONS +
+      " Read findingResponses for the Engineer’s verbatim answers and instructions. For a decision covered by chatAnswers, use its fieldId, set chatAnswerId to its id and quote its exact text as the value. Otherwise propose an interpretation, or cite a reviewed Questionnaire answer for a formal decision.",
     reviewUrl,
   };
 }
@@ -480,7 +491,10 @@ export async function saveWorkingDossier(
   if (
     context.credential.kind === "token" &&
     Object.values(edit.fields ?? {}).some(
-      (value) => value?.state === "decision" && !value.answers?.length,
+      (value) =>
+        value?.state === "decision" &&
+        !value.answers?.length &&
+        !value.chatAnswerId,
     )
   )
     throw new RequestError(
@@ -492,6 +506,7 @@ export async function saveWorkingDossier(
     edit,
     view.pins,
     view.reviewedAnswers,
+    view.chatAnswers,
   );
   if (finding) throw new RequestError(400, finding);
   const citations = workingDossierCitations(

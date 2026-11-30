@@ -294,7 +294,10 @@ it("keeps one saved partial dossier across retries and refuses stale edits", asy
   );
 });
 
-async function runMappedBuild(action: "finish the writer" | "ask a question") {
+async function runMappedBuild(
+  action:
+    "finish the writer" | "ask a question" | "edit files" | "use chat answer",
+) {
   const { base, group, workflow } = await setup();
   const { skill } = await call(
     "/skills",
@@ -458,17 +461,30 @@ async function runMappedBuild(action: "finish the writer" | "ask a question") {
     };
     if (result.nodeGuidance) {
       const problem = "Who can authorize recording the report?";
-      const finding = {
-        severity: "important",
-        problem,
-        disposition: {
-          route: "question",
-          subject: "Recording authority",
-          target: "/topics/guardrails",
-          authority: "Report owner",
-          acceptance: problem,
-        },
-      };
+      const finding =
+        action === "edit files"
+          ? {
+              severity: "important",
+              problem,
+              disposition: {
+                route: "implementation",
+                subject: "Generate a report",
+                target: "implementation/report.mjs",
+                authority: "The source report",
+                acceptance: "Reports contain a title.",
+              },
+            }
+          : {
+              severity: "important",
+              problem,
+              disposition: {
+                route: "question",
+                subject: "Recording authority",
+                target: "/topics/guardrails",
+                authority: "Report owner",
+                acceptance: problem,
+              },
+            };
       const { job: blocked } = await api(
         path + "/submit",
         "POST",
@@ -502,8 +518,311 @@ async function runMappedBuild(action: "finish the writer" | "ask a question") {
           finding: { problem },
         },
       ]);
-      if (action === "ask a question") {
+      if (action === "edit files") {
+        claim = await api(
+          path + "/claim",
+          "POST",
+          { revision: blocked.revision },
+          engineer,
+          200,
+          secret,
+        );
+        const assessment = claim.assessment;
+        const ref = {
+          leaseId: claim.job.lease.id,
+          contextHash: claim.job.contextHash,
+          assessmentHash: assessment.assessmentHash,
+          findingId: assessment.findings[0].findingId,
+          observationId: assessment.findings[0].observationId,
+        };
+        const { receipt } = await api(
+          path + "/respond",
+          "POST",
+          { ...ref, requestId: "implement", action: "implement" },
+          engineer,
+          200,
+          secret,
+        );
+        const childPath = base + "/drafting-jobs/" + receipt.jobIds[0];
+        const { job: child } = await api(
+          childPath,
+          "GET",
+          undefined,
+          engineer,
+          200,
+          secret,
+        );
+        const childClaim = await api(
+          childPath + "/claim",
+          "POST",
+          { revision: child.revision },
+          engineer,
+          200,
+          secret,
+        );
+        const lease = {
+          leaseId: childClaim.job.lease.id,
+          contextHash: childClaim.job.contextHash,
+        };
+        const text = "export function title(){return 'Report'}\n";
+        const { assessment: saved } = await api(
+          childPath + "/submit",
+          "POST",
+          {
+            ...lease,
+            keepClaim: true,
+            result: {
+              implementation: {
+                summary: "Return a title.",
+                changes: [
+                  {
+                    path: "implementation/report.mjs",
+                    previousHash: null,
+                    content: text,
+                  },
+                ],
+                tests: "Checked the title.",
+              },
+            },
+          },
+          engineer,
+          200,
+          secret,
+        );
+        const save = {
+          ...lease,
+          action: "save-working-files",
+          assessmentHash: saved.assessmentHash,
+          requestId: "save-files",
+        };
+        const written = await api(
+          childPath + "/respond",
+          "POST",
+          save,
+          engineer,
+          200,
+          secret,
+        );
+        expect(written.receipt.paths).toEqual(["implementation/report.mjs"]);
+        expect(
+          (
+            await api(
+              childPath + "/assessment",
+              "GET",
+              undefined,
+              engineer,
+              200,
+              secret,
+            )
+          ).assessment.state,
+        ).toBe("working-files-saved");
+        expect(
+          await api(
+            childPath + "/respond",
+            "POST",
+            save,
+            engineer,
+            200,
+            secret,
+          ),
+        ).toEqual(written);
+        expect((await call(base + "/package")).package.status).toBe(
+          "invalidated",
+        );
+        const next = await call(gate + "/preview", "POST", {});
+        await call(gate + "/commit", "POST", {
+          confirmationHash: next.preview.confirmationHash,
+          requestId: "build-edited",
+        });
+        expect((await service.worker().runOnce())?.status).toBe("succeeded");
+        expect((await call(base + "/package")).package.files).toContainEqual(
+          expect.objectContaining({
+            path: "implementation/report.mjs",
+            sha256: createHash("sha256").update(text).digest("hex"),
+          }),
+        );
+        return;
+      }
+      if (action === "ask a question" || action === "use chat answer") {
+        claim = await api(
+          path + "/claim",
+          "POST",
+          { revision: blocked.revision },
+          engineer,
+          200,
+          secret,
+        );
+        const baseReply = {
+          leaseId: claim.job.lease.id,
+          contextHash: claim.job.contextHash,
+        };
+        const status = async () =>
+          (
+            await api(
+              path + "/assessment",
+              "GET",
+              undefined,
+              engineer,
+              200,
+              secret,
+            )
+          ).assessment;
+        let assessment = await status();
+        expect(assessment).toMatchObject({
+          state: "blocked",
+          findings: [{ question: problem, interaction: "ask-in-chat" }],
+        });
         const issue = findings.findings[0];
+        const ref = {
+          ...baseReply,
+          findingId: issue.id,
+          observationId: assessment.findings[0].observationId,
+        };
+        const answer = {
+          ...ref,
+          requestId: "chat-answer",
+          assessmentHash: assessment.assessmentHash,
+          action: "answer",
+          text: "I authorize the report owner to decide.",
+        };
+        const answered = await api(
+          path + "/respond",
+          "POST",
+          answer,
+          engineer,
+          200,
+          secret,
+        );
+        expect(
+          await api(path + "/respond", "POST", answer, engineer, 200, secret),
+        ).toEqual(answered);
+        await api(
+          path + "/respond",
+          "POST",
+          { ...answer, requestId: "stale" },
+          engineer,
+          409,
+          secret,
+        );
+        assessment = await status();
+        expect(assessment.findings[0]).toMatchObject({
+          interaction: "answered",
+          conversation: [{ text: answer.text, personId: expect.any(String) }],
+        });
+        expect(
+          (await call(base + "/questionnaire")).manualFindingQuestions,
+        ).toEqual([]);
+        if (action === "use chat answer") {
+          const mapJob = await api(
+            base + "/working-dossier/job",
+            "GET",
+            undefined,
+            engineer,
+            200,
+            secret,
+          );
+          expect(mapJob.chatAnswers).toMatchObject([
+            { text: answer.text, fieldId: "workflow/workflow/guardrails" },
+          ]);
+          const fieldId = mapJob.chatAnswers[0].fieldId;
+          const chatAnswerId = mapJob.chatAnswers[0].id;
+          const write = (value: string, key: string, expected: number) =>
+            api(
+              base + "/working-dossier",
+              "PATCH",
+              {
+                revision: mapJob.dossier.revision,
+                pinsHash: mapJob.dossier.pinsHash,
+                editId: key,
+                fields: {
+                  [fieldId]: { state: "decision", value, chatAnswerId },
+                },
+              },
+              engineer,
+              expected,
+              secret,
+            );
+          await write("A different instruction", "altered", 400);
+          const saved = await write(answer.text, "exact", 200);
+          expect(saved.content.fields[fieldId]).toMatchObject({
+            value: answer.text,
+            chatAnswerId,
+          });
+          expect((await call(base + "/questionnaire")).questions).toHaveLength(
+            0,
+          );
+          const rebuilt = await call(gate + "/preview", "POST", {});
+          await call(gate + "/commit", "POST", {
+            confirmationHash: rebuilt.preview.confirmationHash,
+            requestId: "build-chat-map",
+          });
+          expect((await service.worker().runOnce())?.status).toBe("succeeded");
+          const changed = await status();
+          expect(changed.relatedJobs).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                kind: "authoring-lane",
+                status: "queued",
+              }),
+            ]),
+          );
+          expect(changed.state).toBe("superseded");
+          await api(
+            path + "/respond",
+            "POST",
+            {
+              action: "answer",
+              text: "Require the supervisor.",
+              findingId: issue.id,
+              observationId: ref.observationId,
+              assessmentHash: changed.assessmentHash,
+              requestId: "correct-after-edit",
+            },
+            engineer,
+            200,
+            secret,
+          );
+          const refreshed = await api(
+            base + "/working-dossier",
+            "GET",
+            undefined,
+            engineer,
+            200,
+            secret,
+          );
+          expect(
+            refreshed.projection.fields.find((f: any) => f.id === fieldId)
+              .blocker,
+          ).toMatch(/chat answer changed/);
+          return;
+        }
+        const held = await api(
+          path + "/finish",
+          "POST",
+          { ...baseReply, assessmentHash: assessment.assessmentHash },
+          engineer,
+          409,
+          secret,
+        );
+        expect(held.assessment.state).toBe("blocked");
+        await api(
+          path + "/respond",
+          "POST",
+          {
+            ...ref,
+            action: "defer",
+            assessmentHash: assessment.assessmentHash,
+            requestId: "defer-manual",
+          },
+          engineer,
+          200,
+          secret,
+        );
+        expect((await status()).findings[0].interaction).toBe("manual");
+        expect(
+          (await call(base + "/questionnaire")).manualFindingQuestions,
+        ).toMatchObject([{ question: problem, findingId: issue.id }]);
+        expect((await call(base + "/package")).package.status).toBe("current");
         const ask = async () =>
           call(findingsPath, "POST", {
             action: "ask-expert",
@@ -629,6 +948,16 @@ async function runMappedBuild(action: "finish the writer" | "ask a question") {
     ).publications[0].packageHash,
   ).toBe(candidate);
 }
+it(
+  "binds a verbatim chat answer to a map decision and detects a correction",
+  () => runMappedBuild("use chat answer"),
+  60000,
+);
+it(
+  "saves an assigned package implementation from the active agent session",
+  () => runMappedBuild("edit files"),
+  60000,
+);
 it(
   "builds from one mapped revision, stages one writer and an independent review, and fences stale builds",
   () => runMappedBuild("finish the writer"),

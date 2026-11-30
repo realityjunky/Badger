@@ -160,6 +160,7 @@ export async function claimJob(
       hash: string;
       contentBase64: string;
     }[];
+    assessment?: { assessmentHash: string };
     instructions?: string;
   }>(`${jobsPath(input)}/${input.jobId}/claim`, "POST", {
     revision: input.revision,
@@ -276,7 +277,10 @@ export async function claimJob(
         { mode: 0o600, flag: "wx" },
       );
     sessions.remember(claim);
+    if (claimed.assessment)
+      sessions.assessed(claim, claimed.assessment.assessmentHash);
     return {
+      assessment: claimed.assessment,
       folder,
       jobId: input.jobId,
       kind: claimed.job.kind,
@@ -319,10 +323,9 @@ export async function claimJob(
   }
 }
 
-export async function finishJob(
+async function ownedClaim(
   api: BadgerApi,
   input: JobInput & { folder: string },
-  action: "submit" | "finish" | "release",
   sessions: LocalDraftingSessions,
 ) {
   const claim = (await readJson(
@@ -345,6 +348,76 @@ export async function finishJob(
     throw new Error(
       "This claim belongs to another MCP session or has ended. List jobs, claim the latest revision and read its new folder before editing; an old folder may omit someone else's changes",
     );
+  return session;
+}
+
+export async function respondToJob(
+  api: BadgerApi,
+  input: JobInput & {
+    folder?: string;
+    action: string;
+    assessmentHash: string;
+    requestId: string;
+    observationId?: string;
+    findingId?: string;
+    text?: string;
+  },
+  sessions: LocalDraftingSessions,
+) {
+  const claim = input.folder
+    ? await ownedClaim(api, { ...input, folder: input.folder }, sessions)
+    : undefined;
+  const { action, assessmentHash, requestId, observationId, findingId, text } =
+    input;
+  return api.request(
+    `${jobsPath(input)}/${encodeURIComponent(input.jobId)}/respond`,
+    "POST",
+    {
+      action,
+      assessmentHash,
+      requestId,
+      observationId,
+      findingId,
+      text,
+      leaseId: claim?.leaseId,
+      contextHash: claim?.contextHash,
+    },
+  );
+}
+export async function readJobAssessment(
+  api: BadgerApi,
+  input: JobInput & { since?: string; waitSeconds?: number },
+) {
+  const read = () =>
+    api.request<{ assessment: { assessmentHash: string; state: string } }>(
+      `${jobsPath(input)}/${encodeURIComponent(input.jobId)}/assessment`,
+    );
+  const end = Date.now() + (input.waitSeconds ?? 0) * 1000;
+  let snapshot = await read();
+  while (
+    input.since &&
+    snapshot.assessment.assessmentHash === input.since &&
+    Date.now() < end
+  ) {
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(2500, Math.max(0, end - Date.now()))),
+    );
+    snapshot = await read();
+  }
+  return {
+    ...snapshot,
+    changed: snapshot.assessment.assessmentHash !== input.since,
+  };
+}
+
+export async function finishJob(
+  api: BadgerApi,
+  input: JobInput & { folder: string; assessmentHash?: string },
+  action: "submit" | "finish" | "release",
+  sessions: LocalDraftingSessions,
+) {
+  const session = await ownedClaim(api, input, sessions);
+  const claim = session;
   let result: unknown;
   let revision: number | undefined;
   if (action !== "release") {
@@ -374,8 +447,13 @@ export async function finishJob(
         );
     }
   }
+  const assessmentHash =
+    action === "finish"
+      ? (input.assessmentHash ?? sessions.lastAssessment(session))
+      : undefined;
   const response = await api.request<{
     job: ClaimedJob;
+    assessment?: { assessmentHash: string; state: string };
     savedDraft?: {
       resultHash: string | null;
       resultPath: string;
@@ -389,9 +467,16 @@ export async function finishJob(
     ...(revision === undefined ? {} : { revision }),
     ...(action === "submit" ? { result, keepClaim: true } : {}),
     ...(action === "release" ? { reason: "requested" } : {}),
+    ...(assessmentHash && { assessmentHash }),
   });
   if (action !== "submit" || response.job.status !== "claimed")
     sessions.forget(session);
+  if (
+    action === "submit" &&
+    response.assessment &&
+    response.job.status === "claimed"
+  )
+    sessions.assessed(session, response.assessment.assessmentHash);
   const { savedDraft: serverSavedDraft, ...jobResponse } = response;
   const savedDraft =
     action === "submit"
@@ -413,7 +498,9 @@ export async function finishJob(
     ? {
         ...(savedDraft ? { savedDraft } : {}),
         ...jobResponse,
-        requiresPerson: response.job.status === "submitted",
+        requiresPerson: response.assessment
+          ? response.assessment.state === "awaiting-review"
+          : response.job.status === "submitted",
         dashboardUrl:
           response.job.kind === "authoring-lane" ||
           response.job.kind === "review-vote" ||
@@ -428,7 +515,7 @@ export async function finishJob(
               : `${api.url}/questionnaire?workflow=${encodeURIComponent(input.workflowId)}&version=${encodeURIComponent(input.versionId)}&panel=suggestions`,
         message:
           action === "submit"
-            ? `The latest draft was saved with hash ${savedDraft!.resultHash} at ${savedDraft!.resultPath}. job.result and job.resultHash preserve the first submission; use job.currentResultHash and job.currentResultPath for the current draft. ${savedDraft!.claimRetained ? "This MCP session keeps the job claimed for follow-up changes. Edit result.json and call submit_job again as needed. Follow the person's instructions for calling finish_job, including authorization in the copied dispatch prompt." : "The claim was released. Update and restart the local Badger MCP before continuing an iterative drafting session."}`
+            ? `The latest draft was saved with hash ${savedDraft!.resultHash} at ${savedDraft!.resultPath}. job.result and job.resultHash preserve the first submission; use job.currentResultHash and job.currentResultPath for the current draft. ${savedDraft!.claimRetained ? "This MCP session keeps the job claimed for follow-up changes. Edit result.json and call submit_job again as needed. Read the server assessment, present the choices in chat, and wait for the Engineer to request handoff." : "The claim was released. Update and restart the local Badger MCP before continuing an iterative drafting session."}`
             : "The drafting session is finished. A person can review and edit the suggestions in the dashboard, or claim the job again with an Agent. Only a person can accept or discard them.",
       }
     : response;

@@ -1,3 +1,4 @@
+import { DraftAssessment } from "../../components/DraftAssessment.js";
 import {
   CheckOutlined,
   CopyOutlined,
@@ -879,6 +880,13 @@ export function DraftingJobs({
           onKeyDownCapture={reviewSession.markActivity}
           onWheelCapture={reviewSession.markActivity}
         >
+          {review && view.capabilities.compose && (
+            <DraftAssessment
+              basePath={basePath}
+              jobPath={jobsPath + "/" + encodeURIComponent(review.job.id)}
+              revision={review.job.revision}
+            />
+          )}
           <ConfigProvider componentDisabled={busy || review?.ended}>
             {review?.ended && (
               <Alert

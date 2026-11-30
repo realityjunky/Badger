@@ -1,3 +1,5 @@
+import { assessDraft } from "../drafting/assessment.js";
+import { respondToFinding } from "../drafting/interaction.js";
 import {
   isAuthoringJob,
   stageMappedDraft,
@@ -49,7 +51,7 @@ import {
 } from "../drafting/schema.js";
 
 const PATH =
-  /^\/api\/v1\/workflows\/([^/]+)\/versions\/([^/]+)\/drafting-jobs(?:\/([^/]+)(?:\/(prompt|claim|submit|finish|renew|release|review|review-claim|reconcile-plan|request-plan-repair|return-plan|accept-preview|accept|reject-preview|reject))?)?$/u;
+  /^\/api\/v1\/workflows\/([^/]+)\/versions\/([^/]+)\/drafting-jobs(?:\/([^/]+)(?:\/(assessment|respond|prompt|claim|submit|finish|renew|release|review|review-claim|reconcile-plan|request-plan-repair|return-plan|accept-preview|accept|reject-preview|reject))?)?$/u;
 const REQUEST_FIELDS: Record<DraftingKind, string[]> = {
   "implement-finding": [],
   "verify-finding": [],
@@ -69,7 +71,7 @@ export function draftingJobMethods(path: string): string | null {
   if (!match) return null;
   if (!match[3]) return "GET, HEAD, POST";
   if (!match[4]) return "GET, HEAD, DELETE";
-  return match[4] === "prompt" ? "GET, HEAD" : "POST";
+  return ["prompt", "assessment"].includes(match[4]) ? "GET, HEAD" : "POST";
 }
 
 export async function handleDraftingJobs(input: AuthorizedRequest) {
@@ -314,6 +316,22 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
         job: publicDraftingJob(job),
       },
     });
+    if (action === "assessment")
+      return {
+        status: 200,
+        value: { assessment: await assessDraft(tx, job, actor, input.blobs) },
+      };
+    if (action === "respond") {
+      if (!capabilities.compose || context.credential.kind !== "token")
+        throw new RequestError(
+          403,
+          "Only the workflow Engineer can act on a finding.",
+        );
+      return {
+        status: 200,
+        value: await respondToFinding(tx, input, actor, job, workflowId, body),
+      };
+    }
     if (job.staged && method === "POST")
       return conflict(
         "This draft is frozen in the release candidate. Rebuild to revise it.",
@@ -576,6 +594,7 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
             versionHash: pin.hash,
           })),
           files,
+          assessment: await assessDraft(tx, claimed, actor, input.blobs),
           instructions: draftingJobPrompt(claimed, "claimed").prompt,
         },
       };
@@ -585,6 +604,7 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
         "leaseId",
         "contextHash",
         "revision",
+        ...(action === "finish" ? ["assessmentHash"] : []),
         ...(action === "renew" ? ["active"] : []),
         ...(action === "release" ? ["reason"] : []),
         ...(action === "submit" ? ["result", "keepClaim"] : []),
@@ -634,6 +654,29 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
         throw new RequestError(400, "Choose a supported release reason");
       if (action === "finish" && isAuthoringJob(job) && job.result !== null)
         validateLaneResult(job, job.review_result ?? job.result);
+      if (
+        action === "finish" &&
+        job.lease_kind === "agent" &&
+        job.result !== null
+      ) {
+        const assessment = await assessDraft(tx, job, actor, input.blobs);
+        if (
+          (body.assessmentHash !== undefined &&
+            body.assessmentHash !== assessment.assessmentHash) ||
+          assessment.state !== "ready-for-handoff"
+        )
+          return {
+            status: 409,
+            value: {
+              error: {
+                code: "conflict",
+                message:
+                  "Handoff needs a current ready assessment. Read job_assessment and continue the conversation.",
+              },
+              assessment,
+            },
+          };
+      }
       const updated =
         action === "submit"
           ? await submitDraftingJob(
@@ -664,16 +707,26 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
           action === "finish" ||
           (action === "submit" && body.keepClaim !== true)
         )
-          await stageMappedDraft(tx, input.config, deps, actor, updated);
+          updated.staged = await stageMappedDraft(
+            tx,
+            input.config,
+            deps,
+            actor,
+            updated,
+          );
         await syncRepairs();
       }
       const publicJob = publicDraftingJob(updated);
+      const assessment = ["submit", "finish"].includes(action)
+        ? await assessDraft(tx, updated, actor, input.blobs)
+        : undefined;
       if (action === "submit") {
         const resultPath = `job.${publicJob.currentResultPath}`;
         const legacySubmission = body.keepClaim !== true;
         return {
           status: 200,
           value: {
+            assessment,
             savedDraft: {
               resultHash: publicJob.currentResultHash,
               resultPath,
@@ -686,13 +739,13 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
               "job.result and job.resultHash preserve the first submission. Use job.currentResultHash and job.currentResultPath to verify later drafts.",
               legacySubmission
                 ? "This request omitted keepClaim: true and released the claim. Update and restart the local Badger MCP to retain claims across submissions and use finish_job. Releasing a saved draft keeps its suggestions available for review."
-                : "The claim remains active for follow-up changes. Follow the person's instructions for calling finish_job, including authorization in the copied dispatch prompt.",
+                : "Read the assessment and discuss the findings in this chat. Keep the claim until the Engineer explicitly asks to hand off.",
             ].join(" "),
             job: publicJob,
           },
         };
       }
-      return { status: 200, value: { job: publicJob } };
+      return { status: 200, value: { job: publicJob, assessment } };
     }
     if (context.credential.kind === "token")
       throw new RequestError(

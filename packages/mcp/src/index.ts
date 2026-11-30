@@ -39,7 +39,7 @@ class BadgerMcpServer extends Server {
       {
         capabilities: { tools: { listChanged: true }, resources: {} },
         instructions:
-          "Submit only what the user said when recording their answer. Save and submit only with the user's instruction. An Engineer's Agent can save working dossier drafts from checked pins and can draft suggestions from a claimed job's pinned evidence. Drafting job suggestions enter the workflow records when a person accepts them. People sign off in the dashboard. Read large results from the returned private local file or MCP resource.",
+          "Submit only what the user said when recording their answer. Save and submit only with the user's instruction. Use the job assessment to discuss choices in chat and ask its open questions. Record the Engineer's words. Defer to Questionnaire only when the Engineer asks. An Engineer's Agent can save versioned working files and map drafts on instruction. Drafting job suggestions enter the workflow records when a person accepts them. People sign off in the dashboard. Read large results from the returned private local file or MCP resource.",
       },
     );
     this.onclose = () => {
@@ -255,6 +255,14 @@ export function createBadgerMcp(
                   : error.message.slice(0, 1000)
                 : "Badger request failed",
           },
+          ...(error instanceof BadgerApiError && error.assessment
+            ? [
+                {
+                  type: "text" as const,
+                  text: JSON.stringify({ assessment: error.assessment }),
+                },
+              ]
+            : []),
           ...(error instanceof BadgerApiError && error.findings.length
             ? [
                 {

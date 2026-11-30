@@ -35,6 +35,11 @@ export class BadgerApiError extends Error {
     /** Seconds the service asked the caller to wait, from `Retry-After`. */
     readonly retryAfter: number | null = null,
     readonly findings: readonly string[] = [],
+    readonly assessment?: {
+      state: string;
+      assessmentHash: string;
+      blockers: string[];
+    },
   ) {
     super(message);
   }
@@ -137,10 +142,14 @@ export class BadgerApi {
     }
     if (!response.ok) {
       const failure = (await response.json().catch(() => null)) as
-        | ({ error?: { code?: unknown; message?: unknown } } & Record<
-            string,
-            unknown
-          >)
+        | ({
+            error?: { code?: unknown; message?: unknown };
+            assessment?: {
+              state?: unknown;
+              assessmentHash?: unknown;
+              blockers?: unknown;
+            };
+          } & Record<string, unknown>)
         | null;
       const code =
         typeof failure?.error?.code === "string" ? failure.error.code : null;
@@ -167,7 +176,16 @@ export class BadgerApi {
         .slice(0, 500);
       const findings = Array.isArray(failure?.findings)
         ? failure.findings
-            .filter((finding): finding is string => typeof finding === "string")
+            .flatMap((finding) =>
+              typeof finding === "string"
+                ? [finding]
+                : finding &&
+                    typeof finding === "object" &&
+                    "message" in finding &&
+                    typeof finding.message === "string"
+                  ? [finding.message]
+                  : [],
+            )
             .map((finding) =>
               finding.replaceAll(this.options.token, "[redacted]"),
             )
@@ -178,6 +196,24 @@ export class BadgerApi {
         `Badger ${response.status}${code ? ` ${code}` : ""}: ${detail}`,
         retryAfter,
         findings,
+        typeof failure?.assessment?.state === "string" &&
+          typeof failure.assessment.assessmentHash === "string"
+          ? {
+              state: failure.assessment.state,
+              assessmentHash: failure.assessment.assessmentHash,
+              blockers: (Array.isArray(failure.assessment.blockers)
+                ? failure.assessment.blockers
+                : []
+              )
+                .filter(
+                  (value: unknown): value is string =>
+                    typeof value === "string",
+                )
+                .map((text: string) =>
+                  text.replaceAll(this.options.token, "[redacted]"),
+                ),
+            }
+          : undefined,
       );
     }
     return response.json() as Promise<T>;

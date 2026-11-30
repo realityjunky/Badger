@@ -349,6 +349,14 @@ export type Work = {
   finding_ids: string[];
 };
 export type View = {
+  manualQuestions?: { findingId: string; question: string }[];
+  conversation?: {
+    id: string;
+    findingId: string;
+    action: "answer" | "defer" | "instruct";
+    text: string | null;
+    workRevision: number;
+  }[];
   packageId: string | null;
   questions: {
     findingId: string;

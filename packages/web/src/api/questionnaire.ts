@@ -172,6 +172,12 @@ interface QuestionnaireRecordsView {
   concerns: Concern[];
 }
 export interface WorkflowQuestionnaireView extends QuestionnaireRecordsView {
+  manualFindingQuestions?: {
+    id: string;
+    findingId: string;
+    question: string;
+    questionId: string | null;
+  }[];
   workflow: { id: string; name: string };
   version: {
     id: string;

@@ -57,7 +57,25 @@ export class ResultResources {
         "Result is too large; select one workflow version or a smaller inbox page",
       );
     // Concurrent tool calls share one retention budget and one private folder.
-    const writing = this.pending.then(() => this.store(text, bytes, read));
+    let overview: Record<string, unknown> | undefined;
+    if (
+      value &&
+      typeof value === "object" &&
+      "assessment" in value &&
+      value.assessment &&
+      typeof value.assessment === "object"
+    ) {
+      const assessment = value.assessment as Record<string, unknown>;
+      overview = {
+        state: assessment.state,
+        revision: assessment.revision,
+        assessmentHash: assessment.assessmentHash,
+        summary: assessment.summary,
+      };
+    }
+    const writing = this.pending.then(() =>
+      this.store(text, bytes, read, overview),
+    );
     this.pending = writing.then(
       () => undefined,
       () => undefined,
@@ -69,6 +87,7 @@ export class ResultResources {
     text: string,
     bytes: number,
     read: () => Promise<unknown>,
+    overview?: Record<string, unknown>,
   ): Promise<CallToolResult> {
     if (this.closed) throw new Error("The MCP connection is closed");
     while (
@@ -111,6 +130,9 @@ export class ResultResources {
           text: JSON.stringify({
             localFile,
             bytes,
+            ...(overview &&
+              Buffer.byteLength(JSON.stringify(overview)) <
+                this.maxInlineBytes / 3 && { assessment: overview }),
             mimeType: "application/json",
             message:
               "Read this private local file with the host's file tools, or read the linked MCP resource. The file lasts for this connection.",

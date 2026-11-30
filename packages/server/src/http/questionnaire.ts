@@ -1,3 +1,4 @@
+import { readFindings, findingConversation } from "../findings.js";
 import {
   parseResolution,
   resolutionPreview,
@@ -568,6 +569,13 @@ export async function handleQuestionnaire(
             ...records,
             workflow,
             version: (await withVersionLabels(tx, [version!]))[0],
+            manualFindingQuestions:
+              compose &&
+              (await findingConversation(tx, versionId)).some(
+                (entry) => entry.action === "defer",
+              )
+                ? (await readFindings(tx, versionId)).manualQuestions
+                : [],
             settings: await readSettings(tx, workflowId),
             pins: await listWorkflowPins(tx, versionId),
             assignees: assignees.rows.map((a) => ({

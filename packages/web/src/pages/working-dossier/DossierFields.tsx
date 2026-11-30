@@ -84,6 +84,11 @@ export function DossierFieldValue({
         )}
       </Space>
       {value?.value && <p className="questionnaire-text">{value.value}</p>}
+      {value?.chatAnswerId && (
+        <p>
+          {t("finding.chatAnswer")} · <code>{value.chatAnswerId}</code>
+        </p>
+      )}
       {value?.reason && <p className="questionnaire-text">{value.reason}</p>}
       {field.blocker && field.blocker !== value?.reason && (
         <p className="working-dossier-blocker">{field.blocker}</p>

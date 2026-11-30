@@ -1,9 +1,11 @@
+import { mappedOutputReady } from "./drafting/report.js";
 import { invalidateEvaluations } from "./package-invalidation.js";
 import { enqueueEvaluation } from "./evaluations.js";
 import { invalidateGate } from "./gates.js";
 import { promises as fs } from "node:fs";
 import {
   findingHandoff,
+  readFindings,
   findingGate,
   type FindingWorkContext,
 } from "./findings.js";
@@ -17,7 +19,6 @@ import {
   authoringSessionGateway,
   buildAuthoringHandoff,
   createWorkflowKernel,
-  concernsDeferredToEvaluation,
   generateFromApprovedProposal,
   recordAuthoring,
   assemblePackage,
@@ -971,14 +972,10 @@ export async function stageMappedDraft(
     result.laneOutput,
     ...(result.nodeGuidance ? [result.nodeGuidance] : []),
   ];
+  if (outputs.some((output) => !mappedOutputReady(output))) return;
   if (
-    outputs.some(
-      (output) =>
-        (output.status !== "DONE" && !concernsDeferredToEvaluation(output)) ||
-        output.findings?.some((finding) => finding.severity !== "minor") ||
-        output.review?.findings?.some(
-          (finding) => finding.severity !== "minor",
-        ),
+    (await readFindings(tx, job.workflow_version_id)).manualQuestions.some(
+      (item) => item.jobId === job.id,
     )
   )
     return;
@@ -987,7 +984,7 @@ export async function stageMappedDraft(
     "select 1 from mapped_package_outputs where job_id=$1 and result_hash=$2",
     [job.id, hash],
   );
-  if (staged.rowCount) return;
+  if (staged.rowCount) return true;
   const loaded = await replayAuthoring(
     tx,
     config,
@@ -1086,6 +1083,7 @@ export async function stageMappedDraft(
       job.context_bundle.workflow.id,
       job.workflow_version_id,
     );
+  return true;
 }
 
 export async function assemblyPreview(

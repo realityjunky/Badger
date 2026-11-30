@@ -33,6 +33,12 @@ The fingerprint answers “Which copy of the program?” A verified signature an
 
 All six can report a finding. Their eligible claims, leaves, dependencies and review voting rules still come from the kernel. A finding can name an implementation that none of the six owns. [Authoring protocol](../packages/kernel/src/authoring/protocol.ts) · [Lane capability contract](../packages/kernel/src/authoring/dispatch.ts) · [Review brief](../packages/kernel/assets/skills/badger-create/reference/subagents/skill-reviewer.md)
 
+## Work through findings in the agent conversation
+
+Open the existing Package writer and copy its Agent prompt once. A saved report opens with its current assessment. The agent can show each finding, its source, the suggested change, and choices. For a decision such as who may continue after an insufficient document, answer in your own words. To handle it later in the dashboard, say “Defer this question to Questionnaire.” Badger records that choice and the agent continues with the other findings. **Questionnaire → Questions deferred from chat** links to each manual task. Opening a formal question draft can withdraw a candidate when the workflow inputs change.
+
+Tell the agent which edits to make. It can save a new source Skill version, edit the working map, or claim a scoped implementation job and save the working files on the server. After a relevant input changes, build a new candidate for review. The conversation can follow its new jobs. The server returns the outcome of each draft save and identifies blockers for this step. Ask the agent to hand off when the assessment is ready. The independent reviewer, evaluation and signed release decisions follow the handoff.
+
 ## What the Engineer does
 
 Open **Build and release → Package → Findings** or **Workflow mapping → Package findings**. **How to use Findings** opens the same guidance in the dashboard.

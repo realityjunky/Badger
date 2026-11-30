@@ -100,6 +100,9 @@ and `versionId`; job tools also take `jobId`.
 | `save_working_dossier`    | Save an edit against the job's `revision` and `pinsHash`. Returns the revision that saved the edit, the current revision, and the dashboard review link.                                     |
 | `claim_job`               | Quote a queued or submitted job's `revision`; claim it and return a private local folder with context, schema, pinned files, and the latest saved suggestions in `result.json` when present. |
 | `submit_job`              | Supply the claimed `folder`. Validate and save `result.json` while retaining this session's exclusive claim for repeated follow-up changes.                                                  |
+| `job_assessment`          | Read the server’s readiness, blockers and chat questions for this job, or wait briefly for a revision.                                                                                       |
+| `respond_to_finding`      | Record an Engineer answer or instruction, defer a question to the UI, request implementation or verification, or save an assigned working patch.                                             |
+| `edit_skill_files`        | Preview or save changes to an exact pinned Skill as a successor version.                                                                                                                     |
 | `finish_job`              | When the person authorizes handoff, hand the latest saved suggestions to the dashboard and release the claim for editing or another Agent.                                                   |
 | `release_job`             | End this session's claim. Saved suggestions become available for review; a job without suggestions returns to the queue.                                                                     |
 | `questionnaire`           | Read the workflow version's questionnaire, including draft questions and submitted suggestions.                                                                                              |
@@ -148,12 +151,13 @@ contain workflow evidence. General large-result files remain connection-local.
 `submit_job` keeps the dashboard status **Claimed**, including after the first
 valid result. The same session can edit `result.json` and submit again. Other
 people cannot edit, accept, discard or claim that job while the claim is active.
-The copied Agent prompt authorizes `finish_job` after the final draft is saved
-and verified. When drafting directly through MCP, follow the person's instructions
-on when to finish. After handoff, the Engineer can copy the job's Agent prompt
-again to continue from all saved edits, or authorized people can edit in the
-dashboard. Original submissions and later review revisions remain preserved.
-Acceptance is a separate dashboard action.
+The Agent reads the server assessment on claim and after each save. In chat it shows the issues, recommends a next step and asks the Engineer about each open decision. `job_assessment` returns the same assessment by job ID, including after a disconnect. Set `since` to its assessment hash and `waitSeconds` to 1–25 to watch for a reviewer or a new decision. Waiting does not extend a lease.
+
+Use `respond_to_finding` with the assessment hash and the finding and observation IDs it supplied. Record the Engineer's exact answer with `answer` or technical direction with `instruct`. The response remains available in Findings, including on a fresh claim. Use `defer` only on an explicit request for manual handling. It places the question under **Questionnaire → Questions deferred from chat**. The Engineer can open a formal round there. Signing a formal resolution or a release remains a dashboard action.
+
+For a source change, `edit_skill_files` previews or saves a successor to the exact pinned Skill. For a map change, use `working_dossier_job` and `save_working_dossier`. Its response includes current readiness. An Engineer’s chat answer to a mapped question can be used directly in its matching decision field. Use the server’s chatAnswers entry as chatAnswerId and quote its exact text. A corrected answer makes the earlier citation stale. Reviewed Questionnaire answers remain available for formal decisions. For a package implementation, request `implement`, claim the returned job in the same conversation and submit its scoped patch. When the Engineer asks to store it, `save-working-files` writes the versioned working package files. A new build includes them. Verification can be requested with `verify`.
+
+When the Engineer requests handoff, call `finish_job` with the latest ready assessment hash. A stale or blocked handoff returns the current assessment and preserves the claim. To leave an unfinished draft for manual work, use `release_job`. If a map or file change supersedes a candidate, read the old job assessment and continue with the linked current jobs in the same chat.
 
 New jobs include a server-owned template snapshot. Claim writes its assembled
 processing instructions to `instructions.md` beside the schema and context;

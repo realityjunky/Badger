@@ -41,7 +41,7 @@ export function tokenRequestAllowed(
     return (
       ((scopes.includes("engineer") || scopes.includes("expert")) && reads) ||
       (scopes.includes("engineer") &&
-        /\/(claim|submit|finish|renew|release)$/u.test(path))
+        /\/(claim|submit|finish|renew|release|respond)$/u.test(path))
     );
   if (
     reads &&

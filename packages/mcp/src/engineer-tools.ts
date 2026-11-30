@@ -1,7 +1,13 @@
 import { z } from "zod";
 import type { BadgerApi } from "./api.js";
 import { context, id, questionnairePath, tool } from "./tools.js";
-import { claimJob, finishJob, jobsPath } from "./jobs.js";
+import {
+  claimJob,
+  finishJob,
+  jobsPath,
+  readJobAssessment,
+  respondToJob,
+} from "./jobs.js";
 import type { LocalDraftingSessions } from "./drafting-sessions.js";
 import {
   readDossierReadiness,
@@ -50,6 +56,62 @@ export function engineerTools(
       "compose",
     ),
     tool(
+      "edit_skill_files",
+      "On the Engineer's instruction, preview or save a new immutable version of a Skill pinned by this workflow. Provide the current pin hash and UTF-8 file changes. A null content deletes the named file. Saving preserves the workflow pin until separately adopted.",
+      {
+        ...context,
+        skillId: id,
+        baseHash: z.string().length(64),
+        changes: z
+          .array(
+            z.object({
+              path: z.string().min(1).max(400),
+              content: z.string().max(262144).nullable(),
+            }),
+          )
+          .min(1)
+          .max(100),
+        save: z.boolean().default(false),
+      },
+      async (args) => {
+        const scope = await api.request<{
+          pins: { skillId: string; hash: string }[];
+        }>(
+          `/workflows/${encodeURIComponent(args.workflowId)}/versions/${encodeURIComponent(args.versionId)}`,
+        );
+        if (
+          !scope.pins.some(
+            (pin) => pin.skillId === args.skillId && pin.hash === args.baseHash,
+          )
+        )
+          throw new Error(
+            "Read this workflow's current Skill pin before editing.",
+          );
+        const root = "/skills/" + encodeURIComponent(args.skillId);
+        const edit = {
+          baseHash: args.baseHash,
+          changes: args.changes.map((change) => ({
+            ...change,
+            content:
+              change.content === null
+                ? null
+                : Buffer.from(change.content, "utf8").toString("base64"),
+          })),
+        };
+        const { preview } = await api.request<{
+          preview: { hash: string; confirmationHash: string };
+        }>(root + "/upload-preview", "POST", edit);
+        if (!args.save) return { preview };
+        return api.request(root + "/versions", "POST", {
+          ...edit,
+          confirmed: true,
+          expectedHash: preview.hash,
+          confirmationHash: preview.confirmationHash,
+        });
+      },
+      "compose",
+    ),
+    tool(
       "evaluation_status",
       "Read evaluation jobs, progress, immutable report history, and kernel publication readiness for a workflow version. Starting an evaluation requires the person to confirm in the dashboard.",
       context,
@@ -81,16 +143,51 @@ export function engineerTools(
       "compose",
     ),
     tool(
+      "job_assessment",
+      "Read the server's assessment of the latest saved revision, reported issues, questions, prior answers and instructions. Present questions in chat by default. For an external decision, pass since=assessmentHash and waitSeconds (at most 25) to wait briefly. Resume by job ID after disconnect.",
+      {
+        ...job,
+        since: z.string().length(64).optional(),
+        waitSeconds: z.number().int().min(0).max(25).optional(),
+      },
+      (args) => readJobAssessment(api, args),
+      "compose",
+      true,
+    ),
+    tool(
+      "respond_to_finding",
+      "Act on the Engineer's explicit instruction in this conversation. Quote assessmentHash, observationId and findingId from job_assessment and reuse requestId and the original assessmentHash for retries. Read job_assessment after a change. For answer or instruct send the user's exact words. Use defer only when the Engineer asks for manual handling in Questionnaire. implement and verify request a bounded job that may be claimed in this chat. Supply the claim folder while the job is claimed. For a submitted or superseded report you may continue discussing its current findings by job ID without the old folder. On an implementation job save-working-files saves the exact submitted patch to the server's working package and invalidates the old candidate.",
+      {
+        ...job,
+        folder: localFolder.optional(),
+        action: z.enum([
+          "answer",
+          "defer",
+          "instruct",
+          "implement",
+          "verify",
+          "save-working-files",
+        ]),
+        assessmentHash: z.string().length(64),
+        requestId: id,
+        observationId: z.string().length(64).optional(),
+        findingId: id.optional(),
+        text: z.string().min(1).max(20000).optional(),
+      },
+      (args) => respondToJob(api, args, sessions),
+      "compose",
+    ),
+    tool(
       "submit_job",
-      "Read, validate and save result.json while keeping this session's claim. savedDraft reports the stored hash, content path and claim state; submittedResultHash identifies the parsed file sent. Original result/resultHash stay unchanged; later drafts are in job.review.result with job.currentResultHash. Repeat for follow-up changes. Follow the user's authorization for finish_job, including instructions in the copied dispatch prompt. A person accepts separately in the dashboard.",
+      "Read, validate and save result.json while keeping this session's claim. savedDraft reports the stored hash, content path and claim state; submittedResultHash identifies the parsed file sent. Original result/resultHash stay unchanged; later drafts are in job.review.result with job.currentResultHash. Repeat for follow-up changes. Read the assessment immediately and present issues, suggestions and questions in chat. Keep the claim until the Engineer asks to hand off. A person accepts separately in the dashboard.",
       folder,
       (args) => finishJob(api, args, "submit", sessions),
       "compose",
     ),
     tool(
       "finish_job",
-      "When the user authorizes handoff in the copied dispatch prompt or a follow-up, release this session's exclusive claim and hand the latest saved suggestions to the dashboard. Other people can then edit or claim the job again. This never accepts suggestions. Submit unsaved result.json changes first.",
-      folder,
+      "When the Engineer explicitly asks to hand off the latest assessed draft, release this session's exclusive claim and hand the latest saved suggestions to the dashboard. Other people can then edit or claim the job again. This never accepts suggestions. Submit unsaved result.json changes first.",
+      { ...folder, assessmentHash: z.string().length(64).optional() },
       (args) => finishJob(api, args, "finish", sessions),
       "compose",
     ),

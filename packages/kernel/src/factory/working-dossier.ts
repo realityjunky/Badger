@@ -99,7 +99,13 @@ export interface ReviewedDossierAnswer {
   personId: string;
   revision: number;
 }
+export interface DossierChatAnswer {
+  id: string;
+  fieldId: string;
+  text: string;
+}
 export interface DossierFieldValue {
+  chatAnswerId?: string;
   state: DossierFieldState;
   value?: string;
   reason?: string;
@@ -194,12 +200,22 @@ export interface WorkingDossierView extends WorkingDossierRevision {
   savedRevision?: number;
   readiness: WorkingDossierReadiness[];
   reviewedAnswers: DossierAnswerChoice[];
+  chatAnswers?: DossierChatAnswer[];
   reviewedRestatements: DossierRestatementChoice[];
   questions: { id: string; text: string; state: string; fields: string[] }[];
   projection: ReturnType<typeof projectWorkingDossier>;
 }
 
 export interface WorkingDossierJob {
+  chatAnswers?: DossierChatAnswer[];
+  findingResponses?: {
+    id: string;
+    findingId: string;
+    personId: string;
+    action: "answer" | "instruct" | "defer";
+    text: string | null;
+    question: string;
+  }[];
   workflow: {
     id: string;
     versionId: string;
@@ -444,6 +460,7 @@ export const WORKING_DOSSIER_EDIT_SCHEMA = object(
       object(
         {
           state: { enum: DOSSIER_FIELD_STATES },
+          chatAnswerId: identifier,
           value: shortText,
           reason: shortText,
           evidence,
@@ -638,6 +655,7 @@ export function workingDossierEditFinding(
   edit: WorkingDossierEdit,
   pins: DossierPin[],
   reviewedAnswers: DossierAnswerChoice[],
+  chatAnswers: DossierChatAnswer[] = [],
 ): string | null {
   const owners = dossierFieldOwners(content, pins);
   const fields = new Set(
@@ -661,7 +679,8 @@ export function workingDossierEditFinding(
       (value.state === "source" && (!value.value || !value.evidence?.length)) ||
       (value.state === "proposed" && (!value.value || !value.reason)) ||
       (value.state === "decision" &&
-        (!value.value || (!value.reason && !value.answers?.length))) ||
+        (!value.value ||
+          (!value.reason && !value.answers?.length && !value.chatAnswerId))) ||
       (["missing", "conflict", "not-applicable"].includes(value.state) &&
         (!value.reason || value.value !== undefined))
     )
@@ -672,6 +691,17 @@ export function workingDossierEditFinding(
       )
     )
       return `${id} cites an answer revision that was not reviewed for this field`;
+    if (
+      value.chatAnswerId &&
+      (value.state !== "decision" ||
+        !chatAnswers.some(
+          (answer) =>
+            answer.id === value.chatAnswerId &&
+            answer.fieldId === id &&
+            answer.text === value.value,
+        ))
+    )
+      return `${id} must cite the current Engineer chat answer for this field and use its exact text`;
     if (value.state === "source" && ["skill", "node"].includes(scope)) {
       const occurrence = scope === "node" ? content.nodes[owner] : undefined;
       if (
@@ -789,6 +819,7 @@ export function projectWorkingDossier(
   pins: DossierPin[],
   answers: DossierAnswerChoice[],
   evidenceChanges?: DossierEvidenceChange[],
+  chatAnswers: DossierChatAnswer[] = [],
 ) {
   const pinHashes = new Map(pins.map(({ skillId, hash }) => [skillId, hash]));
   const reviewed = new Map(
@@ -867,6 +898,16 @@ export function projectWorkingDossier(
           )
         )
           blocker = "A linked reviewed answer changed";
+        else if (
+          value?.chatAnswerId &&
+          !chatAnswers.some(
+            (answer) =>
+              answer.id === value.chatAnswerId &&
+              answer.fieldId === id &&
+              answer.text === value.value,
+          )
+        )
+          blocker = "A linked Engineer chat answer changed";
         else if (
           value?.state === "missing" ||
           value?.state === "conflict" ||
