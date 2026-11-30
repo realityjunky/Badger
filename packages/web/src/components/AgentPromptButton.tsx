@@ -9,14 +9,18 @@ export function AgentPromptButton({
   path,
   label,
   beforeCopy,
+  loadPrompt,
   disabled = false,
 }: {
   basePath: string;
-  path: string | (() => Promise<string>);
+
   label?: string;
   beforeCopy?(): Promise<unknown>;
   disabled?: boolean;
-}) {
+} & (
+  | { path: string | (() => Promise<string>); loadPrompt?: never }
+  | { loadPrompt: () => Promise<string>; path?: never }
+)) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState<string | null>(null);
@@ -28,12 +32,16 @@ export function AgentPromptButton({
     setCopied(false);
     try {
       await beforeCopy?.();
-      const result = await questionnaireRequest<{ prompt: string }>(
-        basePath,
-        typeof path === "string" ? path : await path(),
-      );
+      const prompt = loadPrompt
+        ? await loadPrompt()
+        : (
+            await questionnaireRequest<{ prompt: string }>(
+              basePath,
+              typeof path === "function" ? await path() : path,
+            )
+          ).prompt;
       const base = normalizeBasePath(basePath);
-      const text = `Use the connected Badger MCP for deployment ${window.location.origin}${base === "/" ? "" : base}.\n\n${result.prompt}`;
+      const text = `Use the connected Badger MCP for deployment ${window.location.origin}${base === "/" ? "" : base}.\n\n${prompt}`;
       setPrompt(text);
       try {
         await navigator.clipboard.writeText(text);

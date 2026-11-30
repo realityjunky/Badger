@@ -169,6 +169,27 @@ export const documentationEn = {
     "When Package reports a generator update, you can still read the accepted reports. Choose Regenerate package before requesting new drafts. A new scaffold supersedes the authoring, evaluation, and review work for the previous scaffold.",
   "documentation.workflows.package.assemble":
     "Once the required authoring evidence is current, choose Assemble package and confirm the preview. Use the assembled package's exact hash for Evaluation.",
+  "documentation.findings.title": "Working through package findings",
+  "documentation.findings.list":
+    "Open Build and release → Package → Findings or Workflow mapping → Package findings. Filter Where to act to see one destination, such as Questionnaire. Start with one finding. Suggested means the writer has proposed it for review. Where to act shows who or what can change it. What should happen gives the result to check. A report without a destination goes to the agent for a suggestion.",
+  "documentation.findings.lanes":
+    "Expand Source reports to see who raised an issue, the original wording and the evidence. Each report starts numbering its own items at 1. The report, build and version identify the source. Include earlier builds shows older suggestions. The Package writer supplies entry and Skill Core guidance. In a mapped build the generator supplies Script and Reference materials. Reports from older builds keep their original lanes. Any lane can raise an issue about a source Skill, a map rule or missing code.",
+  "documentation.findings.group":
+    "Choose Ask agent to group findings (formerly Draft dispositions). With no boxes checked, it covers the new findings shown. Check boxes to narrow the request. The agent reads the attached reports, groups issues that share a fix and proposes a destination and a check. Under Agent jobs, use Copy Agent prompt in your connected agent. Open Review result when the proposal is ready. Accept result → Confirm saves the groups together. Return to agent sends your feedback for another draft.",
+  "documentation.findings.jobs":
+    "A waiting job is a request you can hand to an agent. Expand Findings in this job to check its scope. A repeated request can reuse a waiting job. If you clicked grouping by mistake, choose Cancel queued job while it is waiting. The reports stay available. In progress means an agent claimed the job. Ready for review means the agent returned a draft.",
+  "documentation.findings.routes":
+    "Sources means inspect the pinned Skill and its evidence. Workflow map means change a rule, for example which path a runner may take. Copy map change prompt gives the agent the finding, target and reports for that map edit. Implementation means an agent can prepare a file change. Questionnaire means a person must decide. Choose Draft question to open an editable question, then review its target and recipient.",
+  "documentation.findings.dispatch":
+    "After you accept a grouping proposal, use Dispatch ready work for reviewed fixes. The number on the button is how many displayed findings qualify for that action. Selecting findings narrows the scope. If a fix depends on another result, the page shows what it is waiting for. Give the listed job prompts to your agents and review the returned changes. For a change to a source Skill, adopt the reviewed Skill version and rebuild the candidate before checking it.",
+  "documentation.findings.verify":
+    "Use Verify adopted changes when the change you accepted is in the candidate. The agent checks the exact files and returns the test input, environment, result and evidence. Review and accept a passing result to mark the finding Verified. File version (SHA-256), formerly Reviewed program fingerprint, is under More options. It identifies the file or set of files used for the check. If the target contains zero files, the page says so. A later change can require a fresh check.",
+  "documentation.findings.due":
+    "When proof is needed tells you whether to collect evidence before assembly, release review or the affected Run step. A Run receipt can only come from an actual Run. The map and package must still contain the rule and any required implementation. A writer report marked BLOCKED or containing an important or critical finding holds the writer handoff. Review the rule or ask the writer to revise its draft against the evidence.",
+  "documentation.questionnaire.findingTarget":
+    "On the finding choose Draft question. Read the effect, then choose Save draft and open Questionnaire. An open question changes readiness and can withdraw the current candidate and cancel its pending authoring jobs. Open in Questionnaire returns to an existing question. In Questionnaire → Questions, choose Revise question before publishing the round. Check the question text, Topic and Assignees. Under Targets set Target type to Dossier field and choose the Target reference. A recognized map field is prefilled. For a decision about continuing, choose Guardrails and Workflow · Workflow guardrails. For send-back rules, choose Recovery policy and Workflow · Workflow recovery. For visit limits, choose Bounded cycles and Workflow · Bounded cycles. The topic and field must match. Save question, then choose Review round and Publish round.",
+  "documentation.questionnaire.findingReview":
+    "The assignee submits an answer. The Engineer opens that question, chooses the Confirmed resolution, reviews the facts and their answer revisions, then chooses Review resolution → Sign off. The signed-off answer can now be cited in its linked map field. Apply any rule or route changes in Workflow mapping and build one candidate after the edits. When the existing rule already covers the answer, give the writer the citation and revise its saved draft.",
   "documentation.workflows.findings.title": "Lane reports and follow-up work",
   "documentation.workflows.findings.report":
     "Choose Review result on a submitted job. Read the summary, claims, findings, evidence, and any next action before confirming a decision. After acceptance, use View report. Expand the lane to see reports from Earlier attempts.",
@@ -485,6 +506,27 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
     "“软件包”提示生成器更新时，仍可查看已接受的报告。请求新草稿前，请选择“重新生成软件包”。新骨架会使上一骨架的创作、评估和审阅进度失效。",
   "documentation.workflows.package.assemble":
     "所需创作证据均为当前状态后，选择“组装软件包”并确认预览。评估时使用组装后软件包的确切哈希。",
+  "documentation.findings.title": "处理工作流包问题",
+  "documentation.findings.list":
+    "打开“构建与发布 → 工作流包 → 问题”或“工作流映射 → 工作流包问题”。可按“处理位置”筛出问卷等相应工作。每条问题只需读一次。“建议”表示编写 Agent 提出了这条问题。“处理位置”说明应在哪里处理；“预期结果”说明怎样算做好。尚未分配去向的问题可交给 Agent 建议。",
+  "documentation.findings.lanes":
+    "展开“来源报告”可查看提出者、原文和证据。每份报告都从 1 开始编号，报告、构建及版本标明出处。选择“包含较早构建”可显示旧建议。映射构建中，编写 Agent 编写入口和 Skill Core 节点指引，生成器提供 Script 和 Reference 材料。旧报告保留原分道。任何分道都可能指出来源 Skill、映射规则或代码的问题。",
+  "documentation.findings.group":
+    "选择“请 Agent 整理问题”（原“起草处理建议”）。未勾选时会整理当前显示的新问题；勾选可限定范围。Agent 阅读关联报告，合并可用同一修复解决的问题，建议处理位置和检查方法。在“Agent 任务”里复制提示词交给已连接的 Agent。提交后打开“审核结果”；选择“接受结果 → 确认”一次保存分组。需要改动时，退回给 Agent 并说明原因。",
+  "documentation.findings.jobs":
+    "“等待 Agent 领取”表示任务已排队。展开“此任务涉及的问题”可核对范围。重复请求可能复用现有任务。误点整理后，可在等待状态点击“取消待领取任务”，原报告仍可查看。“处理中”表示 Agent 已领取；“待审核”表示草稿已提交。",
+  "documentation.findings.routes":
+    "“来源”表示检查固定的 Skill 版本及证据。“工作流映射”表示修改规则，例如运行时允许走哪条路径。点击“复制映射修改提示词”可把问题、目标和报告交给 Agent。“实现”表示请 Agent 修改文件；“问卷”表示需要人作决定。点击“起草问题”打开草稿并核对对象与收件人。",
+  "documentation.findings.dispatch":
+    "采纳分组后，用“派发已就绪工作”委托 Agent 处理已审核的修复。按钮数字表示当前范围内符合条件的问题数，勾选可缩小范围。遇到依赖时页面会提示尚缺的结果。复制各任务的提示词交给 Agent，再核对其修改。若修改了来源 Skill，先采用审核过的版本并重新构建候选包，再做验证。",
+  "documentation.findings.verify":
+    "采纳的修改已经进入候选包时，使用“验证已采纳的变更”。Agent 检查确切文件并返回测试输入、环境、结果和证据。审核并采纳通过结果后，问题标记为“已验证”。“更多操作”中的“文件版本（SHA-256）”（原“已审核的程序指纹”）标识检查针对的文件或文件集合。如果目标中没有文件，页面会明确提示。后续修改可能需要重新检查。",
+  "documentation.findings.due":
+    "“需要证据的时间”说明应在组装、发布审核还是运行相应步骤时取得证据。运行回执来自实际运行；规则和必要实现须先写入映射及工作流包。编写报告为 BLOCKED 或仍有重要、严重问题时，交接会暂停。请核对规则或让编写 Agent 依据证据修改草稿。",
+  "documentation.questionnaire.findingTarget":
+    "在问题上点击“起草问题”，阅读提示后选择“保存草稿并打开问卷”。新增待解决的问题会影响就绪状态，可能撤回当前候选包并取消其待处理编写任务。已有草稿则点击“在问卷中打开”。在“问卷 → 问题”选择“修订问题”，在发布轮次之前核对正文、主题和回答人。在“对象”中把“对象类型”设为“档案字段”，选择“对象标识”。可识别的映射字段会预填。有关是否能继续的决定选约束主题及 Workflow · Workflow guardrails；退回规则选恢复策略及 Workflow · Workflow recovery；访问次数选有界循环及 Workflow · Bounded cycles。主题和字段必须匹配。保存问题，再审核并发布轮次。",
+  "documentation.questionnaire.findingReview":
+    "回答人提交答案后，工程师打开同一问题，选择“已确认”，核对事实及其引用的答案版本，再选择“审阅结论 → 签字确认”。映射字段现在可以引用该答案。在工作流映射中更新有变化的规则或路线，再统一构建候选包。如果已有规则已覆盖答案，可把依据交给编写 Agent 修改已保存的草稿。",
   "documentation.workflows.findings.title": "通道报告与后续工作",
   "documentation.workflows.findings.report":
     "在已提交的任务上选择“审阅结果”。确认决定前，阅读摘要、声明、发现的问题、证据和后续操作。接受后可用“查看报告”重新打开。展开通道行可查看“历史尝试”的报告。",

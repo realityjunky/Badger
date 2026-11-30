@@ -3096,3 +3096,80 @@ button.rail-link {
 .workflow-map-editor {
   width: 100%;
 }
+
+.package-findings {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.finding-toolbar,
+.finding-jobs {
+  margin-block-end: 1rem;
+}
+.finding-heading,
+.finding-toolbar > .ant-space {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.finding-card {
+  width: 100%;
+  padding-block: 0.5rem;
+}
+.finding-facts {
+  display: grid;
+  grid-template-columns: minmax(7rem, 10rem) minmax(0, 1fr);
+  gap: 0.4rem 1rem;
+  margin-block: 0.75rem;
+}
+.finding-facts dt {
+  color: var(--badger-color-text-secondary);
+}
+.finding-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 0.75rem;
+}
+.finding-scope .ant-select {
+  min-width: 11rem;
+}
+.finding-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.finding-reports,
+.finding-options {
+  margin-block-start: 0.5rem;
+}
+.package-findings summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.finding-jobs {
+  list-style: none;
+  padding: 0;
+}
+.finding-job {
+  padding: 0.75rem 1rem;
+  margin-block: 0.5rem;
+  background: var(--badger-color-surface);
+  border: 1px solid var(--badger-color-border);
+  border-radius: var(--badger-radius-control);
+}
+.finding-job p {
+  margin-block: 0.35rem;
+}
+.finding-job details {
+  margin-block: 0.5rem;
+}
+@media (max-width: 640px) {
+  .finding-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+  .finding-facts dd {
+    margin-block-end: 0.45rem;
+  }
+}

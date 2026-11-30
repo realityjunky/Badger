@@ -294,7 +294,7 @@ it("keeps one saved partial dossier across retries and refuses stale edits", asy
   );
 });
 
-it("builds from one mapped revision, stages one writer and an independent review, and fences stale builds", async () => {
+async function runMappedBuild(action: "finish the writer" | "ask a question") {
   const { base, group, workflow } = await setup();
   const { skill } = await call(
     "/skills",
@@ -492,9 +492,9 @@ it("builds from one mapped revision, stages one writer and an independent review
       const submitted = (await call(base + "/package/authoring")).jobs;
       expect(submitted).toMatchObject([{ id: job.id, status: "submitted" }]);
       expect(submitted[0].staged).toBeFalsy();
-      expect(
-        (await call(base + "/package/findings")).observations,
-      ).toMatchObject([
+      const findingsPath = base + "/package/findings";
+      const findings = await call(findingsPath);
+      expect(findings.observations).toMatchObject([
         {
           job_id: job.id,
           lane: "skill-core",
@@ -502,6 +502,35 @@ it("builds from one mapped revision, stages one writer and an independent review
           finding: { problem },
         },
       ]);
+      if (action === "ask a question") {
+        const issue = findings.findings[0];
+        const ask = async () =>
+          call(findingsPath, "POST", {
+            action: "ask-expert",
+            findingId: issue.id,
+            hash: (await call(findingsPath)).hash,
+            confirmed: true,
+            requestId: crypto.randomUUID(),
+          });
+        const draft = await ask();
+        expect(await ask()).toEqual(draft);
+        const questionnaire = await call(base + "/questionnaire");
+        expect(questionnaire.questions).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              id: draft.questionId,
+              state: "draft",
+              text: problem,
+              topic: "guardrails",
+              targets: [{ kind: "field", id: "workflow/workflow/guardrails" }],
+            }),
+          ]),
+        );
+        expect((await call(base + "/package")).package.status).toBe(
+          "invalidated",
+        );
+        return;
+      }
       const refused = await call(
         path + "/accept-preview",
         "POST",
@@ -599,7 +628,17 @@ it("builds from one mapped revision, stages one writer and an independent review
       )
     ).publications[0].packageHash,
   ).toBe(candidate);
-}, 60000);
+}
+it(
+  "builds from one mapped revision, stages one writer and an independent review, and fences stale builds",
+  () => runMappedBuild("finish the writer"),
+  60000,
+);
+it(
+  "opens a field-linked draft question from an unreviewed writer finding and withdraws the candidate",
+  () => runMappedBuild("ask a question"),
+  60000,
+);
 
 function semantics(factId: string) {
   const topic = {

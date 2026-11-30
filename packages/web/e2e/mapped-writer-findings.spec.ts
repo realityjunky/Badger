@@ -146,6 +146,7 @@ test("opens the blocked half of a submitted package writer and its findings", as
     route.fulfill({
       json: {
         hash: "findings",
+        packageId: "candidate",
         observations: [
           observation,
           {
@@ -159,6 +160,7 @@ test("opens the blocked half of a submitted package writer and its findings", as
             ...observation,
             id: "older",
             job_id: "other-writer",
+            package_id: "earlier-candidate",
             finding: { ...finding, problem: "Earlier report format." },
             finding_ids: ["older-finding"],
           },
@@ -183,7 +185,7 @@ test("opens the blocked half of a submitted package writer and its findings", as
             problem: "Earlier format",
             reviewed: false,
             status: "suggested",
-            disposition: finding.disposition,
+            disposition: null,
           },
         ],
         work: [],
@@ -221,28 +223,50 @@ test("opens the blocked half of a submitted package writer and its findings", as
   ).toHaveCount(0);
   await report.getByRole("link", { name: "Open writer findings" }).click();
   const panel = page.getByRole("region", { name: "Findings", exact: true });
+  const question = panel.getByRole("article", { name: "Recording decision" });
   await expect(
-    panel.getByRole("checkbox", { name: /Which reports may be recorded/ }),
+    question.getByText("Questionnaire", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    question.getByRole("button", { name: "Draft question" }),
+  ).toBeVisible();
+  await expect(
+    question.getByText(finding.problem, { exact: true }),
+  ).toBeHidden();
+  await question.getByText("Source reports (1)").click();
+  await expect(
+    question.getByText(finding.problem, { exact: true }),
   ).toBeVisible();
   await expect(panel.getByText("Earlier format", { exact: true })).toHaveCount(
     0,
   );
-  await panel
-    .getByRole("checkbox", { name: /Which reports may be recorded/ })
-    .check();
-  await panel.getByRole("button", { name: "Review grouping" }).click();
-  const grouping = page.getByRole("dialog", { name: "Review grouping" });
+  await panel.getByRole("combobox", { name: "Where to act" }).click();
+  await page
+    .locator(".ant-select-item-option")
+    .filter({ hasText: "Questionnaire (1)" })
+    .click();
+  await expect(question).toBeVisible();
   await expect(
-    grouping.getByText("Ask an expert", { exact: true }),
-  ).toBeVisible();
-  await grouping.getByRole("button", { name: "Cancel" }).click();
-  await panel
-    .getByRole("checkbox", { name: planFinding.problem, exact: true })
-    .check();
+    panel.getByRole("article", { name: "Report verification" }),
+  ).toHaveCount(0);
+  await panel.getByRole("combobox", { name: "Where to act" }).click();
+  await page
+    .locator(".ant-select-item-option")
+    .filter({ hasText: "All destinations (2)" })
+    .click();
+  await question.getByRole("button", { name: "Draft question" }).click();
+  const draftDialog = page.getByRole("dialog", { name: "Draft question" });
+  await expect(draftDialog).toContainText("withdraws the current candidate");
+  await draftDialog
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  const rule = panel.getByRole("article", { name: "Report verification" });
+  await expect(rule.getByText("Workflow map", { exact: true })).toBeVisible();
+  await rule.getByRole("checkbox").check();
   await expect(
-    panel.getByRole("button", { name: "Dispatch ready work" }),
+    panel.getByRole("button", { name: /Dispatch ready work/ }),
   ).toBeDisabled();
-  await panel.getByRole("link", { name: "Open executable behavior" }).click();
+  await rule.getByRole("link", { name: "Edit workflow map" }).click();
   await expect(
     page.getByRole("textbox", { name: "Executable behavior" }),
   ).toBeVisible();
@@ -253,6 +277,10 @@ test("opens the blocked half of a submitted package writer and its findings", as
     page.getByRole("tab", { name: "Package findings", selected: true }),
   ).toBeVisible();
   await expect(
-    panel.getByText("Earlier format", { exact: true }),
+    panel.getByRole("article", { name: "Recording decision" }).first(),
   ).toBeVisible();
+  await panel.getByRole("checkbox", { name: "Include earlier builds" }).check();
+  await expect(
+    panel.getByRole("article", { name: "Earlier format" }),
+  ).toContainText("Still to be decided");
 });

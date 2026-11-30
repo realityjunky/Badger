@@ -42,6 +42,7 @@ const workflowSubsections = [
     actions: [
       "documentation.workflows.questionnaire",
       "documentation.workflows.questionnaire.readiness",
+      "documentation.questionnaire.findingTarget",
     ],
   },
   {
@@ -91,6 +92,22 @@ const workflowSubsections = [
   },
   {
     id: "authoring-findings",
+    title: "documentation.findings.title",
+    actions: [
+      "documentation.findings.list",
+      "documentation.findings.lanes",
+      "documentation.findings.group",
+      "documentation.findings.jobs",
+      "documentation.findings.routes",
+      "documentation.findings.dispatch",
+      "documentation.findings.verify",
+      "documentation.findings.due",
+      "documentation.questionnaire.findingTarget",
+      "documentation.questionnaire.findingReview",
+    ],
+  },
+  {
+    id: "lane-report-history",
     title: "documentation.workflows.findings.title",
     actions: [
       "documentation.workflows.findings.report",
@@ -221,6 +238,8 @@ export const documentationSections = [
     actions: [
       "documentation.questionnaire.answer",
       "documentation.questionnaire.resolve",
+      "documentation.questionnaire.findingTarget",
+      "documentation.questionnaire.findingReview",
       "documentation.questionnaire.ledger",
       "documentation.questionnaire.drafting.scenario",
       "documentation.questionnaire.drafting.work",

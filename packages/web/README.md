@@ -374,6 +374,7 @@ tab holds the version picker and the action to start a new version.
   Files open in a read-only preview. Superseded packages remain visible with a
   warning; regeneration requires a fresh confirmation. Owners and other readers
   inspect the same inventory without the Engineer's generation controls.
+- **Findings** opens from Build and release or Workflow mapping. Each finding shows its destination and next step, with the original lane reports attached. The Engineer guide covers agent grouping, job dispatch, verification and linking a Questionnaire answer to its map field. [Findings and Questionnaire guide](../../docs/authoring-finding-resolution.md#what-the-engineer-does)
 - The Package panel also offers **Authoring lanes** (#61): request only ready
   lanes, inspect submitted claims and authored content, preview and confirm an
   acceptance or a rejection with a reason, follow linked questions and repair

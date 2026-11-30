@@ -166,6 +166,7 @@ it("dispatches package implementation, reviews the patch, regenerates its exact 
   const observed = await fresh();
   expect(observed.observations).toHaveLength(2);
   expect(observed.findings).toHaveLength(1);
+  expect(observed.findings[0].fileCount).toBe(0);
   expect(
     (await call(base + "/drafting-jobs")).jobs.filter(
       (job: any) => job.planRepair,
@@ -245,6 +246,7 @@ it("dispatches package implementation, reviews the patch, regenerates its exact 
   expect(reviewed.findings[0]).toMatchObject({
     status: "awaiting-evidence",
     subjectHash: hash,
+    fileCount: 1,
   });
   expect((await post(dispatch)).jobIds).toEqual(jobIds);
   const before = await call(base + "/package");

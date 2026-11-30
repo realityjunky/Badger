@@ -82,6 +82,7 @@ export function QuestionComposer({
 }) {
   const { t } = useI18n();
   const [form] = Form.useForm<Values>();
+  const selectedTopic = Form.useWatch("topic", form);
   const answerKind =
     Form.useWatch("answerKind", form) ??
     (question ?? suggestion ?? seed)?.answerType?.kind ??
@@ -485,10 +486,16 @@ export function QuestionComposer({
                               <Select
                                 showSearch
                                 optionFilterProp="label"
-                                options={dossierFields.map((field) => ({
-                                  value: field.id,
-                                  label: `${field.ownerLabel} · ${field.label}`,
-                                }))}
+                                options={dossierFields
+                                  .filter(
+                                    (field) =>
+                                      !selectedTopic ||
+                                      field.topic === selectedTopic,
+                                  )
+                                  .map((field) => ({
+                                    value: field.id,
+                                    label: `${field.ownerLabel} · ${field.label}`,
+                                  }))}
                               />
                             ) : kind === "skill" ? (
                               <Select

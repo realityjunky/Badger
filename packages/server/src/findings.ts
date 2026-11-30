@@ -21,6 +21,8 @@ import {
   validatePackageImplementationFiles,
   packageImplementationPath,
   parseFindingDisposition,
+  WORKING_DOSSIER_FIELDS,
+  projectWorkingDossier,
   type AuthoringLaneFinding,
   type AuthoringLaneOutput,
   type FindingDisposition,
@@ -50,6 +52,8 @@ import { invalidateGeneratedPackage } from "./package-invalidation.js";
 import { requestLaneJobs } from "./authoring.js";
 import { workspaceLocation } from "./workflow-source.js";
 import { createRound, saveQuestion } from "./questionnaire/store.js";
+import { listWorkflowBindings } from "./workflows.js";
+import { workingDossierBasis } from "./working-dossier.js";
 
 export interface FindingWorkContext {
   verificationPackage?: PackageSnapshot;
@@ -258,30 +262,32 @@ function currentSubject(
     const pin = inputs.pins.find(
       (pin) => pin.id === row.disposition!.sourceSkillId,
     );
-    if (!pin) return null;
+    if (!pin) return { hash: null, fileCount: 0 };
     const entries = pin.inventory.filter((file) =>
       inPackageImplementationScope(target, file.path),
     );
-    return target.endsWith("/")
+    const hash = target.endsWith("/")
       ? canonicalHash(entries.map((file) => [file.path, file.hash]).sort())
       : (entries[0]?.hash ??
-          (row.candidate_source_hash === pin.hash ? missingHash : absence));
+        (row.candidate_source_hash === pin.hash ? missingHash : absence));
+    return { hash, fileCount: entries.length };
   }
-  if (target?.startsWith("implementation/") && target.endsWith("/"))
-    return canonicalHash(
-      inputs.files
-        .filter((file) => inPackageImplementationScope(target, file.path))
-        .map((file) => [file.path, file.hash]),
+  if (target?.startsWith("implementation/")) {
+    const entries = inputs.files.filter((file) =>
+      inPackageImplementationScope(target, file.path),
     );
-  if (target?.startsWith("implementation/"))
-    return inputs.files.find((file) => file.path === target)?.hash ?? absence;
-  if (row.disposition?.route === "plan")
-    return inputs.pkg?.invalidated_at == null
-      ? (inputs.pkg?.plan_version_hash ?? null)
+    const hash = target.endsWith("/")
+      ? canonicalHash(entries.map((file) => [file.path, file.hash]))
+      : (entries[0]?.hash ?? absence);
+    return { hash, fileCount: entries.length };
+  }
+  const hash =
+    inputs.pkg && !inputs.pkg.invalidated_at
+      ? row.disposition?.route === "plan"
+        ? inputs.pkg.plan_version_hash
+        : (inputs.pkg.assembled_hash ?? inputs.pkg.scaffold_hash)
       : null;
-  return inputs.pkg && !inputs.pkg.invalidated_at
-    ? (inputs.pkg.assembled_hash ?? inputs.pkg.scaffold_hash)
-    : null;
+  return { hash, fileCount: null };
 }
 export async function readFindings(tx: Queryable, versionId: string) {
   await indexFindingReports(tx, versionId);
@@ -293,7 +299,7 @@ export async function readFindings(tx: Queryable, versionId: string) {
   ).rows;
   const observations = (
     await tx.query<Observation & { finding_ids: string[]; current: boolean }>(
-      `select o.*,array(select l.finding_id from finding_observation_links l where l.observation_id=o.id order by 1) as finding_ids,
+      `select o.*,j.created_at as reported_at,pkg.generated_at as built_at,array(select l.finding_id from finding_observation_links l where l.observation_id=o.id order by 1) as finding_ids,
      (j.status <> 'rejected' and (j.status <> 'cancelled' or pkg.invalidated_at is not null) and exists(
        select 1 from finding_report_versions indexed where indexed.job_id=j.id and indexed.result_hash=o.result_hash
        and indexed.revision_key=coalesce(j.decision->>'confirmationHash',j.review_hash,j.result_hash))) as current
@@ -358,7 +364,7 @@ export async function readFindings(tx: Queryable, versionId: string) {
     )
   ).rows;
   const items = findings.map((row) => {
-    const subjectHash = currentSubject(row, inputs);
+    const { hash: subjectHash, fileCount } = currentSubject(row, inputs);
     const adoptedSource =
       !!row.candidate_source_hash &&
       inputs.pins.some(
@@ -369,6 +375,7 @@ export async function readFindings(tx: Queryable, versionId: string) {
     return {
       ...row,
       subjectHash,
+      fileCount,
       status: findingVerificationState({
         dismissed:
           !!row.dismissal ||
@@ -631,11 +638,11 @@ async function event(
     deps.clock.now(),
   ]);
 }
-function ids(value: unknown): string[] {
+function ids(value: unknown, maximum = 100): string[] {
   if (
     !Array.isArray(value) ||
     !value.length ||
-    value.length > 100 ||
+    value.length > maximum ||
     value.some((id) => typeof id !== "string") ||
     new Set(value).size !== value.length
   )
@@ -829,6 +836,33 @@ export async function findingCommand(
     );
     await event(tx, deps, actor, item.id, value.action, value.reason);
     response = { findingId: item.id };
+  } else if (value.action === "cancel-grouping") {
+    const prior = view.work.find(
+      (job) => job.id === value.jobId && job.kind === "draft-dispositions",
+    );
+    if (!prior) throw new RequestError(404, "Unknown grouping job");
+    const cancelled = (
+      await tx.query<DraftingJobRow>(
+        "update drafting_jobs set status='cancelled',revision=revision+1,updated_at=$2 where id=$1 and status='queued' and revision=$3 returning *",
+        [prior.id, deps.clock.now(), prior.revision],
+      )
+    ).rows[0];
+    if (!cancelled)
+      throw new RequestError(
+        409,
+        "Only a waiting grouping job can be cancelled. Refresh its status.",
+      );
+    await finishInbox(tx, deps, cancelled.id);
+    await auditJob(
+      tx,
+      deps,
+      actor,
+      cancelled,
+      "cancelled",
+      prior.revision,
+      "Engineer cancelled the waiting grouping job",
+    );
+    response = { jobId: cancelled.id };
   } else if (value.action === "supersede-plan") {
     const prior = view.existingRepairs.find(
       (job) => job.id === value.jobId && job.status !== "claimed",
@@ -858,7 +892,7 @@ export async function findingCommand(
   } else if (value.action === "ask-expert") {
     const item = view.findings.find((f) => f.id === value.findingId);
     if (
-      !item?.reviewed ||
+      !item ||
       item.dismissal ||
       item.disposition?.route !== "question" ||
       !view.observations.some(
@@ -867,13 +901,47 @@ export async function findingCommand(
     )
       throw new RequestError(
         409,
-        "Review the expert question and its current observations first",
+        "Choose a current finding that asks for a human decision",
       );
     const prior = view.questions.find(
       (q) => q.findingId === item.id && q.workRevision === item.work_revision,
     );
     if (prior) response = prior;
     else {
+      const reference = item.disposition.target;
+      const basis = await workingDossierBasis(tx, versionId);
+      const content = basis.revision?.content;
+      const topicField = WORKING_DOSSIER_FIELDS.workflow.find(
+        (field) => reference === "/topics/" + field.key,
+      );
+      const field =
+        content &&
+        projectWorkingDossier(content, basis.pins, []).fields.find(
+          (candidate) =>
+            candidate.id === reference ||
+            (topicField &&
+              candidate.id === "workflow/workflow/" + topicField.key),
+        );
+      const observations = view.observations.filter(
+        (observation) =>
+          observation.current && observation.finding_ids.includes(item.id),
+      );
+      const questionText =
+        [
+          item.disposition.acceptance,
+          ...observations.flatMap(({ finding }) => [
+            finding.fix,
+            finding.problem,
+          ]),
+        ]
+          .map((text) => text?.match(/^[\s\S]*[?？]/u)?.[0]?.trim())
+          .find(Boolean) ?? item.disposition.acceptance;
+      const bindings = await listWorkflowBindings(tx, workflowId);
+      const role = bindings.some((binding) => binding.role === "Field expert")
+        ? "Field expert"
+        : bindings.some((binding) => binding.role === "Engineer")
+          ? "Engineer"
+          : "Workflow owner";
       const round = await createRound(
         tx,
         deps,
@@ -888,12 +956,16 @@ export async function findingCommand(
         versionId,
         round.id,
         {
-          text: item.disposition.acceptance,
+          text: questionText,
           rationale: item.disposition.authority,
-          topic: "scope",
-          targets: [{ kind: "workflow", id: "workflow" }],
+          topic: field?.topic ?? "scope",
+          targets: [
+            field
+              ? { kind: "field", id: field.id }
+              : { kind: "workflow", id: "workflow" },
+          ],
           evidence: [],
-          assignees: [{ kind: "role", role: "Field expert" }],
+          assignees: [{ kind: "role", role }],
           priority: 100,
         },
       );
@@ -936,7 +1008,7 @@ async function dispatchFindingWork(
   view: Awaited<ReturnType<typeof readFindings>>,
   config: ServiceConfig,
 ) {
-  const selected = ids(value.findingIds).map((id) =>
+  const selected = ids(value.findingIds, Infinity).map((id) =>
     view.findings.find((f) => f.id === id),
   );
   if (selected.some((f) => !f || f.dismissal))
@@ -979,8 +1051,43 @@ async function dispatchFindingWork(
     string,
     NonNullable<FindingWorkContext["prerequisiteEvidence"]>[number]
   >();
-  if (value.kind === "draft-dispositions") assignments.push(items);
-  else {
+  if (value.kind === "draft-dispositions") {
+    const covered = new Set<string>();
+    for (const previous of previousWork) {
+      if (
+        previous.kind !== "draft-dispositions" ||
+        previous.status === "accepted" ||
+        !findingAssignmentCurrent(previous, view)
+      )
+        continue;
+      const sourceIds = new Set(
+        previous.context_bundle.findingWork!.observations.map(
+          (observation) => observation.id,
+        ),
+      );
+      for (const item of items) {
+        if (
+          covered.has(item.id) ||
+          !previous.context_bundle.findingWork!.findingIds.includes(item.id)
+        )
+          continue;
+        const observations = view.observations.filter(
+          (observation) =>
+            observation.current && observation.finding_ids.includes(item.id),
+        );
+        if (
+          observations.length &&
+          observations.every((observation) => sourceIds.has(observation.id))
+        ) {
+          covered.add(item.id);
+          jobIds.add(previous.id);
+        }
+      }
+    }
+    const remaining = items.filter((item) => !covered.has(item.id));
+    for (let start = 0; start < remaining.length; start += 100)
+      assignments.push(remaining.slice(start, start + 100));
+  } else {
     for (const item of items) {
       if (!item.reviewed || !item.disposition)
         throw new RequestError(
@@ -1147,10 +1254,16 @@ async function dispatchFindingWork(
                 ? "review-vote"
                 : "authoring-lane"
               : "implement-finding";
-    const pin = current.bundle.pins.find(
-      (p) => p.skillId === first.disposition?.sourceSkillId,
-    );
-    if (first.disposition?.sourceSkillId && !pin)
+    const pin =
+      kind !== "draft-dispositions" &&
+      current.bundle.pins.find(
+        (p) => p.skillId === first.disposition?.sourceSkillId,
+      );
+    if (
+      kind !== "draft-dispositions" &&
+      first.disposition?.sourceSkillId &&
+      !pin
+    )
       throw new RequestError(409, "The selected Skill is no longer pinned");
     if (kind === "implement-finding" && !pin) {
       try {
@@ -1169,22 +1282,24 @@ async function dispatchFindingWork(
     if (!observations.length)
       throw new RequestError(409, "The source observations were withdrawn");
     const subjectHash =
-      kind === "verify-finding" || assignedLane
-        ? currentSubject(first, inputs)
-        : kind === "draft-plan"
-          ? current.bundle.planning?.basePlanVersionId
-          : pin
-            ? pin.hash
-            : canonicalHash(
-                inputs.files.filter(
-                  (file) =>
-                    first.disposition &&
-                    inPackageImplementationScope(
-                      first.disposition.target,
-                      file.path,
-                    ),
-                ),
-              );
+      kind === "draft-dispositions"
+        ? canonicalHash(observations.map(({ id }) => id).sort())
+        : kind === "verify-finding" || assignedLane
+          ? currentSubject(first, inputs).hash
+          : kind === "draft-plan"
+            ? current.bundle.planning?.basePlanVersionId
+            : pin
+              ? pin.hash
+              : canonicalHash(
+                  inputs.files.filter(
+                    (file) =>
+                      first.disposition &&
+                      inPackageImplementationScope(
+                        first.disposition.target,
+                        file.path,
+                      ),
+                  ),
+                );
     if (!subjectHash)
       throw new RequestError(
         409,
@@ -1655,16 +1770,27 @@ export async function acceptFindingResult(
       "A finding or its supporting observation is no longer current",
     );
   if ("dispositions" in result) {
-    for (const entry of result.dispositions)
-      await group(
+    for (const entry of result.dispositions) {
+      const disposition = checkedDisposition(entry.disposition);
+      const existingId =
+        disposition.findingId && work.findingIds.includes(disposition.findingId)
+          ? disposition.findingId
+          : undefined;
+      const findingId = await group(
         tx,
         deps,
         actor,
         version,
         entry.observationIds,
-        checkedDisposition(entry.disposition),
+        disposition,
         await readFindings(tx, version),
+        existingId,
       );
+      await tx.query(
+        "insert into finding_work_links values($1,$2) on conflict do nothing",
+        [job.id, findingId],
+      );
+    }
   }
   if (
     "implementation" in result &&
@@ -1758,7 +1884,7 @@ export async function acceptFindingResult(
         (file) =>
           file.path === item!.disposition?.target && file.content === null,
       );
-    const subjectHash = currentSubject(item!, inputs, removed);
+    const { hash: subjectHash } = currentSubject(item!, inputs, removed);
     if ("verification" in result && subjectHash !== work.subjectHash)
       throw new RequestError(409, "The verified target has changed");
     if (

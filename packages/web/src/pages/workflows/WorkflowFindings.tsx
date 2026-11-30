@@ -12,204 +12,30 @@ import {
   Tag,
 } from "antd";
 import { useCallback, useEffect, useId, useState } from "react";
-import type {
-  AuthoringLaneFinding,
-  FindingDisposition,
-  FindingRoute,
-} from "@realityjunky/badger";
-import { Link, useLocation } from "react-router-dom";
+import type { FindingDisposition, FindingRoute } from "@realityjunky/badger";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { questionnaireRequest } from "../../api/questionnaire.js";
 import { previewUpload, uploadVersion } from "../../api/skills.js";
 import { AgentPromptButton } from "../../components/AgentPromptButton.js";
 import { useI18n } from "../../i18n/I18nContext.js";
 
-const translations = {
-  en: {
-    observations: "Lane observations",
-    findings: "Findings",
-    writerFindings: "Findings from this writer job",
-    allFindings: "Show all package findings",
-    mapBehavior: "Open executable behavior",
-    mappedPlan: "Edit workflow map",
-    work: "Dispatched work",
-    empty: "No findings have been reported.",
-    group: "Review grouping",
-    draft: "Draft dispositions",
-    subject: "Finding",
-    target: "Target",
-    authority: "Governing requirement or citation",
-    acceptance: "What should pass?",
-    route: "Next action",
-    due: "Evidence required before",
-    dependency: "Wait for evidence from",
-    signed: "Use a signed checker receipt",
-    node: "Checker Node ID",
-    requirement: "Verification requirement ID",
-    replace: "Use individual finding assignments",
-    repair: "Earlier Plan repair",
-    save: "Save finding",
-    dispatch: "Dispatch ready work",
-    verify: "Verify adopted changes",
-    review: "Review result",
-    adopt: "Accept result",
-    confirm: "Confirm",
-    cancel: "Cancel",
-    reason: "Reason",
-    dismiss: "No longer applicable",
-    reopen: "Reopen",
-    refresh: "Refresh",
-    link: "Link to an existing finding",
-    new: "Create a finding",
-    choose: "Select observations to group, or findings to dispatch.",
-    back: "Send back",
-    details: "Evidence",
-    plan: "Edit Plan",
-    implementation: "Implement package change",
-    verification: "Verify package",
-    lane: "Revise lane",
-    question: "Ask an expert",
-    sources: "Review Sources",
-    dossier: "Review Dossier",
-    proposal: "Review Proposal",
-    badger: "Report Badger defect",
-    stage: "Open related stage",
-    history: "Earlier submission",
-    pending: "Awaiting regeneration",
-    suggested: "Suggested",
-    open: "Open",
-    "awaiting-evidence": "Awaiting evidence",
-    verified: "Verified",
-    recheck: "Recheck required",
-    "not-applicable": "No longer applicable",
-    noFiles: "Waiting for evidence",
-    resolved: "Reviewed program fingerprint",
-    labels: "Source observations",
-    skill: "Package source",
-    local: "Package implementation files",
-    adoptSource: "Adopt Skill version",
-  },
-  zh: {
-    observations: "分道观察",
-    findings: "待解决问题",
-    writerFindings: "本次编写任务的问题",
-    allFindings: "查看工作流包的全部问题",
-    mapBehavior: "打开执行规则",
-    mappedPlan: "编辑工作流映射",
-    work: "已派发工作",
-    empty: "尚无问题报告。",
-    group: "审核分组",
-    draft: "起草处理建议",
-    subject: "问题",
-    target: "目标",
-    authority: "依据或引用",
-    acceptance: "验收条件",
-    route: "下一步",
-    due: "证据期限",
-    dependency: "依赖的问题",
-    signed: "使用签名的检查回执",
-    node: "检查节点 ID",
-    requirement: "验证要求 ID",
-    replace: "改为按问题派发",
-    repair: "先前的计划修复",
-    save: "保存问题",
-    dispatch: "派发已就绪工作",
-    verify: "验证已采纳的变更",
-    review: "审核结果",
-    adopt: "接受结果",
-    confirm: "确认",
-    cancel: "取消",
-    reason: "原因",
-    dismiss: "不再适用",
-    reopen: "重新打开",
-    refresh: "刷新",
-    link: "关联已有问题",
-    new: "创建问题",
-    choose: "选择要分组的观察或要派发的问题。",
-    back: "退回修改",
-    details: "证据",
-    plan: "修改计划",
-    implementation: "实现软件包变更",
-    verification: "验证软件包",
-    lane: "修改分道结果",
-    question: "咨询专家",
-    sources: "审核来源",
-    dossier: "审核档案",
-    proposal: "审核提案",
-    badger: "报告 Badger 缺陷",
-    stage: "打开相关阶段",
-    history: "较早的提交",
-    pending: "等待重新生成",
-    suggested: "建议",
-    open: "待处理",
-    "awaiting-evidence": "待补证据",
-    verified: "已验证",
-    recheck: "需重新验证",
-    "not-applicable": "不再适用",
-    noFiles: "等待证据",
-    resolved: "已审核的程序指纹",
-    labels: "来源观察",
-    skill: "软件包来源",
-    local: "软件包实现文件",
-    adoptSource: "采用技能版本",
-  },
-};
-type Status =
-  | "suggested"
-  | "open"
-  | "awaiting-evidence"
-  | "verified"
-  | "recheck"
-  | "not-applicable";
-type Finding = {
-  id: string;
-  problem: string;
-  status: Status;
-  subjectHash: string | null;
-  reviewed: boolean;
-  dismissal: string | null;
-  disposition: FindingDisposition | null;
-};
-type Observation = {
-  priorRepairs?: { jobId: string; status: string; explanation: string }[];
-  id: string;
-  lane: string;
-  ordinal: number;
-  job_id: string;
-  package_id: string;
-  finding: AuthoringLaneFinding;
-  current: boolean;
-  finding_ids: string[];
-};
-type Work = {
-  source_candidate?: {
-    skillId: string;
-    hash: string;
-    candidateHash: string;
-    purpose: string;
-    revision: number;
-  } | null;
-  id: string;
-  kind: string;
-  status: string;
-  revision: number;
-  result: Record<string, unknown> | null;
-  finding_ids: string[];
-};
-type View = {
-  questions: {
-    findingId: string;
-    roundId: string;
-    questionId: string;
-    workRevision: number;
-  }[];
-  laneTargets: { id: string; targets: string[] }[];
-  pins: { id: string; hash: string; name: string }[];
-  existingRepairs: { id: string; status: string; revision: number }[];
-  hash: string;
-  findings: Finding[];
-  observations: Observation[];
-  work: Work[];
-};
+import {
+  findingLabels,
+  type Finding,
+  type Work,
+  type View,
+} from "./findingLabels.js";
+import {
+  FindingReports,
+  FindingWorkResult,
+  findingArea,
+  nextStep,
+  jobName,
+  jobStatus,
+  sourceLane,
+} from "./FindingDetails.js";
+import { skillVersionPath } from "../skills/versionDisplay.js";
+import { documentationSearch } from "../../documentation/sections.js";
 const routes: FindingRoute[] = [
   "implementation",
   "verification",
@@ -234,13 +60,19 @@ export function WorkflowFindings({
   onChanged(): void;
 }) {
   const { locale, t } = useI18n(),
-    words = translations[locale === "zh" ? "zh" : "en"];
+    words = findingLabels[locale === "zh" ? "zh" : "en"];
   const [view, setView] = useState<View | null>(null),
     [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
   const [observationIds, setObservations] = useState<string[]>([]),
     [findingIds, setSelected] = useState<string[]>([]);
   const [waiting, setWaiting] = useState<string[]>([]);
+  const [jobReceipt, setJobReceipt] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+  const [showEarlier, setShowEarlier] = useState(false);
+  const [areaFilter, setAreaFilter] = useState<string>("all");
+  const [questionDraft, setQuestionDraft] = useState<Finding | null>(null);
+  const [cancelJob, setCancelJob] = useState<Work | null>(null);
   const [editing, setEditing] = useState(false),
     [existing, setExisting] = useState<string | undefined>();
   const [review, setReview] = useState<Work | null>(null),
@@ -256,6 +88,7 @@ export function WorkflowFindings({
   const [form] = Form.useForm<FindingDisposition>();
   const route = Form.useWatch("route", form);
   const location = useLocation();
+  const navigate = useNavigate();
   const query = new URLSearchParams(location.search);
   const requestedId = query.get("finding");
   const writerJob = query.get("findingJob");
@@ -294,6 +127,8 @@ export function WorkflowFindings({
     if (busy) return;
     setFailure("");
     setBusy(true);
+    setMessage("");
+    setJobReceipt([]);
     try {
       await operation();
       await refresh();
@@ -305,6 +140,9 @@ export function WorkflowFindings({
   }
   async function command(args: Record<string, unknown>) {
     return questionnaireRequest<{
+      jobIds?: string[];
+      roundId?: string;
+      questionId?: string;
       waiting?: { findingId: string; reason: string }[];
     }>(basePath, url, "POST", {
       ...args,
@@ -318,59 +156,242 @@ export function WorkflowFindings({
       ? [...new Set([...values, id])]
       : values.filter((value) => value !== id);
   }
-  function edit() {
-    const observation = view?.observations.find((item) =>
-      observationIds.includes(item.id),
-    );
-    const prior = observation?.finding.disposition;
+  function edit(item: Finding) {
+    const supporting =
+      view?.observations.filter(
+        (report) => report.current && report.finding_ids.includes(item.id),
+      ) ?? [];
+    const prior = item.disposition;
     form.resetFields();
     setSigned(!!prior?.verifier);
     form.setFieldsValue(
       prior ?? {
-        subject: observation?.finding.problem.slice(0, 200) ?? "",
+        subject: item.problem.slice(0, 200),
         route: "implementation",
         target: "",
-        acceptance: observation?.finding.fix ?? "",
-        authority: observation?.finding.evidence?.[0] ?? "",
+        acceptance: supporting[0]?.finding.fix ?? "",
+        authority: supporting[0]?.finding.evidence?.[0] ?? "",
       },
     );
-    setExisting(undefined);
+    setObservations(supporting.map((report) => report.id));
+    setExisting(item.id);
     setEditing(true);
   }
-  const selected =
-    view?.findings.filter((item) => findingIds.includes(item.id)) ?? [];
-  const observations =
-    view?.observations.filter(
-      (item) => !writerJob || item.job_id === writerJob,
-    ) ?? [];
-  const linkedFindings = new Set(
-    observations.flatMap((item) => item.finding_ids),
+  const observations = view?.observations ?? [];
+  const reportsByFinding = new Map<string, typeof observations>();
+  for (const report of observations) {
+    for (const id of report.finding_ids) {
+      const list = reportsByFinding.get(id);
+      if (list) list.push(report);
+      else reportsByFinding.set(id, [report]);
+    }
+  }
+  const reportsFor = (item: Finding) => reportsByFinding.get(item.id) ?? [];
+  const scopedFindings = (view?.findings ?? [])
+    .filter((item) => {
+      const reports = reportsFor(item);
+      if (writerJob)
+        return reports.some((report) => report.job_id === writerJob);
+      if (item.id === requestedId || item.reviewed) return true;
+      return (
+        reports.some(
+          (report) =>
+            report.current &&
+            (showEarlier ||
+              !view?.packageId ||
+              report.package_id === view.packageId),
+        ) ||
+        (showEarlier && reports.length > 0)
+      );
+    })
+    .sort((left, right) => {
+      const reference = (item: Finding) =>
+        reportsFor(item).find(
+          (report) =>
+            report.current &&
+            (writerJob
+              ? report.job_id === writerJob
+              : report.package_id === view?.packageId),
+        ) ?? reportsFor(item)[0];
+      const leftReport = reference(left),
+        rightReport = reference(right);
+      if (!leftReport || !rightReport)
+        return Number(!leftReport) - Number(!rightReport);
+      return (
+        Number(rightReport.package_id === view?.packageId) -
+          Number(leftReport.package_id === view?.packageId) ||
+        leftReport.job_id.localeCompare(rightReport.job_id) ||
+        leftReport.ordinal - rightReport.ordinal
+      );
+    });
+  const areaOptions = new Map<string, number>();
+  for (const finding of scopedFindings) {
+    const area = finding.disposition?.route ?? "unassigned";
+    areaOptions.set(area, (areaOptions.get(area) ?? 0) + 1);
+  }
+  const visibleFindings = scopedFindings.filter(
+    (finding) =>
+      areaFilter === "all" ||
+      (finding.disposition?.route ?? "unassigned") === areaFilter,
   );
-  const work =
-    view?.work.filter(
-      (job) =>
-        !writerJob || job.finding_ids.some((id) => linkedFindings.has(id)),
-    ) ?? [];
-  const currentFindings =
-    view?.findings.filter(
+  const currentFindings = (view?.findings ?? []).filter(
+    (item) =>
+      item.reviewed || reportsFor(item).some((report) => report.current),
+  );
+  const selected = visibleFindings.filter((item) =>
+    findingIds.includes(item.id),
+  );
+  const work = (view?.work ?? []).filter(
+    (job) =>
+      !writerJob ||
+      job.finding_ids.some((id) =>
+        scopedFindings.some((item) => item.id === id),
+      ),
+  );
+  const newFindings = visibleFindings.filter(
+    (item) =>
+      !item.reviewed && reportsFor(item).some((report) => report.current),
+  );
+  const activeIds = selected
+    .filter(
       (item) =>
-        item.reviewed ||
-        view.observations.some(
-          (observation) =>
-            observation.current && observation.finding_ids.includes(item.id),
-        ),
-    ) ?? [];
-  const visibleFindings = writerJob
-    ? currentFindings.filter((item) => linkedFindings.has(item.id))
-    : currentFindings;
+        !item.dismissal && reportsFor(item).some((report) => report.current),
+    )
+    .map((item) => item.id);
+  const groupIds = selected.length
+    ? activeIds
+    : newFindings.map((item) => item.id);
+  const actionScope = selected.length ? selected : visibleFindings;
+  const ready = actionScope.filter(
+    (item) =>
+      item.reviewed &&
+      !item.dismissal &&
+      (item.status === "open" || item.status === "recheck") &&
+      item.disposition &&
+      ["implementation", "verification", "plan", "lane"].includes(
+        item.disposition.route,
+      ) &&
+      !(mapped && item.disposition.route === "plan"),
+  );
+  const verifiable = actionScope.filter(
+    (item) =>
+      item.reviewed &&
+      !item.dismissal &&
+      item.subjectHash &&
+      item.disposition?.route !== "badger" &&
+      (["awaiting-evidence", "recheck"].includes(item.status) ||
+        (item.status === "open" &&
+          (item.disposition?.route === "verification" || selected.length > 0))),
+  );
   const allFindingsQuery = new URLSearchParams(location.search);
   allFindingsQuery.delete("findingJob");
-  const dispatch = (kind?: string) =>
+  const dispatch = (ids: string[], kind?: string) =>
     perform(async () => {
-      const result = await command({ action: "dispatch", kind, findingIds });
+      const result = await command({
+        action: "dispatch",
+        kind,
+        findingIds: ids,
+      });
       setWaiting(result.waiting?.map((item) => item.reason) ?? []);
+      setJobReceipt(result.jobIds ?? []);
       setSelected(result.waiting?.map((item) => item.findingId) ?? []);
     });
+  const questionLink = (entry: { questionId: string }) =>
+    "/questionnaire/questions/" + encodeURIComponent(entry.questionId);
+  async function saveQuestionDraft() {
+    if (!questionDraft) return;
+    const draft = await command({
+      action: "ask-expert",
+      findingId: questionDraft.id,
+    });
+    setQuestionDraft(null);
+    if (draft.questionId)
+      navigate(questionLink({ questionId: draft.questionId }));
+  }
+  const activeJobs = work.filter((job) =>
+    ["queued", "claimed", "submitted"].includes(job.status),
+  );
+  const pastJobs = work.filter((job) => !activeJobs.includes(job));
+  const followJobs =
+    activeJobs.some((job) => job.status !== "submitted") &&
+    !busy &&
+    !review &&
+    !editing &&
+    !questionDraft &&
+    !cancelJob;
+  useEffect(() => {
+    if (!followJobs) return;
+    let controller: AbortController | undefined;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      controller?.abort();
+      controller = new AbortController();
+      void refresh(controller.signal).catch(() => {});
+    }, 5000);
+    return () => {
+      window.clearInterval(timer);
+      controller?.abort();
+    };
+  }, [followJobs, refresh]);
+  function renderJob(job: Work) {
+    return (
+      <li key={job.id} id={listId + "-job-" + job.id} className="finding-job">
+        <div>
+          <strong>{jobName(job.kind, words)}</strong>{" "}
+          <Tag>{jobStatus(job.status, words)}</Tag>
+        </div>
+        {job.status === "queued" && <p>{words.queuedHelp}</p>}
+        {job.status === "claimed" && <p>{words.claimedHelp}</p>}
+        {job.status === "submitted" && <p>{words.submittedHelp}</p>}
+        <details>
+          <summary>
+            {words.related} ({job.finding_ids.length})
+          </summary>
+          <ul>
+            {job.finding_ids.map((id) => (
+              <li key={id}>
+                {view?.findings.find((item) => item.id === id)?.problem ?? id}
+              </li>
+            ))}
+          </ul>
+          <small>
+            {words.jobId} · <code>{job.id}</code>
+          </small>
+        </details>
+        <Space wrap>
+          {["queued", "submitted"].includes(job.status) && (
+            <AgentPromptButton
+              basePath={basePath}
+              path={path + "/drafting-jobs/" + job.id + "/prompt"}
+            />
+          )}
+          {job.kind === "draft-dispositions" && job.status === "queued" && (
+            <Button disabled={busy} onClick={() => setCancelJob(job)}>
+              {words.cancelJob}
+            </Button>
+          )}
+          {job.source_candidate &&
+            view?.pins.some(
+              (pin) =>
+                pin.id === job.source_candidate!.skillId &&
+                pin.hash === job.source_candidate!.hash,
+            ) && (
+              <Button onClick={() => setAdoption(job)}>
+                {words.adoptSource}
+              </Button>
+            )}
+          {job.result &&
+            (job.kind === "draft-plan" ? (
+              <Link to={{ search: "?planDraft=" + job.id, hash: "plan" }}>
+                {words.review}
+              </Link>
+            ) : (
+              <Button onClick={() => inspect(job)}>{words.review}</Button>
+            ))}
+        </Space>
+      </li>
+    );
+  }
   const inspect = (job: Work) => {
     setReview(job);
     setConfirmation(null);
@@ -431,7 +452,7 @@ export function WorkflowFindings({
   }
   if (!view && !failure) return <Spin />;
   return (
-    <section aria-label={words.findings}>
+    <section className="package-findings" aria-label={words.findings}>
       {writerJob && (
         <p>
           {words.writerFindings} ·{" "}
@@ -460,55 +481,132 @@ export function WorkflowFindings({
           closable
         />
       )}
-      <Space wrap>
-        <Button disabled={busy} onClick={() => void perform(async () => {})}>
-          {words.refresh}
-        </Button>
-        <Button disabled={busy || !observationIds.length} onClick={edit}>
-          {words.group}
-        </Button>
-        <Button
-          disabled={busy || !selected.length}
-          onClick={() => void dispatch("draft-dispositions")}
-        >
-          {words.draft}
-        </Button>
-        <Button
-          type="primary"
-          disabled={
-            busy ||
-            !selected.length ||
-            selected.some(
-              (item) =>
-                !item.reviewed ||
-                (mapped && item.disposition?.route === "plan") ||
-                !["implementation", "verification", "plan", "lane"].includes(
-                  item.disposition?.route ?? "",
-                ),
-            )
-          }
-          onClick={() => void dispatch()}
-        >
-          {words.dispatch}
-        </Button>
-        <Button
-          disabled={
-            busy ||
-            !selected.length ||
-            selected.some(
-              (item) =>
-                !item.reviewed ||
-                !item.subjectHash ||
-                item.disposition?.route === "badger",
-            )
-          }
-          onClick={() => void dispatch("verify-finding")}
-        >
-          {words.verify}
-        </Button>
-      </Space>
+      {message && <p role="status">{message}</p>}
+      {!!jobReceipt.length && (
+        <div role="status">
+          <strong>{words.jobFeedback}</strong>
+          <ul>
+            {jobReceipt.map((id) => {
+              const job = view?.work.find((entry) => entry.id === id);
+              return (
+                <li key={id}>
+                  <button
+                    className="quiet-link"
+                    onClick={() =>
+                      document
+                        .getElementById(listId + "-job-" + id)
+                        ?.scrollIntoView({ block: "center" })
+                    }
+                  >
+                    {job ? jobName(job.kind, words) : words.viewJob} ·{" "}
+                    {job ? jobStatus(job.status, words) : id}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      <div className="finding-toolbar">
+        {!!scopedFindings.length && (
+          <div className="finding-scope">
+            <label htmlFor={listId + "-area"}>{words.area}</label>
+            <Select
+              id={listId + "-area"}
+              aria-label={words.area}
+              value={areaFilter}
+              onChange={(value) => {
+                setAreaFilter(value);
+                setSelected([]);
+              }}
+              options={[
+                {
+                  value: "all",
+                  label: words.allAreas + " (" + scopedFindings.length + ")",
+                },
+                ...Array.from(areaOptions, ([value, count]) => ({
+                  value,
+                  label:
+                    findingArea(
+                      value === "unassigned"
+                        ? undefined
+                        : (value as FindingRoute),
+                      mapped,
+                      words,
+                    ) +
+                    " (" +
+                    count +
+                    ")",
+                })),
+              ]}
+            />
+          </div>
+        )}
+        <Space wrap>
+          <Button
+            type="primary"
+            disabled={busy || !groupIds.length}
+            onClick={() => void dispatch(groupIds, "draft-dispositions")}
+          >
+            {words.draft} ({groupIds.length})
+          </Button>
+          <Button
+            disabled={busy || !ready.length}
+            onClick={() => void dispatch(ready.map((item) => item.id))}
+          >
+            {words.dispatch} ({ready.length})
+          </Button>
+          <Button
+            disabled={busy || !verifiable.length}
+            onClick={() =>
+              void dispatch(
+                verifiable.map((item) => item.id),
+                "verify-finding",
+              )
+            }
+          >
+            {words.verify} ({verifiable.length})
+          </Button>
+          <Button disabled={busy} onClick={() => void perform(async () => {})}>
+            {words.refresh}
+          </Button>
+          <Link
+            to={{
+              search: documentationSearch(
+                location.search,
+                "workflows/authoring-findings",
+              ),
+              hash: location.hash,
+            }}
+          >
+            {words.info}
+          </Link>
+        </Space>
+        <p className="muted">
+          {selected.length
+            ? words.selection + " · " + selected.length
+            : words.groupHelp}
+        </p>
+        {!writerJob && view?.packageId && (
+          <Checkbox
+            checked={showEarlier}
+            onChange={(event) => {
+              setShowEarlier(event.target.checked);
+              setSelected([]);
+            }}
+          >
+            {words.moreReports}
+          </Checkbox>
+        )}
+      </div>
       {view && (
         <>
+          {activeJobs.length > 0 && (
+            <section aria-label={words.work}>
+              <h4>{words.work}</h4>
+              <ul className="finding-jobs">{activeJobs.map(renderJob)}</ul>
+            </section>
+          )}
           {!writerJob &&
             view.existingRepairs?.map((job) => (
               <Space key={job.id} wrap>
@@ -525,256 +623,297 @@ export function WorkflowFindings({
                 </Button>
               </Space>
             ))}
-          <h4>{words.observations}</h4>
           <List
             size="small"
-            locale={{ emptyText: words.empty }}
-            dataSource={observations}
-            renderItem={(item) => (
-              <List.Item>
-                <div>
-                  <Checkbox
-                    disabled={!item.current}
-                    checked={observationIds.includes(item.id)}
-                    onChange={(event) =>
-                      setObservations(
-                        toggle(observationIds, item.id, event.target.checked),
-                      )
-                    }
-                  >
-                    {item.lane} #{item.ordinal + 1} · {item.finding.problem}
-                  </Checkbox>
-                  {!item.current && <Tag>{words.history}</Tag>}
-                  <details>
-                    <summary>{words.details}</summary>
-                    <small>
-                      {item.package_id} / {item.job_id}
-                    </small>
-                    {item.finding.fix && <p>{item.finding.fix}</p>}
-                    {item.priorRepairs?.map((repair) => (
-                      <p key={repair.jobId}>
-                        <Link
-                          to={{
-                            search: "?planDraft=" + repair.jobId,
-                            hash: "#plan",
-                          }}
-                        >
-                          {words.repair}
-                        </Link>{" "}
-                        · {repair.status} · {repair.explanation}
-                      </p>
-                    ))}
-                    <ul>
-                      {item.finding.evidence?.map((citation, index) => (
-                        <li key={index}>{citation}</li>
-                      ))}
-                    </ul>
-                  </details>
-                </div>
-              </List.Item>
-            )}
-          />
-          <h4>{words.findings}</h4>
-          <List
-            size="small"
-            locale={{ emptyText: words.empty }}
+            locale={{ emptyText: words.emptyBuild }}
             dataSource={visibleFindings}
-            renderItem={(item) => (
-              <List.Item id={listId + "-" + item.id}>
-                <div>
-                  <Checkbox
-                    checked={findingIds.includes(item.id)}
-                    disabled={!!item.dismissal}
-                    onChange={(event) =>
-                      setSelected(
-                        toggle(findingIds, item.id, event.target.checked),
-                      )
-                    }
-                  >
-                    {item.problem}
-                  </Checkbox>{" "}
-                  <Tag>{words[item.status]}</Tag>
-                  {item.disposition && (
-                    <div>
-                      {mapped && item.disposition.route === "plan"
-                        ? words.mappedPlan
-                        : words[item.disposition.route]}{" "}
-                      · <code>{item.disposition.target}</code>
-                      <p>{item.disposition.acceptance}</p>
-                      {item.disposition.due && (
-                        <p>
-                          {t("mapping.evidenceDue")}{" "}
-                          {t(`mapping.due.${item.disposition.due}`)}
-                        </p>
+            renderItem={(item) => {
+              const reports = reportsFor(item),
+                route = item.disposition?.route;
+              const current = reports.some((report) => report.current);
+              const here = reports.some(
+                (report) => report.package_id === view.packageId,
+              );
+              const question = view.questions.find(
+                (entry) =>
+                  entry.findingId === item.id &&
+                  entry.workRevision === item.work_revision,
+              );
+              const title = item.disposition?.subject ?? item.problem;
+              const area = findingArea(route, mapped, words);
+              const sourcePin =
+                route === "sources"
+                  ? view.pins.find(
+                      (pin) =>
+                        item.disposition?.target === pin.id + "@" + pin.hash ||
+                        (item.disposition?.sourceSkillId === pin.id &&
+                          !item.disposition.target.includes("@")),
+                    )
+                  : undefined;
+              const stage =
+                route === "sources"
+                  ? { key: "sources", label: words.sourceAction }
+                  : route === "dossier"
+                    ? { key: "dossier", label: words.evidenceAction }
+                    : route === "proposal"
+                      ? { key: "proposal", label: words.proposalAction }
+                      : null;
+              return (
+                <List.Item id={listId + "-" + item.id}>
+                  <article className="finding-card" aria-label={title}>
+                    <div className="finding-heading">
+                      <Checkbox
+                        checked={findingIds.includes(item.id)}
+                        disabled={!!item.dismissal || !current}
+                        onChange={(event) =>
+                          setSelected(
+                            toggle(findingIds, item.id, event.target.checked),
+                          )
+                        }
+                      >
+                        <strong>{title}</strong>
+                      </Checkbox>
+                      <Tag>{words[item.status]}</Tag>
+                      {!here && view.packageId && (
+                        <Tag>{words.earlierBuild}</Tag>
                       )}
                     </div>
-                  )}
-                  {mapped && item.disposition?.route === "plan" && (
-                    <Link
-                      to={{
-                        search:
-                          "?mapTab=contract&finding=" +
-                          encodeURIComponent(item.id),
-                        hash: "mapping",
-                      }}
-                    >
-                      {words.mapBehavior}
-                    </Link>
-                  )}
-                  {item.disposition &&
-                    ["sources", "dossier", "proposal"].includes(
-                      item.disposition.route,
-                    ) && (
-                      <Link
-                        to={{
-                          hash:
-                            (
-                              {
-                                question: "questionnaire",
-                                lane: "package",
-                              } as Record<string, string>
-                            )[item.disposition.route] ?? item.disposition.route,
-                        }}
-                      >
-                        {words.stage}
-                      </Link>
+                    {!!reports.length && (
+                      <small className="muted">
+                        {words.reportedBy} ·{" "}
+                        {[
+                          ...new Set(
+                            reports.map((report) =>
+                              sourceLane(report.lane, words),
+                            ),
+                          ),
+                        ].join(", ")}
+                        {reports.length === 1 &&
+                          " · " + words.item + " " + (reports[0].ordinal + 1)}
+                      </small>
                     )}
-                  {item.reviewed &&
-                    item.disposition?.route === "question" &&
-                    !item.dismissal && (
+                    <dl className="finding-facts">
+                      {item.problem !== title && (
+                        <>
+                          <dt>{words.what}</dt>
+                          <dd>{item.problem}</dd>
+                        </>
+                      )}
+                      <dt>{words.area}</dt>
+                      <dd>{area}</dd>
+                      <dt>{words.next}</dt>
+                      <dd>
+                        {item.dismissal
+                          ? item.dismissal
+                          : item.status === "verified"
+                            ? words.whyDone
+                            : nextStep(route, words)}
+                      </dd>
+                      <dt>{words.expected}</dt>
+                      <dd>
+                        {item.disposition?.acceptance ?? words.noExpected}
+                      </dd>
+                      <dt>{words.when}</dt>
+                      <dd>
+                        {item.disposition?.due === "run"
+                          ? words.dueRun
+                          : item.disposition?.due === "review"
+                            ? words.dueReview
+                            : item.disposition
+                              ? words.dueAssembly
+                              : words.duePending}
+                      </dd>
+                    </dl>
+                    <Space wrap>
+                      {sourcePin && (
+                        <Link
+                          to={skillVersionPath(sourcePin.id, sourcePin.hash)}
+                        >
+                          {words.openSkill} · {sourcePin.name}
+                        </Link>
+                      )}
+                      {stage && !sourcePin && (
+                        <Link to={{ hash: stage.key }}>{stage.label}</Link>
+                      )}
+                      {mapped && route === "plan" && (
+                        <Link
+                          to={{
+                            search:
+                              "?mapTab=contract&finding=" +
+                              encodeURIComponent(item.id),
+                            hash: "mapping",
+                          }}
+                        >
+                          {words.mapBehavior}
+                        </Link>
+                      )}
+                      {route === "question" &&
+                        !item.dismissal &&
+                        current &&
+                        (question ? (
+                          <Link to={questionLink(question)}>
+                            {words.openQuestion}
+                          </Link>
+                        ) : (
+                          <Button
+                            size="small"
+                            disabled={busy}
+                            onClick={() => setQuestionDraft(item)}
+                          >
+                            {words.ask}
+                          </Button>
+                        ))}
+                      {mapped &&
+                        route === "plan" &&
+                        current &&
+                        !item.dismissal && (
+                          <AgentPromptButton
+                            basePath={basePath}
+                            label={words.mapPrompt}
+                            loadPrompt={async () => {
+                              const map = await questionnaireRequest<{
+                                prompt: string | null;
+                              }>(basePath, path + "/working-dossier", "GET");
+                              if (!map.prompt)
+                                throw new Error(
+                                  t("workingDossier.waitForCheck"),
+                                );
+                              return [
+                                map.prompt,
+                                "Work on this package finding using the checked workflow map and reviewed evidence. Preserve other behavior. Ask for a decision when the evidence leaves the rule open.",
+                                JSON.stringify(
+                                  {
+                                    findingId: item.id,
+                                    problem: item.problem,
+                                    suggestedChange: item.disposition,
+                                    sourceReports: reports
+                                      .filter((report) => report.current)
+                                      .map((report) => ({
+                                        lane: report.lane,
+                                        report: report.job_id,
+                                        item: report.ordinal + 1,
+                                        fix: report.finding.fix,
+                                        evidence: report.finding.evidence,
+                                      })),
+                                  },
+                                  null,
+                                  2,
+                                ),
+                              ].join("\n\n");
+                            }}
+                          />
+                        )}
+                    </Space>
+                    <FindingReports
+                      reports={reports}
+                      packageId={view.packageId}
+                      mapped={mapped}
+                      words={words}
+                    />
+                    <details className="finding-options">
+                      <summary>{words.more}</summary>
+                      {item.disposition && (
+                        <p>
+                          {words.target} ·{" "}
+                          <code>{item.disposition.target}</code>
+                        </p>
+                      )}
+                      {item.fileCount === 0 && <p>{words.emptyFiles}</p>}
+                      {item.fileCount !== 0 &&
+                        item.subjectHash &&
+                        (item.disposition?.sourceSkillId ||
+                          item.disposition?.target.startsWith(
+                            "implementation/",
+                          )) && (
+                          <p>
+                            {words.resolved} · <code>{item.subjectHash}</code>
+                            <br />
+                            {words.filesHelp}
+                          </p>
+                        )}
                       <Space wrap>
+                        {current && !item.dismissal && (
+                          <Button size="small" onClick={() => edit(item)}>
+                            {words.group}
+                          </Button>
+                        )}
                         <Button
                           size="small"
                           disabled={busy}
-                          onClick={() =>
-                            void perform(async () => {
-                              await command({
-                                action: "ask-expert",
-                                findingId: item.id,
-                              });
-                            })
-                          }
+                          onClick={() => {
+                            setReason("");
+                            setExplain({
+                              id: item.id,
+                              action: item.dismissal ? "reopen" : "dismiss",
+                            });
+                          }}
                         >
-                          {words.question}
+                          {item.dismissal ? words.reopen : words.dismiss}
                         </Button>
-                        {view.questions
-                          .filter((q) => q.findingId === item.id)
-                          .map((q) => {
-                            const ids = path.split("/");
-                            return (
-                              <Link
-                                key={q.questionId}
-                                to={{
-                                  pathname: "/questionnaire",
-                                  search:
-                                    "?" +
-                                    new URLSearchParams({
-                                      workflow: ids[2],
-                                      version: ids[4],
-                                      round: q.roundId,
-                                    }).toString(),
-                                }}
-                              >
-                                {words.stage}
-                              </Link>
-                            );
-                          })}
+                        {!item.dismissal &&
+                          view.work.some(
+                            (job) =>
+                              job.status === "accepted" &&
+                              job.finding_ids.includes(item.id),
+                          ) && (
+                            <Button
+                              size="small"
+                              disabled={busy}
+                              onClick={() => {
+                                setReason("");
+                                setExplain({ id: item.id, action: "reopen" });
+                              }}
+                            >
+                              {words.reopen}
+                            </Button>
+                          )}
                       </Space>
-                    )}
-                  {item.subjectHash &&
-                    item.disposition?.target.startsWith("implementation/") && (
-                      <small>
-                        {words.resolved} <code>{item.subjectHash}</code>
-                      </small>
-                    )}
-                  <Button
-                    type="link"
-                    size="small"
-                    disabled={busy}
-                    onClick={() => {
-                      setReason("");
-                      setExplain({
-                        id: item.id,
-                        action: item.dismissal ? "reopen" : "dismiss",
-                      });
-                    }}
-                  >
-                    {item.dismissal ? words.reopen : words.dismiss}
-                  </Button>
-                  {!item.dismissal &&
-                    view.work.some(
-                      (job) =>
-                        job.status === "accepted" &&
-                        job.finding_ids.includes(item.id),
-                    ) && (
-                      <Button
-                        type="link"
-                        size="small"
-                        disabled={busy}
-                        onClick={() => {
-                          setReason("");
-                          setExplain({ id: item.id, action: "reopen" });
-                        }}
-                      >
-                        {words.reopen}
-                      </Button>
-                    )}
-                </div>
-              </List.Item>
-            )}
+                    </details>
+                  </article>
+                </List.Item>
+              );
+            }}
           />
-          {!!work.length && (
-            <>
-              <h4>{words.work}</h4>
-              <List
-                size="small"
-                dataSource={work}
-                renderItem={(job) => (
-                  <List.Item>
-                    <Space wrap>
-                      <span>{job.kind}</span>
-                      <Tag>{job.status}</Tag>
-                      {["queued", "claimed", "submitted"].includes(
-                        job.status,
-                      ) && (
-                        <AgentPromptButton
-                          basePath={basePath}
-                          path={path + "/drafting-jobs/" + job.id + "/prompt"}
-                        />
-                      )}
-                      {job.source_candidate &&
-                        view.pins?.some(
-                          (pin) =>
-                            pin.id === job.source_candidate!.skillId &&
-                            pin.hash === job.source_candidate!.hash,
-                        ) && (
-                          <Button size="small" onClick={() => setAdoption(job)}>
-                            {words.adoptSource}
-                          </Button>
-                        )}
-                      {job.result &&
-                        (job.kind === "draft-plan" ? (
-                          <Link
-                            to={{
-                              search: "?planDraft=" + job.id,
-                              hash: "#plan",
-                            }}
-                          >
-                            {words.review}
-                          </Link>
-                        ) : (
-                          <Button size="small" onClick={() => inspect(job)}>
-                            {words.review}
-                          </Button>
-                        ))}
-                    </Space>
-                  </List.Item>
-                )}
-              />
-            </>
+          {!!pastJobs.length && (
+            <details>
+              <summary>
+                {words.historyJobs} ({pastJobs.length})
+              </summary>
+              <ul className="finding-jobs">{pastJobs.map(renderJob)}</ul>
+            </details>
           )}
         </>
       )}
+      <Modal
+        open={!!questionDraft}
+        title={words.ask}
+        okText={words.saveQuestion}
+        cancelText={words.cancel}
+        onCancel={() => setQuestionDraft(null)}
+        confirmLoading={busy}
+        onOk={() => void perform(saveQuestionDraft)}
+      >
+        <p>{questionDraft?.problem}</p>
+        <p>{words.questionEffect}</p>
+        {failure && <Alert type="error" title={failure} />}
+      </Modal>
+      <Modal
+        title={words.cancelJob}
+        open={!!cancelJob}
+        onCancel={() => setCancelJob(null)}
+        okText={words.cancelJob}
+        cancelText={words.cancel}
+        confirmLoading={busy}
+        onOk={() =>
+          void perform(async () => {
+            await command({ action: "cancel-grouping", jobId: cancelJob?.id });
+            setCancelJob(null);
+            setMessage(words.queuedCancelDone);
+          })
+        }
+      >
+        <p>{words.cancelText}</p>
+      </Modal>
       <Modal
         title={words.group}
         open={editing}
@@ -798,6 +937,7 @@ export function WorkflowFindings({
                 findingId: existing,
               });
               setEditing(false);
+              setMessage(words.approvedMessage);
               setObservations([]);
             })
           }
@@ -808,7 +948,10 @@ export function WorkflowFindings({
               value={existing}
               placeholder={words.new}
               options={currentFindings
-                .filter((item) => item.reviewed && item.disposition)
+                .filter(
+                  (item) =>
+                    item.id === existing || (item.reviewed && item.disposition),
+                )
                 .map((item) => ({ value: item.id, label: item.problem }))}
               onChange={(id) => {
                 setExisting(id);
@@ -994,16 +1137,14 @@ export function WorkflowFindings({
         onOk={() => void perform(accept)}
         confirmLoading={busy}
       >
-        <pre
-          style={{
-            whiteSpace: "pre-wrap",
-            overflowWrap: "anywhere",
-            maxHeight: "50vh",
-            overflow: "auto",
-          }}
-        >
-          {JSON.stringify(review?.result, null, 2)}
-        </pre>
+        {review && (
+          <FindingWorkResult
+            job={review}
+            observations={observations}
+            mapped={mapped}
+            words={words}
+          />
+        )}
         {review?.status === "submitted" && (
           <>
             <Input.TextArea

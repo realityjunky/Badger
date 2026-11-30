@@ -16,6 +16,8 @@ import { AgentPromptButton } from "../../components/AgentPromptButton.js";
 import { ReloadRecordsButton } from "../../components/ReloadRecordsButton.js";
 import { StageReviewGuidance } from "../../components/StageReviewGuidance.js";
 import { useI18n } from "../../i18n/I18nContext.js";
+import { findingArea } from "./FindingDetails.js";
+import { findingLabels } from "./findingLabels.js";
 
 type LaneJob = AuthoringDraftingJob & {
   staged?: boolean;
@@ -70,8 +72,15 @@ type View = {
     repairJobId: string | null;
   })[];
 };
-function LaneReportBody({ output }: { output: AuthoringLaneOutput }) {
-  const { t, format } = useI18n();
+function LaneReportBody({
+  output,
+  mapped = false,
+}: {
+  output: AuthoringLaneOutput;
+  mapped?: boolean;
+}) {
+  const { t, format, locale } = useI18n();
+  const words = findingLabels[locale === "zh" ? "zh" : "en"];
   return (
     <>
       <Tag>{output.status}</Tag>
@@ -83,6 +92,10 @@ function LaneReportBody({ output }: { output: AuthoringLaneOutput }) {
             {output.findings.map((finding, index) => (
               <li key={index}>
                 <Tag>{t(`authoring.severity.${finding.severity}`)}</Tag>
+                <span>
+                  {words.area} ·{" "}
+                  {findingArea(finding.disposition?.route, mapped, words)}
+                </span>
                 {finding.path && <code>{finding.path}</code>}
                 <p>{finding.problem}</p>
                 {finding.impact && <p>{finding.impact}</p>}
@@ -791,15 +804,18 @@ export function WorkflowAuthoring({
             <>
               <section aria-label={t("mapping.entrySkill")}>
                 <h4>{t("mapping.entrySkill")}</h4>
-                <LaneReportBody output={review.result.laneOutput} />
+                <LaneReportBody output={review.result.laneOutput} mapped />
               </section>
               <section aria-label={t("mapping.nodeGuidance")}>
                 <h4>{t("mapping.nodeGuidance")}</h4>
-                <LaneReportBody output={review.result.nodeGuidance} />
+                <LaneReportBody output={review.result.nodeGuidance} mapped />
               </section>
             </>
           ) : (
-            <LaneReportBody output={review.result.laneOutput} />
+            <LaneReportBody
+              output={review.result.laneOutput}
+              mapped={view?.mapped}
+            />
           ))}
         {canReviseSelected && <p>{t("authoring.requestRevisionHelp")}</p>}
         {reviewFollowUp?.stage && (

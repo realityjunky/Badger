@@ -301,7 +301,7 @@ export function QuestionnairePage() {
     dossierPath,
     workflowSelection?.versionId,
     activeTab !== "questions" ||
-      Boolean(askField || hasDossierTarget || editing?.seed),
+      Boolean(askField || hasDossierTarget || editing),
   );
   const dossierFields = workingDossier?.projection.fields;
   const dossierContext =

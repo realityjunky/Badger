@@ -93,6 +93,11 @@ export function draftingJobPrompt(
         ...(job.context_bundle.findingWork
           ? [
               "Read findingWork in context.json for the assignment, governing requirement, original observations and acceptance example. Each observation's evidenceFiles maps its original citations to files under inputs/history/. Use the output schema for this job.",
+              ...(job.kind === "draft-dispositions"
+                ? [
+                    "Organize the supplied observations into the smallest independently actionable groups. Cite every original observation ID. Combine reports only when the same change and check address them. Keep distinct targets, evidence deadlines and human decisions separate. Reuse a findingId only from the assigned tasks when continuing that same issue. Give each group a short plain-language subject, where to act, the supporting rule, and a concrete description of success. Distinguish proof collected during a Run from code or rules that must exist in the package. For a human decision, write the actual question and use the exact map field or a /topics/<workflow-field-key> target when supported by the evidence. Leave decisions and missing evidence open for the Engineer.",
+                  ]
+                : []),
               ...(job.kind === "implement-finding"
                 ? [
                     "Edit the assigned copy in the private job folder. Package sources are under package/ and pinned Skills are under skills/. Return only the approved package-relative or Skill-relative file changes, with previousHash (null for creation) and complete UTF-8 content (null for deletion). Include the fixture and observed test results. File changes to Badger belong in a separate platform defect report.",

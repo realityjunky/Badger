@@ -102,6 +102,14 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
                 fix: "Add the checker",
                 disposition,
               },
+              {
+                severity: "important",
+                problem: "Saved workbook bytes need a check",
+                disposition: {
+                  ...disposition,
+                  subject: "Verify saved workbook bytes",
+                },
+              },
             ],
           },
         },
@@ -118,20 +126,101 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
     await page.getByRole("menuitem", { name: "English", exact: true }).click();
     await page.getByRole("tab", { name: "Findings", exact: true }).click();
     const panel = page.getByRole("region", { name: "Findings" });
-    await panel.getByRole("checkbox", { name: /script #1/ }).check();
-    await panel.getByRole("button", { name: "Review grouping" }).click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Save finding" })
-      .click();
-    await panel
-      .getByRole("checkbox", { name: "Workbook checker", exact: true })
-      .check();
-    await panel.getByRole("button", { name: "Dispatch ready work" }).click();
+    const card = panel.getByRole("article", { name: disposition.subject });
     await expect(
-      panel.getByText("implement-finding", { exact: true }),
+      card.getByText("Implementation", { exact: true }),
     ).toBeVisible();
-    const assignment = (await call(base + "/package/findings")).work[0];
+    await card.getByText("Source reports (1)").click();
+    await expect(card.getByText(/Script · Item 1 · Report/)).toBeVisible();
+    const groupButton = panel.getByRole("button", {
+      name: /Ask agent to group findings/,
+    });
+    await groupButton.click();
+    const agentJobs = panel.getByRole("region", { name: "Agent jobs" });
+    await expect(
+      agentJobs.getByText("Waiting for an agent", { exact: true }),
+    ).toBeVisible();
+    await agentJobs.getByRole("button", { name: "Cancel queued job" }).click();
+    await page
+      .getByRole("dialog", { name: "Cancel queued job" })
+      .getByRole("button", { name: "Cancel queued job" })
+      .click();
+    await expect(agentJobs).toHaveCount(0);
+    await groupButton.click();
+    const getFindings = () => call(base + "/package/findings");
+    const grouping = (await getFindings()).work.find(
+      (job: any) =>
+        job.kind === "draft-dispositions" && job.status === "queued",
+    );
+    await groupButton.click();
+    await expect(
+      agentJobs.getByRole("button", { name: "Cancel queued job" }),
+    ).toHaveCount(1);
+    await card.getByRole("checkbox").check();
+    await groupButton.click();
+    await expect(
+      agentJobs.getByRole("button", { name: "Cancel queued job" }),
+    ).toHaveCount(1);
+    const reviewedSubject = "Check the saved workbook";
+    const claim = await call(
+      jobPath + grouping.id + "/claim",
+      "POST",
+      { revision: grouping.revision },
+      engineer,
+      200,
+      secret,
+    );
+    await call(
+      jobPath + grouping.id + "/submit",
+      "POST",
+      {
+        leaseId: claim.job.lease.id,
+        contextHash: claim.job.contextHash,
+        result: {
+          dispositions: [
+            {
+              observationIds: claim.contextBundle.findingWork.observations.map(
+                (item: any) => item.id,
+              ),
+              disposition: { ...disposition, subject: reviewedSubject },
+            },
+          ],
+        },
+      },
+      engineer,
+      200,
+      secret,
+    );
+    await panel.getByRole("button", { name: "Refresh", exact: true }).click();
+    await agentJobs
+      .getByRole("button", { name: "Review result", exact: true })
+      .click();
+    const proposal = page.getByRole("dialog", { name: "Review result" });
+    await expect(
+      proposal.getByText(disposition.acceptance, { exact: true }),
+    ).toBeVisible();
+    await proposal.getByRole("button", { name: "Accept result" }).click();
+    await proposal
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
+    await expect(proposal).toBeHidden();
+    const merged = panel.getByRole("article", { name: reviewedSubject });
+    await expect(merged.getByText("Reviewed", { exact: true })).toBeVisible();
+    await expect(merged.getByText("Source reports (2)")).toBeVisible();
+    const grouped = await getFindings();
+    const acceptedGroups = grouped.work.find(
+      (job: any) => job.id === grouping.id,
+    );
+    expect(acceptedGroups.finding_ids).toContain(
+      grouped.findings.find((item: any) => item.problem === reviewedSubject).id,
+    );
+    await panel.getByRole("button", { name: /Dispatch ready work/ }).click();
+    await expect(
+      agentJobs.getByText("Make a package change", { exact: true }),
+    ).toBeVisible();
+    const assignment = (await getFindings()).work.find(
+      (job: any) => job.kind === "implement-finding",
+    );
     expect((await call(jobPath + assignment.id + "/prompt")).prompt).toContain(
       "claim_job",
     );
@@ -168,11 +257,13 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
       secret,
     );
     await panel.getByRole("button", { name: "Refresh", exact: true }).click();
-    await panel
+    await agentJobs
       .getByRole("button", { name: "Review result", exact: true })
       .click();
     const review = page.getByRole("dialog", { name: "Review result" });
-    await expect(review.getByText(/Added the package checker/)).toBeVisible();
+    await expect(
+      review.getByText("Added the package checker", { exact: true }),
+    ).toBeVisible();
     await review
       .getByRole("button", { name: "Accept result", exact: true })
       .click();
