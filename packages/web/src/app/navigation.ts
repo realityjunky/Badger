@@ -33,6 +33,10 @@ export const routes: readonly RouteDefinition[] = [
     title: "page.questionnaire.title",
   },
   { pattern: "/skills", title: "page.skills.title" },
+  {
+    pattern: "/skill-effect-reviews/:handoffId",
+    title: "page.skillEffectHandoff.title",
+  },
   { pattern: "/skills/:skillId", title: "page.skills.title" },
   { pattern: "/runs", title: "page.runs.title" },
   { pattern: "/runs/:runId", title: "page.runs.title" },
@@ -114,6 +118,7 @@ const PAGE_PREFIXES: readonly (readonly [string, MessageId])[] = [
   ["/my-work", "page.myWork.title"],
   ["/workflows", "page.workflows.title"],
   ["/source-reviews", "page.sourceReview.title"],
+  ["/skill-effect-reviews", "page.skillEffectHandoff.title"],
   ["/questionnaire", "page.questionnaire.title"],
   ["/skills", "page.skills.title"],
   ["/runs", "page.runs.title"],

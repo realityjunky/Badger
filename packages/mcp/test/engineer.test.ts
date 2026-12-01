@@ -725,6 +725,56 @@ it("uploads a scripted Skill without declarations and drafts effects from the ha
   expect(tools.map((tool) => tool.name)).not.toContain(
     "confirm_script_effects",
   );
+  const scope = { workflowId: workflow.id, versionId: version.id };
+  const overview = await call(client, "skill_effect_reviews", scope);
+  expect(overview.skills).toContainEqual(
+    expect.objectContaining({ ...pin, status: "not-reviewed", scriptCount: 1 }),
+  );
+  const detail = await call(client, "skill_effect_reviews", {
+    ...scope,
+    ...pin,
+  });
+  expect(detail.skills[0].pending).toEqual([
+    { path: "scripts/run.sh", question: null },
+  ]);
+  const recommendation = {
+    ...scope,
+    ...pin,
+    revision: 0,
+    note: "Declare the local write seen in the script.",
+    changes: [{ ...suggestion, uncertaintyAnswer: "" }],
+  };
+  const proposed = await call(
+    client,
+    "edit_skill_effect_review",
+    recommendation,
+  );
+  expect(proposed.changes[0].after.rationale).toBe(suggestion.rationale);
+  expect(proposed.pending).toEqual([]);
+  const saved = await call(client, "edit_skill_effect_review", {
+    ...recommendation,
+    save: true,
+    previewHash: proposed.previewHash,
+    instruction: "Apply the proposed declaration.",
+  });
+  const { handoffs } = await call(client, "handoff_skill_effect_reviews", {
+    ...scope,
+    selection: [{ ...pin, revision: saved.revision }],
+  });
+  expect(handoffs).toEqual([
+    expect.objectContaining({
+      ownUpload: true,
+      count: 1,
+      url: expect.stringContaining("/skill-effect-reviews/"),
+    }),
+  ]);
+  expect(
+    (await call(client, "skill_effect_reviews", scope)).skills[0].status,
+  ).toBe("ready");
+  const restricted = await connect(["expert"]);
+  expect(
+    (await restricted.listTools()).tools.map((entry) => entry.name),
+  ).not.toContain("edit_skill_effect_review");
 });
 
 it("offers the engineer profile and hands a claimed job's context and exact pinned files to a private local folder", async () => {

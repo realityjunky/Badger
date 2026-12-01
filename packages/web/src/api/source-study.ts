@@ -58,7 +58,11 @@ export interface SourceStudy {
     studied: boolean;
     confirmation: GateConfirmation | null;
   })[];
-  effects?: (StudySkill & ScriptEffectStatus & { canReview?: boolean })[];
+  effects?: (StudySkill &
+    ScriptEffectStatus & {
+      canReview?: boolean;
+      correctionPending?: boolean;
+    })[];
 }
 export interface EvidencePreview {
   evidence: SourceEvidence;

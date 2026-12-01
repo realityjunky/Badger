@@ -9,6 +9,7 @@ import { draftingContext, draftingInputHash } from "../drafting/context.js";
 import {
   appendEffectRevision,
   checkEffectEvidence,
+  confirmEffectRevision,
   effectConfirmationPreview,
   effectFindings,
   effectHead,
@@ -174,41 +175,16 @@ export async function handleScriptEffects(input: AuthorizedRequest) {
       }
       if (!review || review.kind === "confirmation")
         throw new RequestError(409, "Reload the current declaration review");
-      const preview = effectConfirmationPreview(version, review, person.id);
-      if (preview.confirmationHash !== body.confirmationHash)
-        throw new RequestError(
-          409,
-          "The declaration review changed after preview; review it again",
-        );
-      await checkEffectEvidence(tx, blobs, review.content.scripts);
-      const confirmed = await appendEffectRevision(
+      return confirmEffectRevision(
         tx,
         deps,
         context,
+        blobs,
         version,
         review,
-        "confirmation",
-        {
-          ...review.content,
-          scripts: preview.scripts,
-          confirmationHash: preview.confirmationHash,
-        },
+        String(body.confirmationHash),
+        body.requestId,
       );
-      const result = { review: confirmed };
-      await tx.query(
-        `insert into script_effect_confirmations (actor_id, request_id, skill_id, source_hash, revision, confirmation_hash, response)
-          values ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
-        [
-          person.id,
-          body.requestId,
-          skillId,
-          hash,
-          confirmed.revision,
-          preview.confirmationHash,
-          JSON.stringify(result),
-        ],
-      );
-      return result;
     }
     if (
       !Number.isSafeInteger(body.revision) ||

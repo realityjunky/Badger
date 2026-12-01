@@ -1425,6 +1425,7 @@ describe("reviewed SQL migrations", () => {
       "0054",
       "0055",
       "0056",
+      "0057",
     ]);
 
     const state = await applyMigrations(test.database, migrations, clock);
@@ -1488,6 +1489,7 @@ describe("reviewed SQL migrations", () => {
         "0054",
         "0055",
         "0056",
+        "0057",
       ],
       pending: [],
       drifted: [],
@@ -1579,6 +1581,8 @@ describe("reviewed SQL migrations", () => {
       "schema_migrations",
       "script_effect_confirmations",
       "script_effect_revisions",
+      "skill_effect_review_corrections",
+      "skill_effect_review_handoffs",
       "skill_question_recipients",
       "skill_question_resolution_outcomes",
       "skill_question_successor_links",
@@ -1672,6 +1676,7 @@ describe("reviewed SQL migrations", () => {
         "0054",
         "0055",
         "0056",
+        "0057",
       ],
       pending: [],
       drifted: [],

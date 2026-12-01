@@ -249,6 +249,19 @@ accepts findings and separately routes effects in Source study; the original
 uploader personally confirms them in the dashboard. The MCP cannot sign off.
 See [the complete review flow](../../docs/script-effect-review.md).
 
+For a workflow-wide review, `skill_effect_reviews` lists exact pins, review
+revisions and outstanding script counts. Pass a Skill ID and hash for its
+current rows, questions and inventory. Use `working_dossier_sources` to
+inspect the versioned files and helpers. Present source-backed recommendations
+in the session. `edit_skill_effect_review` previews each proposed change and
+saves it when the Engineer chooses it. Quote the preview hash, base revision,
+any correction ID, and the Engineer's exact instruction. A correction draft
+keeps the current attestation available until the responsible uploader confirms.
+`handoff_skill_effect_reviews` groups complete selected sets by uploader and
+returns a personal link for each. Hosts supporting URL elicitation can open
+the signed-in uploader’s review directly. Read `skill_effect_reviews` again
+to see the result.
+
 Tool results, including their MCP envelopes, stay within 128 KiB by default;
 `BADGER_MCP_MAX_INLINE_BYTES` changes that threshold in the MCP configuration.
 Larger results return a private local JSON file path and a

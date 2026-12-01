@@ -265,6 +265,249 @@ async function studyDraft(
   return accepted.job;
 }
 
+it("saves session choices against exact pins and hands complete sets to their uploader atomically", async () => {
+  const fixture = await setup();
+  const { skill: second } = await call(
+    "/skills",
+    "POST",
+    { groupId: fixture.groupId, name: "second" },
+    201,
+    uploader,
+  );
+  const files = fixture.files.map((file) =>
+    file.path === "SKILL.md"
+      ? {
+          ...file,
+          content: Buffer.from(
+            "---\nname: second\ndescription: Second fixture\n---\nRead scripts/run.sh.\n",
+          ).toString("base64"),
+        }
+      : file,
+  );
+  const { preview: upload } = await call(
+    `/skills/${second.id}/upload-preview`,
+    "POST",
+    { files },
+    200,
+    uploader,
+  );
+  await call(
+    `/skills/${second.id}/versions`,
+    "POST",
+    { files, confirmed: true, expectedHash: upload.hash },
+    201,
+    uploader,
+  );
+  const secondPin = { skillId: second.id, hash: upload.hash };
+  await call(fixture.base + "/pins", "POST", secondPin, 201);
+  const base = fixture.base + "/skill-effect-reviews",
+    agent = fixture.secret;
+  const status = () => call(base, "GET", undefined, 200, agent);
+  expect((await status()).skills).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        ...fixture.pin,
+        status: "not-reviewed",
+        pendingCount: 1,
+        ownUpload: false,
+      }),
+    ]),
+  );
+  await call(
+    base + "?skillId=" + fixture.pin.skillId + "&hash=" + secondPin.hash,
+    "GET",
+    undefined,
+    409,
+    agent,
+  );
+  const draft = (
+    pin: typeof fixture.pin,
+    revision: number,
+    answer: string,
+  ) => ({
+    ...pin,
+    revision,
+    note: "Track local writes.",
+    changes: [
+      {
+        ...fixture.suggestion,
+        ...pin,
+        reviewed: false,
+        uncertaintyAnswer: answer,
+        evidence: fixture.suggestion.evidence.map(
+          (citation: (typeof fixture.suggestion.evidence)[number]) => ({
+            ...citation,
+            ...pin,
+          }),
+        ),
+      },
+    ],
+  });
+  async function save(change: ReturnType<typeof draft>) {
+    const preview = await call(base + "/preview", "POST", change, 200, agent);
+    const approved = {
+      ...change,
+      previewHash: preview.previewHash,
+      instruction: "Save the recommended local writes.",
+    };
+    await call(
+      base + "/save",
+      "POST",
+      { ...approved, previewHash: "0".repeat(64) },
+      409,
+      agent,
+    );
+    const result = await call(base + "/save", "POST", approved, 200, agent);
+    expect(
+      (await call(base + "/save", "POST", approved, 200, agent)).revision,
+    ).toBe(result.revision);
+    return { ...change, revision: result.revision };
+  }
+  await save(draft(fixture.pin, 0, ""));
+  await call(
+    base + "/handoff",
+    "POST",
+    { selection: [{ ...fixture.pin, revision: 1 }] },
+    409,
+    agent,
+  );
+  await save(draft(fixture.pin, 1, "Only output.txt is written."));
+  await save(draft(secondPin, 0, "Only output.txt is written."));
+  const selected = [
+    { ...fixture.pin, revision: 2 },
+    { ...secondPin, revision: 1 },
+  ];
+  const prepare = async () =>
+    (await call(base + "/handoff", "POST", { selection: selected }, 200, agent))
+      .handoffs[0];
+  const first = await prepare();
+  expect(first).toMatchObject({ ownUpload: false, count: 2 });
+  expect((await prepare()).id).toBe(first.id);
+  const view = (id: string) => "/skill-effect-handoffs/" + id;
+  const options = (id: string) => ({ confirmed: true, confirmationHash: id });
+  await call(view(first.id), "GET", undefined, 404, engineer);
+  await call(
+    view(first.id) + "/confirm",
+    "POST",
+    options(first.id),
+    403,
+    agent,
+  );
+  expect(
+    (await call(view(first.id), "GET", undefined, 200, uploader)).sets,
+  ).toHaveLength(2);
+  await save(draft(secondPin, 1, "The operator selected output.txt."));
+  expect(
+    (await call(view(first.id), "GET", undefined, 200, uploader)).stale,
+  ).toBe(true);
+  await call(
+    view(first.id) + "/confirm",
+    "POST",
+    options(first.id),
+    409,
+    uploader,
+  );
+  expect(
+    (await status()).skills.every(
+      (entry: { status: string }) => entry.status === "ready",
+    ),
+  ).toBe(true);
+  selected[1]!.revision = 2;
+  const final = await prepare();
+  await call(
+    view(final.id) + "/confirm",
+    "POST",
+    { confirmed: true, confirmationHash: first.id },
+    400,
+    uploader,
+  );
+  for (let attempt = 0; attempt < 2; attempt++)
+    expect(
+      (
+        await call(
+          view(final.id) + "/confirm",
+          "POST",
+          options(final.id),
+          200,
+          uploader,
+        )
+      ).confirmed,
+    ).toBe(true);
+  expect(
+    (await status()).skills.every(
+      (entry: { status: string; revision: number }) =>
+        entry.status === "confirmed" && entry.revision === 3,
+    ),
+  ).toBe(true);
+  const panel = await call(fixture.effects);
+  expect(panel.review).toMatchObject({
+    actorId: panel.uploadedBy,
+    kind: "confirmation",
+    content: { instruction: "Save the recommended local writes." },
+  });
+  const correction = draft(
+    fixture.pin,
+    3,
+    "The helper can also write a temporary copy.",
+  );
+  const correctionPreview = await call(
+    base + "/preview",
+    "POST",
+    correction,
+    200,
+    agent,
+  );
+  const approved = {
+    ...correction,
+    previewHash: correctionPreview.previewHash,
+    instruction: "Save the correction.",
+  };
+  const staged = await call(base + "/save", "POST", approved, 200, agent);
+  expect(staged.correctionId).toBe(correctionPreview.previewHash);
+  expect(
+    (await call(base + "/save", "POST", approved, 200, agent)).correctionId,
+  ).toBe(staged.correctionId);
+  expect((await call(fixture.effects)).review.hash).toBe(panel.review.hash);
+  const corrected = {
+    ...fixture.pin,
+    revision: 3,
+    correctionId: staged.correctionId,
+  };
+  await call(
+    base + "/handoff",
+    "POST",
+    { selection: [{ ...fixture.pin, revision: 3 }] },
+    409,
+    agent,
+  );
+  const correctionHandoff = (
+    await call(
+      base + "/handoff",
+      "POST",
+      { selection: [corrected] },
+      200,
+      agent,
+    )
+  ).handoffs[0];
+  await call(
+    view(correctionHandoff.id) + "/confirm",
+    "POST",
+    options(correctionHandoff.id),
+    200,
+    uploader,
+  );
+  expect((await call(fixture.effects)).review).toMatchObject({
+    kind: "confirmation",
+    revision: 4,
+    content: {
+      instruction: "Save the correction.",
+      scripts: [
+        { uncertaintyAnswer: "The helper can also write a temporary copy." },
+      ],
+    },
+  });
+});
+
 it("keeps a reclaimed Source study editable after routing its own effect suggestions", async () => {
   const fixture = await setup();
   const job = await studyDraft(fixture, [fixture.suggestion], false);

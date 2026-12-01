@@ -28,11 +28,13 @@ import {
   type ReadResult,
   type WorkflowCatalog,
   type WorkflowSkillPin,
+  type WorkflowVersionDetail,
 } from "../api/workflows.js";
 import { readBasePath } from "../app/paths.js";
 import { useI18n } from "../i18n/I18nContext.js";
 import { SkillBacklog } from "./skills/SkillBacklog.js";
 import { ScriptEffectsPanel } from "./skills/ScriptEffectsPanel.js";
+import { AgentPromptButton } from "../components/AgentPromptButton.js";
 import { UploadSkillModal } from "./skills/UploadSkillModal.js";
 import { VersionComparison } from "./skills/VersionComparison.js";
 import { VersionDetails } from "./skills/VersionDetails.js";
@@ -83,6 +85,7 @@ export function SkillsPage() {
   const [pinnedSkills, setPinnedSkills] = useState<{
     versionId: string;
     pins: WorkflowSkillPin[] | null;
+    effects?: WorkflowVersionDetail["sourceStudy"]["effects"];
   }>();
   const [workflowRetry, setWorkflowRetry] = useState(0);
   const [versionList, setVersionList] = useState<{
@@ -180,6 +183,10 @@ export function SkillsPage() {
         setPinnedSkills({
           versionId: workflowVersionId,
           pins: result.kind === "ok" ? result.value.pins : null,
+          effects:
+            result.kind === "ok"
+              ? result.value.sourceStudy?.effects
+              : undefined,
         });
     });
     return () => controller.abort();
@@ -325,9 +332,35 @@ export function SkillsPage() {
             allowClear
             options={librarySkills.map((skill) => {
               const groupName = groupNames.get(skill.groupId);
+              const status = workflowId
+                ? pinnedSkills?.effects?.find(
+                    (entry) =>
+                      entry.skillId === skill.id &&
+                      entry.hash === pinHashes.get(skill.id),
+                  )
+                : undefined;
+              const kind = status
+                ? status.review?.kind
+                : skill.latestEffectReview?.kind;
+              const hasReview = status
+                ? !!status.review || status.findings.length > 0
+                : !!skill.latestEffectReview &&
+                  (!workflowId ||
+                    skill.latestEffectReview.hash === pinHashes.get(skill.id));
+              const state = status?.correctionPending
+                ? t("effects.correctionPending")
+                : kind === "confirmation"
+                  ? t("effects.confirmed")
+                  : kind === "clarification"
+                    ? t("effects.clarificationNeeded")
+                    : kind === "proposal" || kind === "review"
+                      ? t("effects.draftStatus")
+                      : t("effects.notStarted");
               return {
                 value: skill.id,
-                label: groupName ? `${skill.name} · ${groupName}` : skill.name,
+                label: [skill.name, groupName, hasReview ? state : null]
+                  .filter(Boolean)
+                  .join(" · "),
               };
             })}
             showSearch={{ optionFilterProp: "label" }}
@@ -341,6 +374,15 @@ export function SkillsPage() {
             }
           />
         </label>
+        {workflowId && workflowVersionId && (
+          <AgentPromptButton
+            basePath={basePath}
+            label={t("effects.reviewInChat")}
+            loadPrompt={async () =>
+              `Use skill_effect_reviews for workflow ${workflowId}, version ${workflowVersionId}. Identify the exact pinned Skills needing review. Read the pinned scripts and helpers, recommend changes with evidence in this chat and ask for my choices. Preview and save only the changes I approve. Hand off complete declaration sets together for personal uploader confirmation.`
+            }
+          />
+        )}
         {(createGroups.length > 0 || selectedSkill?.canUpload) && (
           <Space className="skills-actions" wrap>
             {createGroups.length > 0 && (
@@ -548,6 +590,14 @@ export function SkillsPage() {
                                     basePath={basePath}
                                     skillId={selectedSkill.id}
                                     hash={version.hash}
+                                    onChanged={() => {
+                                      void reload().catch(() =>
+                                        setFailure(t("skills.failed")),
+                                      );
+                                      setWorkflowRetry(
+                                        (attempt) => attempt + 1,
+                                      );
+                                    }}
                                   />
                                 ),
                               },

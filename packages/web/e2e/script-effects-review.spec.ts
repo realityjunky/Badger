@@ -37,6 +37,141 @@ async function call(
   );
 }
 
+test("the Engineer reviews recommendations in chat and the uploader confirms the selected set from one link", async ({
+  page,
+}) => {
+  await page.goto(base + "/my-work");
+  const { preferences } = await call(page, "GET", "/me/preferences");
+  await call(page, "PUT", "/me/preferences", {
+    revision: preferences.revision,
+    language: "en",
+    theme: "light",
+    fontScale: 100,
+    railCollapsed: false,
+  });
+  const name = "chat-effects-" + Date.now();
+  const { group } = await call(page, "POST", "/groups", { name });
+  const { workflow, version } = await call(page, "POST", "/workflows", {
+    groupId: group.id,
+    name,
+    goal: "Review the local writer",
+    intent: "new-skill",
+    locale: "en",
+  });
+  const { skill } = await call(page, "POST", "/skills", {
+    groupId: group.id,
+    name,
+  });
+  const script = "printf result > result.txt\n";
+  const files = [
+    {
+      path: "SKILL.md",
+      content: Buffer.from(
+        `---\nname: ${name}\ndescription: Reviewed writer\n---\nRun the writer.\n`,
+      ).toString("base64"),
+    },
+    {
+      path: "scripts/write.sh",
+      content: Buffer.from(script).toString("base64"),
+    },
+  ];
+  const { preview } = await call(
+    page,
+    "POST",
+    `/skills/${skill.id}/upload-preview`,
+    { files },
+  );
+  await call(page, "POST", `/skills/${skill.id}/versions`, {
+    files,
+    expectedHash: preview.hash,
+    confirmed: true,
+  });
+  const workflowPath = `/workflows/${workflow.id}/versions/${version.id}`;
+  const pin = { skillId: skill.id, hash: preview.hash };
+  await call(page, "POST", workflowPath + "/pins", pin);
+  await page.goto(base + "/skills?workflow=" + workflow.id);
+  const selector = page.getByRole("combobox", { name: "Skill", exact: true });
+  await selector.click();
+  await expect(
+    page.getByRole("option").filter({ hasText: name }),
+  ).toContainText("Effect review not started");
+  await selector.press("Escape");
+  await page.getByRole("button", { name: "Copy Skill review prompt" }).click();
+  await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue(
+    /skill_effect_reviews/,
+  );
+  await page.keyboard.press("Escape");
+  const { secret } = await call(page, "POST", "/me/tokens", {
+    name: "Chat review",
+    scopes: ["engineer"],
+  });
+  const API = workflowPath + "/skill-effect-reviews";
+  const draft = {
+    ...pin,
+    revision: 0,
+    note: "Save the declared output.",
+    changes: [
+      {
+        ...pin,
+        path: "scripts/write.sh",
+        effects: ["local-writes"],
+        rationale: "Writes result.txt.",
+        conditionalBehavior: "",
+        uncertainty: null,
+        uncertaintyAnswer: "",
+        reviewed: false,
+        evidence: [
+          {
+            ...pin,
+            path: "scripts/write.sh",
+            fileHash: createHash("sha256").update(script).digest("hex"),
+            startLine: 1,
+            endLine: 1,
+          },
+        ],
+      },
+    ],
+  };
+  const recommended = await call(page, "POST", API + "/preview", draft, secret);
+  const saved = await call(
+    page,
+    "POST",
+    API + "/save",
+    {
+      ...draft,
+      previewHash: recommended.previewHash,
+      instruction: "Apply this draft.",
+    },
+    secret,
+  );
+  const { handoffs } = await call(
+    page,
+    "POST",
+    API + "/handoff",
+    { selection: [{ ...pin, revision: saved.revision }] },
+    secret,
+  );
+  await page.goto(base + handoffs[0].path);
+  await expect(
+    page.getByRole("heading", { name: "Confirm Skill declarations" }),
+  ).toBeVisible();
+  await page.locator("summary").filter({ hasText: name }).click();
+  await expect(
+    page.getByText("local-writes · Writes result.txt."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Personally confirm/ }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Confirm Skill declarations" })
+      .getByRole("status"),
+  ).toContainText(/confirmed/i);
+  await page.goto(base + "/skills?workflow=" + workflow.id);
+  await selector.click();
+  await expect(
+    page.getByRole("option").filter({ hasText: name }),
+  ).toContainText("Uploader confirmed");
+});
+
 test("an optional Agent draft opens in the Skill Library for personal uploader confirmation", async ({
   page,
 }, info) => {

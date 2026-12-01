@@ -12,6 +12,7 @@ import { proposalMethods } from "./proposals.js";
 import { inboxMethods } from "./inbox.js";
 import { sourceStudyMethods } from "./source-study.js";
 import { scriptEffectMethods } from "./script-effects.js";
+import { skillEffectSessionMethods } from "./skill-effect-sessions.js";
 import { questionnaireMethods } from "./questionnaire.js";
 import { draftingJobMethods } from "./drafting-jobs.js";
 import { taskPromptMethods } from "./task-prompts.js";
@@ -23,6 +24,13 @@ export function tokenRequestAllowed(
   method: string,
 ): boolean {
   const reads = method === "GET" || method === "HEAD";
+  const effectSession = skillEffectSessionMethods(path);
+  if (effectSession !== null)
+    return (
+      path.startsWith("/api/v1/workflows/") &&
+      scopes.includes("engineer") &&
+      effectSession.split(", ").includes(method)
+    );
   if (workingDossierMethods(path) !== null) return scopes.includes("engineer");
   if (taskPromptMethods(path) !== null)
     return (

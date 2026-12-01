@@ -15,6 +15,7 @@ import {
 import { expertTools, questionnairePath } from "./tools.js";
 import { ResultResources } from "./resources.js";
 import { engineerTools } from "./engineer-tools.js";
+import { skillEffectTools, skillEffectsPath } from "./skill-effect-tools.js";
 import { jobsPath } from "./jobs.js";
 import { LocalDraftingSessions } from "./drafting-sessions.js";
 import { hostTools, LocalHostPreviews } from "./host-tools.js";
@@ -117,6 +118,7 @@ export function createBadgerMcp(
                 ].includes(t.definition.name),
             ),
             ...engineerTools(api, drafting, dossiers),
+            ...skillEffectTools(api, server),
             ...operatorTools(api, runs, options.agentHost),
             ...(profile === "auto" ? hostTools(api, hostPreviews) : []),
           ];
@@ -221,6 +223,29 @@ export function createBadgerMcp(
             workflowId: args.workflowId,
             versionId: args.versionId,
           };
+          if (
+            tool.definition.name === "edit_skill_effect_review" ||
+            tool.definition.name === "handoff_skill_effect_reviews"
+          ) {
+            const overview = await api.request<{
+              skills: { skillId: string; hash: string }[];
+            }>(skillEffectsPath(workflow));
+            const selection = Array.isArray(args.selection)
+              ? args.selection
+              : [args];
+            if (
+              !selection.every((item) =>
+                overview.skills.some(
+                  (pin) =>
+                    pin.skillId === item.skillId && pin.hash === item.hash,
+                ),
+              )
+            )
+              throw new Error(
+                "The Skill pin changed. Read the current reviews.",
+              );
+            return value;
+          }
           if (tool.definition.name === "working_dossier_sources") {
             const job = await readWorkingDossierJob(api, workflow);
             if (job.dossier.pinsHash !== args.pinsHash)

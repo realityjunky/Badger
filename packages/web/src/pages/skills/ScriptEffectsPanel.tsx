@@ -39,10 +39,12 @@ export function ScriptEffectsPanel({
   basePath,
   skillId,
   hash,
+  onChanged,
 }: {
   basePath: string;
   skillId: string;
   hash: string;
+  onChanged?(): void;
 }) {
   const { t, format, locale } = useI18n();
   const fieldId = useId();
@@ -152,6 +154,7 @@ export function ScriptEffectsPanel({
     setDraft(undefined);
     setSavedRevision(action === "" ? saved.revision : undefined);
     await refreshReview();
+    onChanged?.();
     return saved;
   }
   function saveDraft() {

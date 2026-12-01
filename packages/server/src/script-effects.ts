@@ -23,6 +23,8 @@ export interface EffectContent {
   workflowVersionId: string | null;
   note: string;
   confirmationHash?: string;
+  sessionDraftHash?: string;
+  instruction?: string;
 }
 export interface EffectRevision {
   skillId: string;
@@ -77,6 +79,35 @@ export async function effectHead(tx: Queryable, skillId: string, hash: string) {
   return result.rows[0] ? publicRevision(result.rows[0]) : null;
 }
 
+export async function effectCorrection(
+  tx: Queryable,
+  versionId: string,
+  review: EffectRevision | null,
+): Promise<EffectRevision | null> {
+  if (review?.kind !== "confirmation") return null;
+  const row = (
+    await tx.query<{
+      id: string;
+      actor_id: string;
+      recorded_at: Date | string;
+      content: EffectContent;
+    }>(
+      "select id,actor_id,recorded_at,content from skill_effect_review_corrections where workflow_version_id=$1 and skill_id=$2 and source_hash=$3 and base_revision=$4 order by sequence desc limit 1",
+      [versionId, review.skillId, review.sourceHash, review.revision],
+    )
+  ).rows[0];
+  return row
+    ? {
+        ...review,
+        kind: "proposal",
+        hash: row.id,
+        actorId: row.actor_id,
+        recordedAt: toIsoString(row.recorded_at),
+        content: row.content,
+      }
+    : null;
+}
+
 function confirmationRows(review: EffectRevision | null) {
   const rows = review?.content.scripts ?? [];
   // The uploader attests to a saved review as a set when confirming its hash.
@@ -129,8 +160,12 @@ export function effectConfirmationPreview(
   version: SkillVersion,
   review: EffectRevision,
   actorId: string,
+  includeProposal = false,
 ) {
-  const scripts = confirmationRows(review);
+  const scripts =
+    includeProposal && review.kind === "proposal"
+      ? review.content.scripts.map((row) => ({ ...row, reviewed: true }))
+      : confirmationRows(review);
   const findings = scriptEffectReviewFindings(version, scripts, true);
   if (
     findings.length ||
@@ -154,6 +189,68 @@ export function effectConfirmationPreview(
     contract: scriptEffectContract(),
   };
   return { ...bound, confirmationHash: canonicalHash(bound) };
+}
+
+export async function confirmEffectRevision(
+  tx: Queryable,
+  deps: ServiceDependencies,
+  context: WriteContext,
+  blobs: BlobStore,
+  version: SkillVersion,
+  review: EffectRevision,
+  confirmationHash: string,
+  requestId: string,
+  includeProposal = false,
+  proposed: EffectRevision = review,
+) {
+  if (
+    context.credential.kind === "token" ||
+    context.personId !== version.uploadedBy
+  )
+    throw new RequestError(
+      403,
+      "The responsible uploader must confirm this set personally",
+    );
+  const preview = effectConfirmationPreview(
+    version,
+    proposed,
+    context.personId,
+    includeProposal,
+  );
+  if (preview.confirmationHash !== confirmationHash)
+    throw new RequestError(
+      409,
+      "The declaration review changed after preview; review it again",
+    );
+  await checkEffectEvidence(tx, blobs, proposed.content.scripts);
+  const confirmed = await appendEffectRevision(
+    tx,
+    deps,
+    context,
+    version,
+    review,
+    "confirmation",
+    {
+      ...proposed.content,
+      scripts: preview.scripts,
+      confirmationHash,
+    },
+  );
+  const result = { review: confirmed };
+  await tx.query(
+    `insert into script_effect_confirmations (actor_id, request_id, skill_id, source_hash, revision, confirmation_hash, response)
+     values ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
+    [
+      context.personId,
+      requestId,
+      version.skillId,
+      version.hash,
+      confirmed.revision,
+      confirmationHash,
+      JSON.stringify(result),
+    ],
+  );
+  return result;
 }
 
 export async function appendEffectRevision(

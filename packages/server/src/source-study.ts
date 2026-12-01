@@ -11,7 +11,11 @@ import { evidenceComparison, type EvidenceChange } from "./evidence-changes.js";
 import { readRecordOrigins, type RecordOrigin } from "./version-inheritance.js";
 import { listWorkflowPins, type WorkflowSkillPin } from "./workflow-source.js";
 import { readGateConfirmations } from "./gates.js";
-import { effectHead, effectFindings } from "./script-effects.js";
+import {
+  effectHead,
+  effectFindings,
+  effectCorrection,
+} from "./script-effects.js";
 import { readWorkingRevision } from "./working-dossier-store.js";
 import {
   invalidateStudyGates,
@@ -275,10 +279,15 @@ export async function readSourceStudy(
     study.studies.map(async (pin) => {
       const version = await readVersion(database, pin.skillId, pin.hash);
       const review = await effectHead(database, pin.skillId, pin.hash);
+      const correction =
+        viewerId === undefined
+          ? null
+          : await effectCorrection(database, versionId, review);
       return {
         skillId: pin.skillId,
         hash: pin.hash,
         review,
+        ...(correction && { correctionPending: true }),
         findings: effectFindings(version, review),
         ...(viewerId === undefined
           ? {}

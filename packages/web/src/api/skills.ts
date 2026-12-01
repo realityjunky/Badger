@@ -12,6 +12,7 @@ export type SideEffect = SkillScriptSideEffect;
 export type ScriptEffects = SideEffect[] | "undeclared";
 
 export interface Skill {
+  latestEffectReview?: { hash: string; kind: string | null } | null;
   id: string;
   groupId: string;
   name: string;

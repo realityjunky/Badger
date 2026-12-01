@@ -15,6 +15,7 @@ import { RunsPage } from "../pages/RunsPage.js";
 import { QuestionnairePage } from "../pages/QuestionnairePage.js";
 import { SettingsPage } from "../pages/SettingsPage.js";
 import { SkillsPage } from "../pages/SkillsPage.js";
+import { SkillEffectHandoff } from "../pages/skills/SkillEffectHandoff.js";
 import { EvaluationsPage } from "../pages/EvaluationsPage.js";
 import { WorkflowsPage } from "../pages/WorkflowsPage.js";
 import { SourceReviewPage } from "../pages/SourceReviewPage.js";
@@ -104,6 +105,10 @@ function ThemedApp({ basePath }: { basePath: string }) {
                     element={<QuestionnairePage />}
                   />
                   <Route path="skills" element={<SkillsPage />} />
+                  <Route
+                    path="skill-effect-reviews/:handoffId"
+                    element={<SkillEffectHandoff />}
+                  />
                   <Route path="skills/:skillId" element={<SkillsPage />} />
                   <Route
                     path="skills/:skillId/versions/:versionId"

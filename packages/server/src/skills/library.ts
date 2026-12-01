@@ -102,12 +102,29 @@ function toVersion(row: VersionRow): SkillVersion {
 export async function listSkills(
   database: Queryable,
   groupIds: readonly string[],
-): Promise<Skill[]> {
-  const rows = await database.query<SkillRow>(
-    `select id, group_id, name, created_at from skills where group_id = any($1::text[]) order by name, id`,
+) {
+  const rows = await database.query<
+    SkillRow & {
+      latest_hash: string | null;
+      has_scripts: boolean | null;
+      review_kind: string | null;
+    }
+  >(
+    `select s.id, s.group_id, s.name, s.created_at, v.hash as latest_hash, v.has_scripts, r.kind as review_kind
+       from skills s left join lateral (
+         select hash, jsonb_array_length(scripts)>0 as has_scripts from skill_versions
+         where skill_id=s.id and retired_at is null order by created_at desc, hash limit 1
+       ) v on true left join lateral (
+         select kind from script_effect_revisions where skill_id=s.id and source_hash=v.hash order by revision desc limit 1
+       ) r on true where s.group_id = any($1::text[]) order by s.name, s.id`,
     [groupIds],
   );
-  return rows.rows.map(toSkill);
+  return rows.rows.map((row) => ({
+    ...toSkill(row),
+    latestEffectReview: row.has_scripts
+      ? { hash: row.latest_hash, kind: row.review_kind }
+      : null,
+  }));
 }
 
 export async function readSkill(

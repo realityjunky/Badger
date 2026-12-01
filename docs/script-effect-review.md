@@ -6,6 +6,30 @@ Skill version. Workflows use their pinned sources and working dossier evidence
 for approval. Use the dossier's **Executable disclosures** and **Questionnaire**
 for decisions about a script the workflow actually calls.
 
+## Review the pinned Skills in your agent session
+
+Ask the Engineer’s agent to review the pinned Skills for a workflow version.
+From **Skills**, selecting a workflow also enables **Copy Skill review prompt**.
+The Skill selector shows the declaration status for each pinned version.
+
+1. The agent calls `skill_effect_reviews` to identify the versions needing
+   work. It reads their pinned scripts and helpers and shows the recommended
+   labels, the source lines that support them, conditional effects and open
+   questions. You can accept a recommendation, change it or defer that Skill.
+2. The agent previews the changes with `edit_skill_effect_review`. On your
+   instruction it saves the selected rows, your instruction and the review
+   note. Rows outside that selection keep their contents. Corrections to a
+   confirmed version remain available for review alongside its current declaration.
+3. Ask the agent to hand off the complete versions. Each responsible uploader
+   gets one personal review link covering their selected versions. The page
+   shows the exact script declarations and citations. One confirmation applies
+   the displayed sets together. If a pin or draft changes, the agent prepares
+   a fresh handoff. The session can then read the confirmation status.
+
+When a recommendation changes a source file, `edit_skill_files` previews and
+saves a successor version on instruction. Adopting the successor is a separate
+workflow decision.
+
 ## Open or start a review
 
 Open **Skills**, select the exact version, and choose **Script effect review**.

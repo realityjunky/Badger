@@ -1,4 +1,20 @@
 export const effectsEn = {
+  "effects.reviewInChat": "Copy Skill review prompt",
+  "effects.notStarted": "Effect review not started",
+  "effects.clarificationNeeded": "Clarification requested",
+  "effects.correctionPending": "Correction ready for review",
+  "effects.handoffConfirmOne": "Personally confirm this declaration set",
+  "effects.handoffDoneOne":
+    "Declaration set confirmed. You can return to your agent session.",
+  "page.skillEffectHandoff.title": "Confirm Skill declarations",
+  "effects.handoffHelp":
+    "Review the script effects for your selected versions. Your confirmation applies to every complete set below.",
+  "effects.handoffStale":
+    "A pin or review changed. Ask the agent for an updated handoff.",
+  "effects.handoffConfirm": "Personally confirm {count} declaration sets",
+  "effects.handoffDone":
+    "Confirmed {count} declaration sets. You can return to your agent session.",
+  "effects.reviewRevision": "Review revision {revision}",
   "page.sourceReview.title": "Script effect review",
   "effects.title": "Script effect review",
   "effects.scripts": "Scripts to review",
@@ -55,6 +71,18 @@ export const effectsEn = {
 };
 
 export const effectsZh: Record<keyof typeof effectsEn, string> = {
+  "effects.reviewInChat": "复制 Skill 审阅提示词",
+  "effects.notStarted": "尚未审阅脚本影响",
+  "effects.clarificationNeeded": "等待澄清",
+  "effects.correctionPending": "待审阅更正",
+  "effects.handoffConfirmOne": "本人确认这组声明",
+  "effects.handoffDoneOne": "声明已确认。可以返回智能体会话。",
+  "page.skillEffectHandoff.title": "确认 Skill 声明",
+  "effects.handoffHelp": "请核对所选版本的脚本影响。本次确认涵盖下列全部声明。",
+  "effects.handoffStale": "固定版本或审阅内容已更改。请让智能体重新准备交接。",
+  "effects.handoffConfirm": "本人确认 {count} 组声明",
+  "effects.handoffDone": "已确认 {count} 组声明。可以返回智能体会话。",
+  "effects.reviewRevision": "审阅修订 {revision}",
   "page.sourceReview.title": "脚本影响审阅",
   "effects.title": "脚本影响审阅",
   "effects.scripts": "待审阅的脚本",

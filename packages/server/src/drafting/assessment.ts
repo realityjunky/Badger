@@ -26,8 +26,9 @@ const directions: Record<string, string[]> = {
     "defer to Questionnaire",
   ],
   sources: [
-    "inspect the pinned Skill",
-    "edit source files",
+    "Use skill_effect_reviews to inspect the current pinned versions and skip confirmed declarations",
+    "Use edit_skill_effect_review to preview recommendations and save the changes the Engineer chooses here",
+    "Use handoff_skill_effect_reviews for one personal confirmation per uploader, or edit_skill_files for a change to the source bytes",
     "give an instruction",
   ],
   plan: mapDirections,
@@ -94,6 +95,15 @@ export async function assessDraft(
       ? record.disposition
       : finding.disposition;
     const route = disposition?.route;
+    const sourcePin =
+      route === "sources" && disposition
+        ? view?.pins.find(
+            (pin) =>
+              disposition.target === pin.id + "@" + pin.hash ||
+              (!disposition.target.includes("@") &&
+                disposition.sourceSkillId === pin.id),
+          )
+        : undefined;
     const text = findingQuestion(disposition?.acceptance ?? finding.problem, [
       finding.fix,
       finding.problem,
@@ -128,6 +138,15 @@ export async function assessDraft(
       workRevision: record?.work_revision,
       targetHash: record?.subjectHash,
       target: disposition?.target,
+      ...(sourcePin && {
+        skillReview: {
+          tool: "skill_effect_reviews",
+          workflowId: job.context_bundle.workflow.id,
+          versionId: job.workflow_version_id,
+          skillId: sourcePin.id,
+          hash: sourcePin.hash,
+        },
+      }),
       evidenceDue: disposition?.due,
       authority: disposition?.authority,
       expected: disposition?.acceptance,

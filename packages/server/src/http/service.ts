@@ -88,6 +88,10 @@ import { handleRobots, robotMethods } from "./robots.js";
 import { deliverInvitation } from "../invitation-delivery.js";
 import { handleSourceStudy, sourceStudyMethods } from "./source-study.js";
 import { handleScriptEffects, scriptEffectMethods } from "./script-effects.js";
+import {
+  handleSkillEffectSession,
+  skillEffectSessionMethods,
+} from "./skill-effect-sessions.js";
 import { handleQuestionnaire, questionnaireMethods } from "./questionnaire.js";
 import { handleEvents } from "./events.js";
 import { draftingJobMethods, handleDraftingJobs } from "./drafting-jobs.js";
@@ -191,6 +195,7 @@ function matchedId(pattern: RegExp, path: string): string | null {
 /** The methods a path serves, for the Allow header and the write check. */
 function allowedMethods(path: string): string {
   const featureMethods =
+    skillEffectSessionMethods(path) ??
     scriptEffectMethods(path) ??
     skillMethods(path) ??
     workflowMethods(path) ??
@@ -1071,6 +1076,8 @@ export function createService(options: ServiceOptions, port: number): Service {
         return await handleSourceStudy(authorized);
       if (scriptEffectMethods(path) !== null)
         return await handleScriptEffects(authorized);
+      if (skillEffectSessionMethods(path) !== null)
+        return await handleSkillEffectSession(authorized);
       if (questionnaireMethods(path) !== null)
         return await handleQuestionnaire(authorized);
       if (draftingJobMethods(path) !== null)
