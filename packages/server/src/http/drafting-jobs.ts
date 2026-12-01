@@ -177,6 +177,13 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
       actor,
       workflowId,
       versionId,
+      id &&
+        (method === "GET" ||
+          ["claim", "submit", "finish", "renew", "release"].includes(
+            action ?? "",
+          ))
+        ? id
+        : undefined,
     );
     if (capabilities.compose)
       await reconcileAuthoringJobs(

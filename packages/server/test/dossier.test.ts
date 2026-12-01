@@ -867,18 +867,62 @@ async function runMappedBuild(
         secret,
       );
     }
-    await api(
+    const lease = {
+      leaseId: claim.job.lease.id,
+      contextHash: claim.job.contextHash,
+    };
+    const writer = lane === "workflow-entry";
+    const saved = await api(
       path + "/submit",
       "POST",
-      {
-        leaseId: claim.job.lease.id,
-        contextHash: claim.job.contextHash,
-        result,
-      },
+      { ...lease, result, keepClaim: writer },
       engineer,
       200,
       secret,
     );
+    if (writer) {
+      const released = await api(
+        path + "/release",
+        "POST",
+        lease,
+        engineer,
+        200,
+        secret,
+      );
+      const resumed = await api(
+        path + "/claim",
+        "POST",
+        { revision: released.job.revision },
+        engineer,
+        200,
+        secret,
+      );
+      expect(resumed.assessment.state).toBe("ready-for-handoff");
+      const handoff = {
+        leaseId: resumed.job.lease.id,
+        contextHash: resumed.job.contextHash,
+        assessmentHash: resumed.assessment.assessmentHash,
+      };
+      const finished = await api(
+        path + "/finish",
+        "POST",
+        handoff,
+        engineer,
+        200,
+        secret,
+      );
+      expect(finished.job).toMatchObject({
+        currentResultHash: saved.job.currentResultHash,
+        staged: true,
+      });
+      await api(path + "/finish", "POST", handoff, engineer, 409, secret);
+      const next = (await call(base + "/package/authoring")).jobs;
+      expect(
+        next.filter(
+          (item: { laneId: string }) => item.laneId === "skill-review",
+        ),
+      ).toHaveLength(1);
+    }
   }
   const candidate = (await call(base + "/package")).package.assembledHash;
   expect(candidate).toMatch(/^[a-f0-9]{64}$/);

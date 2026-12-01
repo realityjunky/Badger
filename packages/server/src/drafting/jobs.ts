@@ -260,11 +260,23 @@ export async function auditJob(
   });
 }
 
-export async function readDraftingJobs(tx: Queryable, versionId: string) {
+export async function readDraftingJobs(
+  tx: Queryable,
+  versionId: string,
+  mappedLaneJobId?: string,
+) {
+  const scope = mappedLaneJobId
+    ? `and (j.id=$2 or j.status in ('queued','claimed','submitted') or not exists (
+         select 1 from drafting_jobs target join workflow_packages package on package.id=target.package_id
+          where target.id=$2 and target.workflow_version_id=$1 and target.deleted_at is null
+            and target.kind in ('authoring-lane','review-vote') and package.invalidated_at is null
+            and jsonb_typeof(package.authoring_plan #> '{semanticDossier,workingDossier,content,contract}')='object'))`
+    : "";
   return (
     await tx.query<DraftingJobRow>(
-      "select j.*,exists(select 1 from mapped_package_outputs o where o.job_id=j.id and o.result_hash=coalesce(j.review_hash,j.result_hash)) as staged from drafting_jobs j where workflow_version_id = $1 and deleted_at is null order by created_at, id",
-      [versionId],
+      `select j.*,exists(select 1 from mapped_package_outputs o where o.job_id=j.id and o.result_hash=coalesce(j.review_hash,j.result_hash)) as staged
+         from drafting_jobs j where j.workflow_version_id=$1 and j.deleted_at is null ${scope} order by j.created_at,j.id`,
+      mappedLaneJobId ? [versionId, mappedLaneJobId] : [versionId],
     )
   ).rows;
 }
@@ -334,6 +346,7 @@ export async function reconcileDraftingJobs(
   actor: DraftingActor,
   workflowId: string,
   versionId: string,
+  mappedLaneJobId?: string,
 ) {
   const current = await draftingContext(
     tx,
@@ -341,7 +354,7 @@ export async function reconcileDraftingJobs(
     versionId,
     actor.personId,
   );
-  const jobs = await readDraftingJobs(tx, versionId);
+  const jobs = await readDraftingJobs(tx, versionId, mappedLaneJobId);
   const findingView = jobs.some(
     (job) =>
       job.context_bundle.findingWork &&

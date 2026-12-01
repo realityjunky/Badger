@@ -405,7 +405,20 @@ export async function requestLaneJobs(
     versionId,
     actor.personId,
   );
-  const jobs = await readDraftingJobs(tx, versionId);
+  const activeJobs = await tx.query<
+    Pick<
+      DraftingJobRow,
+      "id" | "lane_id" | "status" | "result_hash" | "revision"
+    > & {
+      has_finding_work: boolean;
+    }
+  >(
+    `select id, lane_id, status, result_hash, revision,
+            coalesce(jsonb_typeof(context_bundle->'findingWork') = 'object', false) as has_finding_work
+       from drafting_jobs where workflow_version_id=$1 and package_id=$2 and lane_id is not null
+       and deleted_at is null and status in ('queued','claimed','submitted') order by created_at,id`,
+    [versionId, loaded.saved.id],
+  );
   const created: DraftingJobRow[] = [];
   const auditDispatch = async (
     job: DraftingJobRow,
@@ -439,12 +452,8 @@ export async function requestLaneJobs(
     if (!repairLane && loaded.readiness.completedLanes.includes(lane)) continue;
     const action = loaded.readiness.records[lane]?.action;
     if (!findingWork && (action?.target || action?.kind === "bug")) continue;
-    const activeJob = jobs.find(
-      (j) =>
-        j.id !== excludedJobId &&
-        j.package_id === loaded.saved.id &&
-        j.lane_id === lane &&
-        ["queued", "claimed", "submitted"].includes(j.status),
+    const activeJob = activeJobs.rows.find(
+      (job) => job.id !== excludedJobId && job.lane_id === lane,
     );
     if (
       activeJob &&
@@ -452,7 +461,7 @@ export async function requestLaneJobs(
         findingWork &&
         activeJob.status === "queued" &&
         !activeJob.result_hash &&
-        !activeJob.context_bundle.findingWork
+        !activeJob.has_finding_work
       )
     )
       continue;
