@@ -13,7 +13,12 @@ import {
 } from "antd";
 import type { DataNode } from "antd/es/tree";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import {
   createSkill,
   loadSkills,
@@ -129,6 +134,12 @@ export function SkillsPage() {
     ) ?? [];
   const selectedSkill =
     catalog?.skills.find((skill) => skill.id === skillId) ?? null;
+  const handoffs = (catalog?.handoffs ?? []).filter(
+    (item) =>
+      (!groupId || groupId === item.groupId) &&
+      (!workflowId || item.workflow?.id === workflowId) &&
+      (!skillId || item.skillIds.includes(skillId)),
+  );
   const versions =
     versionList?.skillId === skillId ? (versionList?.versions ?? null) : null;
   const version =
@@ -403,6 +414,29 @@ export function SkillsPage() {
           </Space>
         )}
       </div>
+      {handoffs.length > 0 && (
+        <section aria-label={t("effects.pendingHandoffs")}>
+          <h2 className="pane-title">{t("effects.pendingHandoffs")}</h2>
+          <ul>
+            {handoffs.map((item) => {
+              const title = item.workflow
+                ? item.workflow.name + " · " + item.workflow.versionLabel
+                : librarySkills.find((skill) => skill.id === item.skillIds[0])
+                    ?.name;
+              return (
+                <li key={item.id}>
+                  <Link to={"/skill-effect-reviews/" + item.id}>
+                    {title} ·{" "}
+                    {format("effects.openHandoff", {
+                      count: item.skillIds.length,
+                    })}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {workflowFailed && (
         <Alert
           type="warning"

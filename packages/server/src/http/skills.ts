@@ -1,5 +1,6 @@
 import { canonicalHash } from "@realityjunky/badger";
 import { readSkillBacklog } from "../questionnaire/resolutions.js";
+import { pendingEffectHandoffs } from "../script-effects.js";
 import { listWorkflows } from "../workflows.js";
 import {
   createSkill,
@@ -78,14 +79,17 @@ export async function handleSkillsRequest(
   const reads = method === "GET" || method === "HEAD";
   const skillGroups = await skillGroupPermissions(database, access, person);
   if (path === `${API}/skills`) {
-    if (reads)
+    if (reads) {
+      const groupIds = skillGroups.map((group) => group.id);
+      const handoffs =
+        context.credential.kind === "token"
+          ? []
+          : await pendingEffectHandoffs(database, person.id, groupIds);
+      const visibleWorkflows = handoffs.length
+        ? await listWorkflows(database, access, person)
+        : [];
       return reply.json(200, {
-        skills: (
-          await listSkills(
-            database,
-            skillGroups.map((group) => group.id),
-          )
-        ).map((skill) => {
+        skills: (await listSkills(database, groupIds)).map((skill) => {
           const permission = skillGroups.find(
             (group) => group.id === skill.groupId,
           );
@@ -96,8 +100,27 @@ export async function handleSkillsRequest(
           };
         }),
         groups: skillGroups,
+        handoffs: handoffs.map(
+          ({ workflowId, versionId, versionLabel, ...item }) => {
+            const workflow = visibleWorkflows.find(
+              (entry) => entry.id === workflowId,
+            );
+            return {
+              ...item,
+              ...(workflow && {
+                workflow: {
+                  id: workflowId,
+                  name: workflow.name,
+                  versionId,
+                  versionLabel,
+                },
+              }),
+            };
+          },
+        ),
         limits: config.uploads,
       });
+    }
     const body = await readJsonBody(request);
     if (!body.ok)
       return reply.error(body.status ?? 400, "invalid", body.message);

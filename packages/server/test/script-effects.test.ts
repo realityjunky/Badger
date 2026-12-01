@@ -383,9 +383,42 @@ it("saves session choices against exact pins and hands complete sets to their up
   const first = await prepare();
   expect(first).toMatchObject({ ownUpload: false, count: 2 });
   expect((await prepare()).id).toBe(first.id);
+  const catalog = async (as: typeof uploader | string) =>
+    (await call("/skills", "GET", undefined, 200, as)).handoffs;
+  expect(await catalog(uploader)).toMatchObject([{ id: first.id }]);
+  expect(await catalog(engineer)).toEqual([]);
+  expect(await catalog(agent)).toEqual([]);
+  const proposal = (
+    await call(fixture.effects, "GET", undefined, 200, uploader)
+  ).review;
+  const unchanged = await call(
+    fixture.effects,
+    "POST",
+    {
+      revision: proposal.revision,
+      scripts: proposal.content.scripts,
+      note: proposal.content.note,
+    },
+    200,
+    uploader,
+  );
+  expect(unchanged.review.hash).toBe(proposal.hash);
+  expect(
+    (
+      await call(
+        fixture.effects + "/preview",
+        "POST",
+        { revision: proposal.revision },
+        200,
+        uploader,
+      )
+    ).preview.revision,
+  ).toBe(proposal.revision);
   const view = (id: string) => "/skill-effect-handoffs/" + id;
   const options = (id: string) => ({ confirmed: true, confirmationHash: id });
   await call(view(first.id), "GET", undefined, 404, engineer);
+  await call(view(first.id) + "/refresh", "POST", {}, 404, engineer);
+  await call(view(first.id) + "/refresh", "POST", {}, 403, agent);
   await call(
     view(first.id) + "/confirm",
     "POST",
@@ -397,9 +430,17 @@ it("saves session choices against exact pins and hands complete sets to their up
     (await call(view(first.id), "GET", undefined, 200, uploader)).sets,
   ).toHaveLength(2);
   await save(draft(secondPin, 1, "The operator selected output.txt."));
-  expect(
-    (await call(view(first.id), "GET", undefined, 200, uploader)).stale,
-  ).toBe(true);
+  const stale = await call(view(first.id), "GET", undefined, 200, uploader);
+  expect(stale.stale).toBe(true);
+  expect(stale.sets).toContainEqual(
+    expect.objectContaining({
+      skillId: second.id,
+      current: false,
+      samePin: true,
+      revision: 1,
+      currentRevision: 2,
+    }),
+  );
   await call(
     view(first.id) + "/confirm",
     "POST",
@@ -413,7 +454,20 @@ it("saves session choices against exact pins and hands complete sets to their up
     ),
   ).toBe(true);
   selected[1]!.revision = 2;
+  const refreshed = await call(
+    view(first.id) + "/refresh",
+    "POST",
+    {},
+    200,
+    uploader,
+  );
+  expect(refreshed.id).not.toBe(first.id);
   const final = await prepare();
+  expect(refreshed.id).toBe(final.id);
+  expect(await catalog(uploader)).toMatchObject([{ id: final.id }]);
+  expect(
+    await call(view(final.id), "GET", undefined, 200, uploader),
+  ).toMatchObject({ stale: false, confirmed: false, nothingPending: false });
   await call(
     view(final.id) + "/confirm",
     "POST",
@@ -440,6 +494,10 @@ it("saves session choices against exact pins and hands complete sets to their up
     ),
   ).toBe(true);
   const panel = await call(fixture.effects);
+  expect(await catalog(uploader)).toEqual([]);
+  expect(
+    await call(view(first.id), "GET", undefined, 200, uploader),
+  ).toMatchObject({ nothingPending: true });
   expect(panel.review).toMatchObject({
     actorId: panel.uploadedBy,
     kind: "confirmation",
@@ -489,6 +547,28 @@ it("saves session choices against exact pins and hands complete sets to their up
       agent,
     )
   ).handoffs[0];
+  await call(fixture.base + "/pins/" + fixture.pin.skillId, "DELETE", {
+    revision: 1,
+  });
+  expect(
+    (await call(view(correctionHandoff.id), "GET", undefined, 200, uploader))
+      .sets[0],
+  ).toMatchObject({ samePin: false, currentHash: null });
+  await call(
+    view(correctionHandoff.id) + "/refresh",
+    "POST",
+    {},
+    409,
+    uploader,
+  );
+  await call(
+    view(correctionHandoff.id) + "/confirm",
+    "POST",
+    options(correctionHandoff.id),
+    409,
+    uploader,
+  );
+  await call(fixture.base + "/pins", "POST", fixture.pin, 201);
   await call(
     view(correctionHandoff.id) + "/confirm",
     "POST",

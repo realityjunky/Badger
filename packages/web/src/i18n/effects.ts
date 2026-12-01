@@ -1,4 +1,16 @@
 export const effectsEn = {
+  "effects.pendingHandoffs": "Awaiting your confirmation",
+  "effects.openHandoff": "Review declarations ({count})",
+  "effects.reviewChanged":
+    "The declarations have changed since this review was prepared.",
+  "effects.pinChanged":
+    "A selected Skill version changed. Ask the agent to review the new pin and send a fresh handoff.",
+  "effects.openUpdated": "Open updated review",
+  "effects.currentRevision": "Current revision {revision}",
+  "effects.revised": "Revised declarations",
+  "effects.pinUpdated": "Pin changed",
+  "effects.allCurrentConfirmed":
+    "The current declarations for these Skills are already confirmed.",
   "effects.reviewInChat": "Copy Skill review prompt",
   "effects.notStarted": "Effect review not started",
   "effects.clarificationNeeded": "Clarification requested",
@@ -9,8 +21,6 @@ export const effectsEn = {
   "page.skillEffectHandoff.title": "Confirm Skill declarations",
   "effects.handoffHelp":
     "Review the script effects for your selected versions. Your confirmation applies to every complete set below.",
-  "effects.handoffStale":
-    "A pin or review changed. Ask the agent for an updated handoff.",
   "effects.handoffConfirm": "Personally confirm {count} declaration sets",
   "effects.handoffDone":
     "Confirmed {count} declaration sets. You can return to your agent session.",
@@ -71,6 +81,16 @@ export const effectsEn = {
 };
 
 export const effectsZh: Record<keyof typeof effectsEn, string> = {
+  "effects.pendingHandoffs": "待本人确认",
+  "effects.openHandoff": "审阅声明（{count}）",
+  "effects.reviewChanged": "本次交接后，声明已更新。",
+  "effects.pinChanged":
+    "所选 Skill 的固定版本已更改。请让智能体审阅新版本并重新交接。",
+  "effects.openUpdated": "打开最新审阅",
+  "effects.currentRevision": "当前修订 {revision}",
+  "effects.revised": "声明已修订",
+  "effects.pinUpdated": "固定版本已更改",
+  "effects.allCurrentConfirmed": "这些 Skill 的当前声明均已确认。",
   "effects.reviewInChat": "复制 Skill 审阅提示词",
   "effects.notStarted": "尚未审阅脚本影响",
   "effects.clarificationNeeded": "等待澄清",
@@ -79,7 +99,6 @@ export const effectsZh: Record<keyof typeof effectsEn, string> = {
   "effects.handoffDoneOne": "声明已确认。可以返回智能体会话。",
   "page.skillEffectHandoff.title": "确认 Skill 声明",
   "effects.handoffHelp": "请核对所选版本的脚本影响。本次确认涵盖下列全部声明。",
-  "effects.handoffStale": "固定版本或审阅内容已更改。请让智能体重新准备交接。",
   "effects.handoffConfirm": "本人确认 {count} 组声明",
   "effects.handoffDone": "已确认 {count} 组声明。可以返回智能体会话。",
   "effects.reviewRevision": "审阅修订 {revision}",

@@ -31,7 +31,7 @@ import { objectInput, RequestError } from "./errors.js";
 const workflowPath =
   /^\/api\/v1\/workflows\/([^/]+)\/versions\/([^/]+)\/skill-effect-reviews(?:\/(preview|save|handoff))?$/u;
 const handoffPath =
-  /^\/api\/v1\/skill-effect-handoffs\/([a-f0-9]{64})(\/confirm)?$/u;
+  /^\/api\/v1\/skill-effect-handoffs\/([a-f0-9]{64})(?:\/(confirm|refresh))?$/u;
 
 export function skillEffectSessionMethods(path: string) {
   const workflow = workflowPath.exec(path);
@@ -383,19 +383,7 @@ async function handoff(
   }
   const handoffs = [];
   for (const [uploaderId, entries] of groups) {
-    const id = canonicalHash({ versionId, uploaderId, entries });
-    await tx.query(
-      `insert into skill_effect_review_handoffs(id,workflow_version_id,uploader_id,selection,created_by,created_at)
-      values($1,$2,$3,$4,$5,$6) on conflict(id) do nothing`,
-      [
-        id,
-        versionId,
-        uploaderId,
-        JSON.stringify(entries),
-        input.person.id,
-        input.dependencies.clock.now(),
-      ],
-    );
+    const id = await storeHandoff(input, tx, versionId, uploaderId, entries);
     handoffs.push({
       id,
       path: "/skill-effect-reviews/" + id,
@@ -407,15 +395,40 @@ async function handoff(
   return { handoffs };
 }
 
+async function storeHandoff(
+  input: AuthorizedRequest,
+  tx: Queryable,
+  versionId: string,
+  uploaderId: string,
+  entries: HandoffItem[],
+) {
+  const id = canonicalHash({ versionId, uploaderId, entries });
+  await tx.query(
+    `insert into skill_effect_review_handoffs(id,workflow_version_id,uploader_id,selection,created_by,created_at)
+      values($1,$2,$3,$4,$5,$6) on conflict(id) do nothing`,
+    [
+      id,
+      versionId,
+      uploaderId,
+      JSON.stringify(entries),
+      input.person.id,
+      input.dependencies.clock.now(),
+    ],
+  );
+  return id;
+}
+
 async function reviewHandoff(
   input: AuthorizedRequest,
   tx: Queryable,
   id: string,
-  confirm: boolean,
+  action: string | undefined,
   body: Record<string, unknown>,
 ) {
   if (input.context.credential.kind === "token")
     throw new RequestError(403, "Sign in to review this handoff");
+  const confirm = action === "confirm";
+  const refresh = action === "refresh";
   const record = (
     await tx.query<{
       workflow_version_id: string;
@@ -423,7 +436,7 @@ async function reviewHandoff(
       confirmed_at: Date | null;
     }>(
       "select workflow_version_id,selection,confirmed_at from skill_effect_review_handoffs where id=$1 and uploader_id=$2" +
-        (confirm ? " for update" : ""),
+        (action ? " for update" : ""),
       [id, input.person.id],
     )
   ).rows[0];
@@ -436,19 +449,21 @@ async function reviewHandoff(
   );
   if (confirm && (body.confirmed !== true || body.confirmationHash !== id))
     throw new RequestError(400, "Confirm the selected handoff");
-  if (confirm)
+  if (action)
     await tx.query(
       "select id from workflow_versions where id=$1 for no key update",
       [record.workflow_version_id],
     );
   const pins = await listWorkflowPins(tx, record.workflow_version_id);
   const sets = [];
+  const updated: HandoffItem[] = [];
+  let requiresConfirmation = false;
   let stale = false;
   for (const item of record.selection) {
     const skill = await readSkill(tx, item.skillId);
     if (!skill || !permissions.some((group) => group.id === skill.groupId))
       throw new RequestError(403, "Current Skill library access is required");
-    if (confirm) await lockVersion(tx, item);
+    if (action) await lockVersion(tx, item);
     const version = await readVersion(tx, item.skillId, item.hash);
     if (version.uploadedBy !== input.person.id)
       throw new RequestError(403, "Only the responsible uploader can confirm");
@@ -462,20 +477,73 @@ async function reviewHandoff(
       record.workflow_version_id,
       head,
     );
-    const proposed = correction ?? head;
+    const proposed = already ? head : (correction ?? head);
+    const currentPin = pins.find((pin) => pin.skillId === item.skillId);
+    const samePin = currentPin?.hash === item.hash;
+    requiresConfirmation ||=
+      !samePin || head?.kind !== "confirmation" || !!correction;
     const current =
-      pins.some(
-        (pin) => pin.skillId === item.skillId && pin.hash === item.hash,
-      ) &&
+      samePin &&
       (already ||
         (head?.revision === item.revision &&
           correction?.hash === item.correctionId));
+    if (refresh) {
+      if (!samePin)
+        throw new RequestError(
+          409,
+          `The pinned version of ${skill.name} changed. Review the current version in Skills.`,
+        );
+      if (!proposed)
+        throw new RequestError(
+          409,
+          `Prepare declarations for ${skill.name} before refreshing this handoff.`,
+        );
+      if (head?.kind === "confirmation" && !correction) {
+        const confirmationHash = head.content.confirmationHash;
+        if (!confirmationHash)
+          throw new RequestError(
+            409,
+            `Reload the confirmation for ${skill.name}.`,
+          );
+        updated.push({
+          skillId: item.skillId,
+          hash: item.hash,
+          revision: head.revision,
+          confirmationHash,
+        });
+        continue;
+      }
+      if (current && !already) {
+        updated.push(item);
+      } else {
+        const candidate = correction ?? proposed;
+        if (!["review", "proposal"].includes(candidate.kind))
+          throw new RequestError(
+            409,
+            `Finish the declarations for ${skill.name} before refreshing this handoff.`,
+          );
+        const { confirmationHash } = effectConfirmationPreview(
+          version,
+          candidate,
+          input.person.id,
+          true,
+        );
+        updated.push({
+          skillId: item.skillId,
+          hash: item.hash,
+          revision: candidate.revision,
+          ...(correction && { correctionId: correction.hash }),
+          confirmationHash,
+        });
+      }
+      continue;
+    }
     if (!current) {
       stale = true;
       if (confirm)
         throw new RequestError(
           409,
-          "A pin or declaration changed. Ask the agent for a fresh review.",
+          "A pin or declaration changed. Reload the review to see the current versions.",
         );
     }
     if (confirm && head && proposed && !already)
@@ -497,9 +565,23 @@ async function reviewHandoff(
       hash: item.hash,
       revision: item.revision,
       current,
+      samePin,
+      currentHash: currentPin?.hash ?? null,
+      currentRevision: head?.revision ?? 0,
       note: current ? proposed?.content.note : "",
       scripts: current ? proposed?.content.scripts : [],
     });
+  }
+  if (refresh) {
+    if (!requiresConfirmation) return { id, nothingPending: true };
+    const updatedId = await storeHandoff(
+      input,
+      tx,
+      record.workflow_version_id,
+      input.person.id,
+      updated,
+    );
+    return { id: updatedId, nothingPending: false };
   }
   if (confirm && !record.confirmed_at)
     await tx.query(
@@ -509,6 +591,7 @@ async function reviewHandoff(
   return {
     confirmationHash: id,
     confirmed: !!record.confirmed_at || confirm,
+    nothingPending: !record.confirmed_at && !requiresConfirmation,
     count: record.selection.length,
     stale,
     sets,
@@ -530,7 +613,7 @@ export async function handleSkillEffectSession(input: AuthorizedRequest) {
         await tx.query("select id from people where id=$1 for no key update", [
           input.person.id,
         ]);
-      return reviewHandoff(input, tx, personal[1]!, !!personal[2], body);
+      return reviewHandoff(input, tx, personal[1]!, personal[2], body);
     }
     const match = workflowPath.exec(input.path)!;
     const workflowId = decodeURIComponent(match[1]!),

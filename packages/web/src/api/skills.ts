@@ -36,6 +36,17 @@ export interface UploadLimits {
 
 export interface SkillCatalog {
   skills: Skill[];
+  handoffs?: {
+    id: string;
+    groupId: string;
+    skillIds: string[];
+    workflow?: {
+      id: string;
+      name: string;
+      versionId: string;
+      versionLabel: string;
+    };
+  }[];
   groups: SkillGroup[];
   limits: UploadLimits;
 }

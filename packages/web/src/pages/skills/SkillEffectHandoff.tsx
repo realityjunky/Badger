@@ -1,8 +1,11 @@
 import { Alert, Button, Space, Spin } from "antd";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { readBasePath } from "../../app/paths.js";
-import { questionnaireRequest } from "../../api/questionnaire.js";
+import {
+  QuestionnaireError,
+  questionnaireRequest,
+} from "../../api/questionnaire.js";
 import type { ScriptEffectReviewRow } from "../../api/script-effects.js";
 import { useI18n } from "../../i18n/I18nContext.js";
 import { skillVersionPath } from "./versionDisplay.js";
@@ -11,6 +14,7 @@ interface Handoff {
   confirmationHash: string;
   confirmed: boolean;
   stale: boolean;
+  nothingPending: boolean;
   count: number;
   sets: {
     name: string;
@@ -18,6 +22,9 @@ interface Handoff {
     hash: string;
     revision: number;
     current: boolean;
+    samePin: boolean;
+    currentHash: string | null;
+    currentRevision: number;
     note: string;
     scripts: ScriptEffectReviewRow[];
   }[];
@@ -25,14 +32,18 @@ interface Handoff {
 export function SkillEffectHandoff() {
   const { handoffId } = useParams(),
     { t, format } = useI18n();
+  const navigate = useNavigate();
   const basePath = readBasePath(document),
     path = "/skill-effect-handoffs/" + encodeURIComponent(handoffId ?? "");
   const [view, setView] = useState<Handoff>(),
     [failure, setFailure] = useState<string>(),
     [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [nothingPending, setNothingPending] = useState(false);
   useEffect(() => {
     setView(undefined);
     setFailure(undefined);
+    setNothingPending(false);
     const controller = new AbortController();
     void questionnaireRequest<Handoff>(
       basePath,
@@ -49,7 +60,25 @@ export function SkillEffectHandoff() {
       },
     );
     return () => controller.abort();
-  }, [basePath, path]);
+  }, [basePath, path, reload]);
+  async function refresh() {
+    if (busy || view?.confirmationHash !== handoffId) return;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      const result = await questionnaireRequest<{
+        id: string;
+        nothingPending: boolean;
+      }>(basePath, path + "/refresh", "POST", {});
+      if (result.nothingPending) setNothingPending(true);
+      else if (result.id === handoffId) setReload((count) => count + 1);
+      else navigate("/skill-effect-reviews/" + result.id, { replace: true });
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : t("effects.failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function confirm() {
     if (
       !view ||
@@ -71,7 +100,12 @@ export function SkillEffectHandoff() {
         ),
       );
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : t("effects.failed"));
+      if (error instanceof QuestionnaireError && error.status === 409)
+        setReload((count) => count + 1);
+      else
+        setFailure(
+          error instanceof Error ? error.message : t("effects.failed"),
+        );
     } finally {
       setBusy(false);
     }
@@ -90,6 +124,8 @@ export function SkillEffectHandoff() {
             ? t("effects.handoffDoneOne")
             : format("effects.handoffDone", { count: view.count })}
         </p>
+      ) : nothingPending || view?.nothingPending ? (
+        <p role="status">{t("effects.allCurrentConfirmed")}</p>
       ) : (
         view && (
           <>
@@ -98,7 +134,20 @@ export function SkillEffectHandoff() {
               <Alert
                 type="warning"
                 showIcon
-                title={t("effects.handoffStale")}
+                title={t(
+                  view.sets.every((set) => set.samePin)
+                    ? "effects.reviewChanged"
+                    : "effects.pinChanged",
+                )}
+                action={
+                  view.sets.every((set) => set.samePin) ? (
+                    <Button loading={busy} onClick={() => void refresh()}>
+                      {t("effects.openUpdated")}
+                    </Button>
+                  ) : (
+                    <Link to="/skills">{t("nav.skills")}</Link>
+                  )
+                }
               />
             )}
             {view.sets.map((set) => (
@@ -106,9 +155,24 @@ export function SkillEffectHandoff() {
                 <summary>
                   {set.name} · {set.hash.slice(0, 12)} ·{" "}
                   {format("effects.reviewRevision", { revision: set.revision })}
+                  {!set.current &&
+                    (set.samePin && set.currentRevision !== set.revision
+                      ? " · " +
+                        format("effects.currentRevision", {
+                          revision: set.currentRevision,
+                        })
+                      : " · " +
+                        t(
+                          set.samePin
+                            ? "effects.revised"
+                            : "effects.pinUpdated",
+                        ))}
                 </summary>
                 <Link
-                  to={skillVersionPath(set.skillId, set.hash) + "?tab=effects"}
+                  to={
+                    skillVersionPath(set.skillId, set.currentHash ?? set.hash) +
+                    "?tab=effects"
+                  }
                 >
                   {t("effects.title")}
                 </Link>

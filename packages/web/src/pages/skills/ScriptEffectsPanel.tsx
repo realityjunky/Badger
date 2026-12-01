@@ -32,7 +32,7 @@ import { useI18n } from "../../i18n/I18nContext.js";
 interface DraftEdits {
   revision: number;
   scripts: ScriptEffectReviewRow[];
-  note: string;
+  note?: string;
 }
 
 export function ScriptEffectsPanel({
@@ -161,13 +161,11 @@ export function ScriptEffectsPanel({
     return change("", {
       revision: draft?.revision ?? revision,
       scripts: rows,
-      note,
+      note: draft?.note ?? reviewNote ?? "",
     });
   }
   function editDraft(update: (value: DraftEdits) => DraftEdits) {
-    setDraft((current) =>
-      update(current ?? { revision, scripts: rows, note: "" }),
-    );
+    setDraft((current) => update(current ?? { revision, scripts: rows }));
   }
   function update(index: number, value: Partial<ScriptEffectReviewRow>) {
     editDraft((current) => ({

@@ -151,13 +151,54 @@ test("the Engineer reviews recommendations in chat and the uploader confirms the
     { selection: [{ ...pin, revision: saved.revision }] },
     secret,
   );
-  await page.goto(base + handoffs[0].path);
+  await page.goto(base + "/skills");
+  const pending = page.getByRole("region", {
+    name: "Awaiting your confirmation",
+  });
+  const reviewLink = pending.getByRole("link").filter({ hasText: name });
+  await expect(reviewLink).toHaveAttribute(
+    "href",
+    base.replace(/^https?:\/\/[^/]+/, "") + handoffs[0].path,
+  );
+  await reviewLink.click();
   await expect(
     page.getByRole("heading", { name: "Confirm Skill declarations" }),
   ).toBeVisible();
+  const edit = {
+    ...draft,
+    revision: saved.revision,
+    changes: draft.changes.map((row) => ({
+      ...row,
+      rationale: "Writes the selected result to result.txt.",
+    })),
+  };
+  const changed = await call(page, "POST", API + "/preview", edit, secret);
+  await call(
+    page,
+    "POST",
+    API + "/save",
+    {
+      ...edit,
+      previewHash: changed.previewHash,
+      instruction: "Apply the amended explanation.",
+    },
+    secret,
+  );
+  await page.getByRole("button", { name: /Personally confirm/ }).click();
+  await expect(
+    page.getByRole("button", { name: /Personally confirm/ }),
+  ).toBeDisabled();
+  await expect(page.locator("summary").filter({ hasText: name })).toContainText(
+    "Current revision 2",
+  );
+  await page.getByRole("button", { name: "Open updated review" }).click();
+  await expect(page).not.toHaveURL(base + handoffs[0].path);
+  await expect(
+    page.getByRole("button", { name: /Personally confirm/ }),
+  ).toBeEnabled();
   await page.locator("summary").filter({ hasText: name }).click();
   await expect(
-    page.getByText("local-writes · Writes result.txt."),
+    page.getByText("local-writes · Writes the selected result to result.txt."),
   ).toBeVisible();
   await page.getByRole("button", { name: /Personally confirm/ }).click();
   await expect(
@@ -170,6 +211,7 @@ test("the Engineer reviews recommendations in chat and the uploader confirms the
   await expect(
     page.getByRole("option").filter({ hasText: name }),
   ).toContainText("Uploader confirmed");
+  await expect(reviewLink).toHaveCount(0);
 });
 
 test("an optional Agent draft opens in the Skill Library for personal uploader confirmation", async ({

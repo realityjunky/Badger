@@ -79,6 +79,53 @@ export async function effectHead(tx: Queryable, skillId: string, hash: string) {
   return result.rows[0] ? publicRevision(result.rows[0]) : null;
 }
 
+export async function pendingEffectHandoffs(
+  tx: Queryable,
+  uploaderId: string,
+  groupIds: string[],
+) {
+  const result = await tx.query<{
+    id: string;
+    workflowId: string;
+    versionId: string;
+    versionLabel: string;
+    groupId: string;
+    skillIds: string[];
+  }>(
+    `with batches as (
+    select h.id, h.created_at, h.confirmed_at, v.id as version_id, v.workflow_id,
+           coalesce(v.semantic_version, 'v' || v.number) as version_label, w.group_id,
+           array_agg(skill.id order by skill.id) as skill_ids,
+           array_agg((item->>'revision')::integer order by skill.id) as revisions,
+           bool_and(pin.skill_version_hash is not distinct from sv.hash and head.revision=(item->>'revision')::integer
+                    and correction.id is not distinct from (item->>'correctionId')) as matches_review,
+           bool_or(head.kind is distinct from 'confirmation' or (correction.id is not null and item ? 'correctionId')) as pending
+      from skill_effect_review_handoffs h
+      join workflow_versions v on v.id=h.workflow_version_id join workflows w on w.id=v.workflow_id
+      cross join lateral jsonb_array_elements(h.selection) item
+      join skills skill on skill.id=item->>'skillId'
+      join skill_versions sv on sv.skill_id=skill.id and sv.hash=item->>'hash'
+      left join workflow_skill_pins pin on pin.workflow_version_id=v.id and pin.skill_id=skill.id
+      left join lateral (select revision,kind from script_effect_revisions
+        where skill_id=skill.id and source_hash=sv.hash order by revision desc limit 1) head on true
+      left join lateral (select id from skill_effect_review_corrections
+        where workflow_version_id=v.id and skill_id=skill.id and source_hash=sv.hash and base_revision=head.revision
+        order by sequence desc limit 1) correction on head.kind='confirmation'
+     where h.uploader_id=$1 and sv.uploaded_by=$1 and skill.group_id=w.group_id and w.group_id=any($2::text[])
+     group by h.id,v.id,w.group_id
+    having count(*)=jsonb_array_length(h.selection)
+  ), latest as (
+    select distinct on (version_id,skill_ids) * from batches
+     order by version_id,skill_ids,created_at desc,matches_review desc nulls last,revisions desc,confirmed_at desc nulls last,id desc
+  )
+  select id, workflow_id as "workflowId", version_id as "versionId", version_label as "versionLabel",
+         group_id as "groupId", skill_ids as "skillIds"
+    from latest where confirmed_at is null and pending order by created_at desc,id desc`,
+    [uploaderId, groupIds],
+  );
+  return result.rows;
+}
+
 export async function effectCorrection(
   tx: Queryable,
   versionId: string,

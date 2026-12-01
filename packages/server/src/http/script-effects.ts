@@ -1,4 +1,5 @@
 import {
+  canonicalHash,
   scriptEffectContract,
   validateScriptEffectSuggestions,
   type ScriptEffectReviewRow,
@@ -93,6 +94,8 @@ export async function handleScriptEffects(input: AuthorizedRequest) {
     const canReview =
       context.credential.kind !== "token" && person.id === version.uploadedBy;
     const review = await effectHead(tx, skillId, hash);
+    const sessionProposal =
+      review?.kind === "proposal" && !!review.content.sessionDraftHash;
     if (action === "evidence") {
       const query = input.url.searchParams;
       const citation = parseSourceEvidence({
@@ -184,6 +187,7 @@ export async function handleScriptEffects(input: AuthorizedRequest) {
         review,
         String(body.confirmationHash),
         body.requestId,
+        sessionProposal,
       );
     }
     if (
@@ -329,7 +333,14 @@ export async function handleScriptEffects(input: AuthorizedRequest) {
     if (action === "preview") {
       if (!review)
         throw new RequestError(409, "Save the Skill's review draft first");
-      return { preview: effectConfirmationPreview(version, review, person.id) };
+      return {
+        preview: effectConfirmationPreview(
+          version,
+          review,
+          person.id,
+          sessionProposal,
+        ),
+      };
     }
     const note = body.note ?? "";
     if (
@@ -375,6 +386,13 @@ export async function handleScriptEffects(input: AuthorizedRequest) {
         error instanceof Error ? error.message : String(error),
       );
     }
+    if (
+      review &&
+      (review.kind === "review" || sessionProposal) &&
+      note === review.content.note &&
+      canonicalHash(rows) === canonicalHash(review.content.scripts)
+    )
+      return { review };
     await checkEffectEvidence(tx, blobs, rows);
     return {
       review: await appendEffectRevision(

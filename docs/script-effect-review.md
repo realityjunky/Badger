@@ -21,10 +21,11 @@ The Skill selector shows the declaration status for each pinned version.
    note. Rows outside that selection keep their contents. Corrections to a
    confirmed version remain available for review alongside its current declaration.
 3. Ask the agent to hand off the complete versions. Each responsible uploader
-   gets one personal review link covering their selected versions. The page
-   shows the exact script declarations and citations. One confirmation applies
-   the displayed sets together. If a pin or draft changes, the agent prepares
-   a fresh handoff. The session can then read the confirmation status.
+   can open their link from the chat or from **Skills → Awaiting your confirmation**.
+   Review the declarations and citations, then personally confirm the displayed
+   sets together. If a draft changes, choose **Open updated review**, inspect the
+   current revisions, and confirm. A change to the pinned Skill version needs a
+   fresh handoff from the agent. The session can then read the confirmation status.
 
 When a recommendation changes a source file, `edit_skill_files` previews and
 saves a successor version on instruction. Adopting the successor is a separate
