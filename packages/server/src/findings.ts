@@ -30,6 +30,7 @@ import {
 } from "@realityjunky/badger";
 import type { Queryable } from "./database/database.js";
 import type { ServiceDependencies } from "./dependencies.js";
+import { toIsoString } from "./util.js";
 import { RequestError } from "./http/errors.js";
 import {
   createDraftingJob,
@@ -332,7 +333,14 @@ export async function readFindings(tx: Queryable, versionId: string) {
     )
   ).rows;
   const observations = (
-    await tx.query<Observation & { finding_ids: string[]; current: boolean }>(
+    await tx.query<
+      Observation & {
+        finding_ids: string[];
+        current: boolean;
+        reported_at: Date | string;
+        built_at: Date | string;
+      }
+    >(
       `select o.*,j.created_at as reported_at,pkg.generated_at as built_at,array(select l.finding_id from finding_observation_links l where l.observation_id=o.id order by 1) as finding_ids,
      (j.status <> 'rejected' and (j.status <> 'cancelled' or pkg.invalidated_at is not null) and exists(
        select 1 from finding_report_versions indexed where indexed.job_id=j.id and indexed.result_hash=o.result_hash
@@ -340,7 +348,11 @@ export async function readFindings(tx: Queryable, versionId: string) {
      from finding_observations o join drafting_jobs j on j.id=o.job_id join workflow_packages pkg on pkg.id=o.package_id where o.workflow_version_id=$1 order by j.created_at,o.ordinal`,
       [versionId],
     )
-  ).rows;
+  ).rows.map((observation) => ({
+    ...observation,
+    reported_at: toIsoString(observation.reported_at),
+    built_at: toIsoString(observation.built_at),
+  }));
   if (observations.length) {
     const repairs = await tx.query<{
       job_id: string;

@@ -1,6 +1,7 @@
 import { reportLaneOutput } from "./fixtures/authoring.js";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { canonicalHash } from "@realityjunky/badger";
 import { afterEach, expect, it } from "vitest";
 import type { TestService } from "../src/testing/index.js";
 import {
@@ -82,6 +83,7 @@ it("dispatches package implementation, reviews the patch, regenerates its exact 
       200,
       secret,
     );
+    expect(canonicalHash(claim.contextBundle)).toBe(claim.job.contextHash);
     const result = resultFrom(claim.contextBundle);
     if ("implementation" in result) {
       for (const forbidden of [
