@@ -122,6 +122,22 @@ const EVIDENCE_SOURCES = [
   "llm-multivote",
 ] as const;
 
+export class AuthoringAssemblyReviewError extends Error {
+  readonly findings: string[];
+
+  constructor(review: AuthoringReviewResult) {
+    super(
+      `Cannot assemble failed authoring review:\n${review.blockingFindings.join("\n")}`,
+    );
+    this.findings = review.findings
+      .filter(blocksPackageReview)
+      .map(
+        (finding) =>
+          `${finding.path ?? "reference/skill-review.md"}: ${finding.problem}`,
+      );
+  }
+}
+
 export class AuthoringRevisionConflictError extends Error {
   readonly expectedRevision: number;
   readonly actualRevision: number;
@@ -1269,7 +1285,14 @@ function validateStringList(value: unknown, label: string): string[] {
   return findings;
 }
 
-function validateReview(value: unknown, required: boolean): string[] {
+function validateReview(
+  value: unknown,
+  lane: AuthoringLaneId,
+  complete: boolean,
+  plan: AuthoringPlan,
+  generatorContractVersion?: AuthoringStateSummary["generatorContractVersion"],
+): string[] {
+  const required = lane === "skill-review" && complete;
   if (value === undefined || value === null)
     return required ? ["authoring review is required"] : [];
   if (!isRecord(value)) return ["authoring review must be an object"];
@@ -1331,7 +1354,46 @@ function validateReview(value: unknown, required: boolean): string[] {
     )
       findings.push(`authoring review ${field} is invalid`);
   }
-  return findings;
+  if (
+    Array.isArray(value.lenses) &&
+    (value.lenses.length !== plan.verify.lenses.length ||
+      value.lenses.some((lens, index) => lens !== plan.verify.lenses[index]))
+  )
+    findings.push("authoring review lenses do not match the AuthoringPlan");
+  if (
+    value.evidenceSource === "llm-single" &&
+    value.voters !== undefined &&
+    value.voters !== plan.verify.voters
+  )
+    findings.push("single-vote authoring review voter count is invalid");
+  if (
+    value.evidenceSource === "llm-multivote" &&
+    value.voters !== undefined &&
+    value.voters !== plan.verify.voters
+  )
+    findings.push("multi-vote authoring review voter count is invalid");
+  if (
+    value.rounds !== undefined &&
+    (typeof value.rounds !== "number" ||
+      value.rounds < 1 ||
+      value.rounds > plan.verify.maxRounds)
+  )
+    findings.push("authoring review round count is invalid");
+  if (value.passed === true && value.decision !== "approved")
+    findings.push("passed authoring review must be approved");
+  if (required && value.decision !== "approved")
+    findings.push("skill-review must have an approved authoring review");
+  if (complete && value.passed === false)
+    findings.push("complete authoring record cannot have a failed review");
+  if (required)
+    findings.push(
+      ...validateAuthoringReviewInput(
+        value,
+        plan,
+        authoringInputHash(plan, generatorContractVersion),
+      ),
+    );
+  return [...new Set(findings)];
 }
 
 export function validateAuthoringRecord(
@@ -1563,56 +1625,14 @@ export function validateAuthoringRecord(
   )
     findings.push(`${status} authoring records require a summary`);
   findings.push(
-    ...validateReview(record.review, lane.id === "skill-review" && complete),
+    ...validateReview(
+      record.review,
+      lane.id,
+      complete,
+      plan,
+      generatorContractVersion,
+    ),
   );
-  if (lane.id === "skill-review" && isRecord(record.review) && complete) {
-    findings.push(
-      ...validateAuthoringReviewInput(
-        record.review,
-        plan,
-        authoringInputHash(plan, generatorContractVersion),
-      ),
-    );
-  }
-  if (isRecord(record.review)) {
-    if (
-      Array.isArray(record.review.lenses) &&
-      (record.review.lenses.length !== plan.verify.lenses.length ||
-        record.review.lenses.some(
-          (lens, index) => lens !== plan.verify.lenses[index],
-        ))
-    )
-      findings.push("authoring review lenses do not match the AuthoringPlan");
-    if (
-      record.review.evidenceSource === "llm-single" &&
-      record.review.voters !== undefined &&
-      record.review.voters !== plan.verify.voters
-    )
-      findings.push("single-vote authoring review voter count is invalid");
-    if (
-      record.review.evidenceSource === "llm-multivote" &&
-      record.review.voters !== undefined &&
-      record.review.voters !== plan.verify.voters
-    )
-      findings.push("multi-vote authoring review voter count is invalid");
-    if (
-      record.review.rounds !== undefined &&
-      (typeof record.review.rounds !== "number" ||
-        record.review.rounds < 1 ||
-        record.review.rounds > plan.verify.maxRounds)
-    )
-      findings.push("authoring review round count is invalid");
-    if (record.review.passed === true && record.review.decision !== "approved")
-      findings.push("passed authoring review must be approved");
-  }
-  if (
-    lane.id === "skill-review" &&
-    complete &&
-    (!isRecord(record.review) || record.review.decision !== "approved")
-  )
-    findings.push("skill-review must have an approved authoring review");
-  if (isRecord(record.review) && record.review.passed === false && complete)
-    findings.push("complete authoring record cannot have a failed review");
   if (HASH_PATTERN.test(String(record.authoredMaterialHash))) {
     try {
       if (
@@ -2239,10 +2259,7 @@ function validateNormalizedLaneInput(
         findings.push(`missing authoring artifact: ${leaf}`);
   }
   findings.push(
-    ...validateReview(
-      input.review,
-      laneId === "skill-review" && isCompleteRecord(input),
-    ),
+    ...validateReview(input.review, laneId, isCompleteRecord(input), plan),
   );
   return findings;
 }
@@ -4543,9 +4560,7 @@ export async function assemblePackage(
         assembled: true,
       });
       if (!authoringReview.passed) {
-        throw new Error(
-          `Cannot assemble failed authoring review:\n${authoringReview.blockingFindings.join("\n")}`,
-        );
+        throw new AuthoringAssemblyReviewError(authoringReview);
       }
       const authoring = current.authoring;
       const generated = current.generated;

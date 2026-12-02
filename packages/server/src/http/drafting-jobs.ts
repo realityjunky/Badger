@@ -8,7 +8,11 @@ import {
 } from "../authoring.js";
 import { portableAuthoringHistory } from "../authoring-history.js";
 import { createHash } from "node:crypto";
-import { canonicalHash } from "@realityjunky/badger";
+import {
+  AuthoringAssemblyReviewError,
+  canonicalHash,
+} from "@realityjunky/badger";
+import { publicKernelMessage } from "../proposals.js";
 import {
   auditJob,
   claimDraftingJob,
@@ -684,6 +688,10 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
             },
           };
       }
+      const mappedReview =
+        job.kind === "review-vote" && job.context_bundle.authoring?.mapped;
+      if (mappedReview && action === "finish")
+        await tx.exec("savepoint review_assembly");
       const updated =
         action === "submit"
           ? await submitDraftingJob(
@@ -709,18 +717,58 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
                     : undefined,
                 );
       if (isAuthoringJob(updated) && updated.status === "submitted") {
-        Object.assign(job, updated);
         if (
           action === "finish" ||
           (action === "submit" && body.keepClaim !== true)
-        )
-          updated.staged = await stageMappedDraft(
-            tx,
-            input.config,
-            deps,
-            actor,
-            updated,
-          );
+        ) {
+          if (mappedReview && action === "submit")
+            await tx.exec("savepoint review_assembly");
+          try {
+            updated.staged = await stageMappedDraft(
+              tx,
+              input.config,
+              deps,
+              actor,
+              updated,
+            );
+          } catch (error) {
+            if (
+              !mappedReview ||
+              !(error instanceof AuthoringAssemblyReviewError)
+            )
+              throw error;
+            await tx.exec("rollback to savepoint review_assembly");
+            const saved = action === "finish" ? job : updated;
+            const findings = error.findings.map((message) =>
+              publicKernelMessage(input.config, message),
+            );
+            await tx.query(
+              `insert into drafting_assembly_failures(job_id,result_hash,package_state_hash,findings)
+               select $1,$2,state_hash,$4::jsonb from workflow_packages where id=$3
+               on conflict(job_id) do update set result_hash=excluded.result_hash,
+               package_state_hash=excluded.package_state_hash,findings=excluded.findings`,
+              [
+                saved.id,
+                saved.review_hash ?? saved.result_hash,
+                saved.package_id,
+                JSON.stringify(findings),
+              ],
+            );
+            return {
+              status: 409,
+              value: {
+                error: {
+                  code: "conflict",
+                  message:
+                    "Package assembly found issues in the reviewed files. Use the findings to revise the affected package guidance.",
+                },
+                findings,
+                assessment: await assessDraft(tx, saved, actor, input.blobs),
+              },
+            };
+          }
+        }
+        Object.assign(job, updated);
         await syncRepairs();
       }
       const publicJob = publicDraftingJob(updated);

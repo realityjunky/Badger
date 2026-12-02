@@ -2,6 +2,12 @@
 
 ## Review protocol
 
+For each actual provider vote, include a `review.voterEvidence` entry with
+`id`, `provider`, `model`, `inputHash`, `passed` and `findings`. Take the
+input hash from `handoff.hashes.authoringInputHash`. Add `evidenceHash`
+using `hashAuthoringReviewVoterEvidence` on those six fields. Record an empty
+findings array when that voter reported no findings.
+
 Quick review records one voter and one round. Full review records three independent voters, the `contract-fit`, `usability`, `evidence-trace`, and `self-consistency` lenses, a two-round dry threshold, and no more than four rounds. Provider-backed findings include the provider, model, input hash, evidence hash, voter id, path, impact, and fix. Full-mode provider findings count only after two voters report the same finding.
 
 The main Badger process runs deterministic self-consistency checks independently over commands, paths, claims, generated artifacts, and package identity. Critical and Important package defects block the authoring verdict. For a receipt that can only be produced at an affected step of a Run, keep its finding ID, severity and `route: verification`, set `due: run`, and list the outstanding evidence under warnings. If the required checker, binding or hold is missing from the package, report that defect separately with its own evidence and deadline. Keep contract-fit and usability verdicts separate. Never fabricate provider evidence, invent a route or choice, or edit generator-owned files.

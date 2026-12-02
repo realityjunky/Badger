@@ -247,7 +247,9 @@ describe("authoring review", () => {
         plan("quick"),
         HASH,
       ),
-    ).toContain("quick authoring review must include one provider voter");
+    ).toContain(
+      "quick authoring review must include one provider voter in review.voterEvidence",
+    );
   });
 
   it("requires full review evidence to contain three independent voters", () => {
@@ -265,7 +267,9 @@ describe("authoring review", () => {
         plan("full"),
         HASH,
       ),
-    ).toContain("full authoring review must record three independent voters");
+    ).toContain(
+      "full authoring review must record three independent voters in review.voterEvidence",
+    );
 
     expect(
       validateAuthoringReviewInput(

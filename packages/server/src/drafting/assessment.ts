@@ -8,6 +8,7 @@ import {
 import { findingGate, readFindings } from "../findings.js";
 import type { BlobStore } from "../skills/blobs.js";
 import { RequestError } from "../http/errors.js";
+import { readAssemblyFindings, validateLaneResult } from "../authoring.js";
 import {
   jobDecisionPreview,
   type DraftingActor,
@@ -207,11 +208,23 @@ export async function assessDraft(
       blockers.push(
         "The Plan or a source report changed. Read the current review before handoff.",
       );
-    if (mapped && job.kind === "review-vote")
+    if (mapped && job.kind === "review-vote") {
+      try {
+        validateLaneResult(job, result);
+      } catch (error) {
+        if (!(error instanceof RequestError) || error.status !== 400)
+          throw error;
+        const findings = error.details?.findings;
+        blockers.push(
+          ...(Array.isArray(findings) ? findings.map(String) : [error.message]),
+        );
+      }
+      blockers.push(...(await readAssemblyFindings(tx, job)));
       blockers.push(
         ...(await findingGate(tx, job.workflow_version_id, "assembly"))
           .blockers,
       );
+    }
     if (!mapped) {
       try {
         await jobDecisionPreview(tx, actor, job, "accept", blobs, result);

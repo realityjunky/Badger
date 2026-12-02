@@ -151,6 +151,18 @@ export async function authoringView(
     [loaded.saved.id],
   );
   const allJobs = await readDraftingJobs(tx, versionId);
+  const reviewer = allJobs
+    .filter(
+      (job) =>
+        job.package_id === loaded.saved.id &&
+        job.kind === "review-vote" &&
+        (job.status === "claimed" || job.status === "submitted"),
+    )
+    .at(-1);
+  const reviewLane = loaded.readiness.lanes["skill-review"];
+  if (reviewer && reviewLane) {
+    reviewLane.blockers.push(...(await readAssemblyFindings(tx, reviewer)));
+  }
   return {
     mapped:
       !!loaded.saved.authoring_plan.semanticDossier?.workingDossier?.content
@@ -977,6 +989,19 @@ export async function acceptLaneResult(
     packageId: loaded.saved.id,
     ...(followUp && { followUp }),
   };
+}
+
+export async function readAssemblyFindings(
+  tx: Queryable,
+  job: DraftingJobRow,
+): Promise<string[]> {
+  const failure = await tx.query<{ findings: string[] }>(
+    `select f.findings from drafting_assembly_failures f
+     join workflow_packages p on p.id=$2 and p.state_hash=f.package_state_hash
+     where f.job_id=$1 and f.result_hash=$3 and p.invalidated_at is null`,
+    [job.id, job.package_id, job.review_hash ?? job.result_hash],
+  );
+  return failure.rows[0]?.findings ?? [];
 }
 
 export async function stageMappedDraft(

@@ -162,6 +162,7 @@ export function draftingJobPrompt(
                 : []),
               ...(job.kind === "review-vote"
                 ? [
+                    "For a completed provider review, include review.voterEvidence with one actual vote in quick mode or three independent votes in full mode. Each vote has id, provider, model, inputHash, passed, findings and evidenceHash. Use the handoff's hashes.authoringInputHash. Hash the six vote fields before adding evidenceHash with hashAuthoringReviewVoterEvidence, or SHA-256 of compact JSON with recursively sorted object keys. Record the actual provider session and its own findings. Carry inherited Run obligations in the lane findings.",
                     "Preserve each continuing verification finding's evidence deadline. For evidence due at a Run, use route verification and due run, retain the finding and list it under warnings. When these are the only obligations, return DONE with an approved package review. Give any missing package implementation or binding its own finding. Apply the workflow's recorded operator policy.",
                   ]
                 : []),

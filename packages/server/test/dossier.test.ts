@@ -951,6 +951,70 @@ async function runMappedBuild(
         (file: { path: string }) => file.path === materials.hook.path,
       );
       expect(hook.text).toContain("workflow-guard.mjs");
+      const missingVoter = {
+        laneOutput: {
+          ...reviewResult.laneOutput,
+          review: {
+            ...reviewResult.laneOutput.review,
+            voterEvidence: undefined,
+          },
+        },
+      };
+      const invalidVote = await api(
+        path + "/submit",
+        "POST",
+        { ...lease, keepClaim: true, result: missingVoter },
+        engineer,
+        400,
+        secret,
+      );
+      expect(invalidVote.findings).toContainEqual(
+        expect.stringContaining(
+          "quick authoring review must include one provider voter",
+        ),
+      );
+      const undeclaredSchema = structuredClone(reviewResult);
+      undeclaredSchema.laneOutput.artifacts[0].content +=
+        "\nOutput Schema: undeclared-report.v3.\n";
+      const pending = await api(
+        path + "/submit",
+        "POST",
+        { ...lease, keepClaim: true, result: undeclaredSchema },
+        engineer,
+        200,
+        secret,
+      );
+      const rejected = await api(
+        path + "/finish",
+        "POST",
+        { ...lease, assessmentHash: pending.assessment.assessmentHash },
+        engineer,
+        409,
+        secret,
+      );
+      expect(rejected.findings).toContainEqual(
+        expect.stringContaining("undeclared-report.v3"),
+      );
+      const afterFailure = await api(
+        path + "/assessment",
+        "GET",
+        undefined,
+        engineer,
+        200,
+        secret,
+      );
+      expect(afterFailure.assessment).toMatchObject({
+        state: "blocked",
+        jobStatus: "claimed",
+        resultHash: pending.assessment.resultHash,
+        blockers: rejected.findings,
+      });
+      expect((await call(base + "/package")).package.assembledHash).toBeNull();
+      expect(
+        (await call(base + "/package/authoring")).readiness.lanes[
+          "skill-review"
+        ].blockers,
+      ).toEqual(expect.arrayContaining(rejected.findings));
       const refusedVote = await api(
         path + "/submit",
         "POST",

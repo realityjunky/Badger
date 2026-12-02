@@ -530,7 +530,9 @@ export function validateAuthoringReviewInput(
       findings.push("quick authoring review must record exactly one round");
     }
     if (!Array.isArray(voterEvidence) || voterEvidence.length !== 1) {
-      findings.push("quick authoring review must include one provider voter");
+      findings.push(
+        "quick authoring review must include one provider voter in review.voterEvidence",
+      );
     }
   } else if (source === "llm-multivote") {
     if (!boundedText(value.reviewedAt)) {
@@ -562,7 +564,7 @@ export function validateAuthoringReviewInput(
     }
     if (!Array.isArray(voterEvidence) || voterEvidence.length !== 3) {
       findings.push(
-        "full authoring review must record three independent voters",
+        "full authoring review must record three independent voters in review.voterEvidence",
       );
     }
   } else {
