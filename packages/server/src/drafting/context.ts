@@ -125,6 +125,7 @@ export type DraftingBundle = Awaited<
     basePlan: { id: string; hash: string; plan: FactoryPlan };
   };
   authoring?: {
+    findingHistory?: import("@realityjunky/badger").PriorFindingDisposition[];
     companion?: { handoff: AuthoringHandoff };
     mapped?: boolean;
     packageId: string;

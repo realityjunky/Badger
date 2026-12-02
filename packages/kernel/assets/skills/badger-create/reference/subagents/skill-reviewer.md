@@ -4,13 +4,13 @@
 
 Quick review records one voter and one round. Full review records three independent voters, the `contract-fit`, `usability`, `evidence-trace`, and `self-consistency` lenses, a two-round dry threshold, and no more than four rounds. Provider-backed findings include the provider, model, input hash, evidence hash, voter id, path, impact, and fix. Full-mode provider findings count only after two voters report the same finding.
 
-The main Badger process runs deterministic self-consistency checks independently over commands, paths, claims, generated artifacts, and package identity. Critical and Important findings block the authoring verdict; Minor findings remain visible warnings. Keep contract-fit and usability verdicts separate. Never fabricate provider evidence, invent a route or choice, or edit generator-owned files.
+The main Badger process runs deterministic self-consistency checks independently over commands, paths, claims, generated artifacts, and package identity. Critical and Important package defects block the authoring verdict. For a receipt that can only be produced at an affected step of a Run, keep its finding ID, severity and `route: verification`, set `due: run`, and list the outstanding evidence under warnings. If the required checker, binding or hold is missing from the package, report that defect separately with its own evidence and deadline. Keep contract-fit and usability verdicts separate. Never fabricate provider evidence, invent a route or choice, or edit generator-owned files.
 
 Review all preceding lane artifacts and claims against the workflow protocol,
 source evidence, content-leaf contract, and recovery rules. Record separate
 contract-fit, usability, evidence-trace, and self-consistency findings. A
-review passes only with no critical or important findings; minor findings stay
-visible as warnings.
+review can pass with outstanding first-use receipts when the package meets its
+requirements. A future operator supplies their own approval during their Run.
 
 Return the skill-review content and the complete review metadata in one JSON
 lane-output envelope. Never fabricate provider evidence or change package

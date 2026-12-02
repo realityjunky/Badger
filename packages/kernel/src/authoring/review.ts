@@ -8,6 +8,11 @@ import {
 } from "../util.js";
 import { authoringPlanIdentity } from "./plan.js";
 import {
+  blocksPackageReview,
+  isRunVerification,
+  parseFindingDisposition,
+} from "./findings.js";
+import {
   authoringLaneClaimIds,
   authoringLaneIds,
   authoringProtocolProjection,
@@ -87,6 +92,7 @@ function findingKey(finding: AuthoringReviewFinding): string {
   return JSON.stringify(
     stableValue({
       severity: finding.severity,
+      ...(isRunVerification(finding.disposition) && { due: "run" }),
       lens: finding.lens ?? "self-consistency",
       path: finding.path ?? null,
       claim: finding.claim ?? null,
@@ -156,10 +162,6 @@ function confirmedProviderFindings(
     );
 }
 
-function findingSeverityBlocker(finding: AuthoringReviewFinding): boolean {
-  return finding.severity === "critical" || finding.severity === "important";
-}
-
 function sectionVerdict(
   input: AuthoringReviewOutput,
   findings: readonly AuthoringReviewFinding[],
@@ -169,7 +171,7 @@ function sectionVerdict(
   if (explicit === "needs_context") return "needs_context";
   if (
     findings.some(
-      (finding) => finding.lens === lens && findingSeverityBlocker(finding),
+      (finding) => finding.lens === lens && blocksPackageReview(finding),
     )
   ) {
     return "fail";
@@ -285,6 +287,13 @@ function validateFindingInput(
     findings.push(`${label}.severity is invalid`);
   }
   if (!boundedText(value.problem)) findings.push(`${label}.problem is invalid`);
+  if (value.disposition !== undefined) {
+    try {
+      parseFindingDisposition(value.disposition);
+    } catch (error) {
+      findings.push(`${label}.disposition: ${String(error)}`);
+    }
+  }
   if (
     value.lens !== undefined &&
     !AUTHORING_REVIEW_LENSES.includes(
@@ -378,7 +387,7 @@ function validateVoterEvidence(
     if (hashAuthoringReviewVoterEvidence(candidate) !== value.evidenceHash) {
       findings.push(`${label}.evidenceHash does not match evidence`);
     }
-    if (candidate.passed && candidate.findings.some(findingSeverityBlocker)) {
+    if (candidate.passed && candidate.findings.some(blocksPackageReview)) {
       findings.push(`${label}.passed cannot contain blocking findings`);
     }
   }
@@ -577,7 +586,7 @@ export function validateAuthoringReviewInput(
     value.findings.some(
       (finding) =>
         isRecord(finding) &&
-        findingSeverityBlocker(finding as unknown as AuthoringReviewFinding),
+        blocksPackageReview(finding as unknown as AuthoringReviewFinding),
     )
   ) {
     findings.push("passed authoring review cannot contain blocking findings");
@@ -667,7 +676,7 @@ export function composeAuthoringReview(options: {
     }
   }
   const blockingFindings = findings
-    .filter(findingSeverityBlocker)
+    .filter(blocksPackageReview)
     .map((finding) => finding.problem);
   const warnings = [
     ...(options.input.warnings ?? []),
@@ -677,7 +686,11 @@ export function composeAuthoringReview(options: {
         ]
       : []),
     ...findings
-      .filter((finding) => finding.severity === "minor")
+      .filter(
+        (finding) =>
+          finding.severity === "minor" ||
+          isRunVerification(finding.disposition),
+      )
       .map((finding) => finding.problem),
   ];
   const decision =

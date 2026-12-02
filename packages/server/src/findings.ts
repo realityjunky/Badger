@@ -558,11 +558,38 @@ export async function findingHandoff(
     o.finding_ids.some((id) => ids.has(id)),
   );
   const files = await observationFiles(tx, observations);
+  const lastReportedDue = new Map<
+    string,
+    NonNullable<FindingDisposition["due"]>
+  >();
+  for (const observation of observations) {
+    const disposition = observation.finding.disposition;
+    if (disposition?.due && observation.current) {
+      for (const id of observation.finding_ids) {
+        lastReportedDue.set(
+          JSON.stringify([id, disposition.route, disposition.target]),
+          disposition.due,
+        );
+      }
+    }
+  }
   const history = items.map((item) => ({
     id: item.id,
     problem: item.problem,
     status: item.status,
-    disposition: item.disposition,
+    disposition:
+      !item.disposition || item.reviewed || item.disposition.due
+        ? item.disposition
+        : {
+            ...item.disposition,
+            due: lastReportedDue.get(
+              JSON.stringify([
+                item.id,
+                item.disposition.route,
+                item.disposition.target,
+              ]),
+            ),
+          },
     subjectHash: item.subjectHash,
     conversation: view.conversation.filter(
       (entry) =>

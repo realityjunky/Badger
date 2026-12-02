@@ -626,6 +626,7 @@ function checkLaneOutput(
     authoring.plan,
     lane,
     proposal ? JSON.parse(proposal.text).workflow : undefined,
+    authoring.findingHistory,
   );
   const target = output.action?.target;
   if (authoring.handoff.sharedBriefPath) {

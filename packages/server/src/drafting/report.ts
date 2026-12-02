@@ -1,15 +1,19 @@
 import {
+  blocksPackageReview,
   concernsDeferredToEvaluation,
   type AuthoringLaneOutput,
 } from "@realityjunky/badger";
 
 export function mappedOutputReady(output: AuthoringLaneOutput) {
+  const blocking =
+    output.lane === "skill-review"
+      ? blocksPackageReview
+      : (finding: NonNullable<AuthoringLaneOutput["findings"]>[number]) =>
+          finding.severity !== "minor";
   return (
     (output.status === "DONE" || concernsDeferredToEvaluation(output)) &&
-    !(output.findings ?? []).some((finding) => finding.severity !== "minor") &&
-    !(output.review?.findings ?? []).some(
-      (finding) => finding.severity !== "minor",
-    )
+    !(output.findings ?? []).some(blocking) &&
+    !(output.review?.findings ?? []).some(blocking)
   );
 }
 

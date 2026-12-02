@@ -45,8 +45,16 @@ import {
   validateAuthoringReviewInput,
 } from "./review.js";
 import { concernsDeferredToEvaluation } from "./concerns.js";
-import { parseFindingDisposition } from "./findings.js";
-import { retainLocalFindingReport } from "./finding-history.js";
+import {
+  blocksPackageReview,
+  parseFindingDisposition,
+  reviewTimingIssues,
+  type PriorFindingDisposition,
+} from "./findings.js";
+import {
+  localFindingHandoff,
+  retainLocalFindingReport,
+} from "./finding-history.js";
 import { AUTHORING_EVALUATION_CHECKS } from "./types.js";
 import type {
   AuthoringArtifactEvidence,
@@ -1815,10 +1823,10 @@ function normalizedReview(
       "authoring review findings",
     );
     const blockingFindings = findings
-      .filter((finding) => finding.severity !== "minor")
+      .filter(blocksPackageReview)
       .map((finding) => finding.problem);
     const warnings = findings
-      .filter((finding) => finding.severity === "minor")
+      .filter((finding) => !blocksPackageReview(finding))
       .map((finding) => finding.problem);
     if (value.passed && blockingFindings.length)
       throw new Error(
@@ -2224,6 +2232,7 @@ export function validateAuthoringLaneOutput(
   plan: AuthoringPlan,
   expectedLane: AuthoringLaneId,
   workflow?: WorkflowProtocol,
+  findingHistory: readonly PriorFindingDisposition[] = [],
 ): string[] {
   if (!isRecord(value) || typeof value.lane !== "string")
     return ["Authoring lane output lane is required"];
@@ -2236,6 +2245,8 @@ export function validateAuthoringLaneOutput(
       plan,
       expectedLane,
     );
+    if (expectedLane === "skill-review")
+      findings.push(...reviewTimingIssues(normalized, findingHistory));
     for (const [field, expected] of [
       ["protocolHash", plan.protocolHash],
       ["authoringPlanHash", plan.authoringPlanHash],
@@ -2972,6 +2983,20 @@ export async function recordAuthoring(options: {
       currentPlan,
       options.lane,
     );
+    if (
+      options.lane === "skill-review" &&
+      (input.findings?.length ||
+        input.review?.findings?.length ||
+        input.review?.voterEvidence?.some((vote) => vote.findings.length))
+    ) {
+      const reports = await localFindingHandoff(current, options.lane);
+      const history = reports.map((entry) => ({
+        id: entry.id,
+        disposition: entry.finding.disposition,
+      }));
+      const timing = reviewTimingIssues(input, history);
+      if (timing.length) throw new Error(timing.join("\n"));
+    }
     const expectedRevision = options.expectedRevision ?? input.expectedRevision;
     if (
       expectedRevision !== undefined &&

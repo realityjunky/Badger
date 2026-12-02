@@ -872,10 +872,51 @@ async function runMappedBuild(
       contextHash: claim.job.contextHash,
     };
     const writer = lane === "workflow-entry";
+    const operatorProof = {
+      severity: "important",
+      problem: "The operator confirms this Run's report on first use.",
+      disposition: {
+        route: "verification",
+        due: "run",
+        subject: "Operator confirmation for the report",
+        target: "implementation/report.mjs",
+        authority: "The Run operator",
+        acceptance: "The Run records the confirmation for the exact report.",
+      },
+    };
+    const reviewResult = {
+      laneOutput: {
+        ...result.laneOutput,
+        schemaVersion: 2,
+        findings: [operatorProof],
+      },
+    };
+    if (!writer) {
+      const refusedVote = await api(
+        path + "/submit",
+        "POST",
+        {
+          ...lease,
+          result: {
+            laneOutput: {
+              ...reviewResult.laneOutput,
+              status: "BLOCKED",
+              summary: operatorProof.problem,
+            },
+          },
+        },
+        engineer,
+        400,
+        secret,
+      );
+      expect(refusedVote.findings).toContainEqual(
+        expect.stringContaining("future Run receipt"),
+      );
+    }
     const saved = await api(
       path + "/submit",
       "POST",
-      { ...lease, result, keepClaim: writer },
+      { ...lease, result: writer ? result : reviewResult, keepClaim: writer },
       engineer,
       200,
       secret,

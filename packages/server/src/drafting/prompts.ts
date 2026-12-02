@@ -154,6 +154,11 @@ export function draftingJobPrompt(
               "If submit_job returns validation findings, correct the named artifacts and retry in this claim before finishing. For a repair job, read the requirement in context.json before repeating the earlier work.",
               "Read both the roleBriefPath and sharedBriefPath in the Authoring handoff. Address priorFindings when revising a result.",
               "Use authoring.findingHistory for relevant earlier findings, reviewed work and verification evidence. Resolve historical citations through each observation’s evidenceFiles. Reference a continuing finding by ID. With the legacy report envelope, a BLOCKED result can use action.kind repair and an action.target of plan, sources, dossier or proposal.",
+              ...(job.kind === "review-vote"
+                ? [
+                    "Preserve each continuing verification finding's evidence deadline. For evidence due at a Run, use route verification and due run, retain the finding and list it under warnings. When these are the only obligations, return DONE with an approved package review. Give any missing package implementation or binding its own finding. Apply the workflow's recorded operator policy.",
+                  ]
+                : []),
               "Route a finding by the implementation that needs to change. Use a stage repair for a workflow rule, a revised draft for a lane-local correction, and action.kind bug with area handoff, generator, runtime, or host for a demonstrated Badger defect or missing capability. Include expected behavior, observed behavior and evidence. A hook filename alone does not determine ownership.",
               "For DONE_WITH_CONCERNS, give each finding an owner, evidence and a concrete fix or expected result. Use action.kind repair or bug when upstream work is needed. A minor check that needs the assembled package may name evaluationCheck assembled-package-check, workflow-runtime-certification, or mcp-runtime-certification and describe the expected evidence in fix. These checks cover only their documented scope. Required authoring evidence and domain-specific acceptance remain separate.",
             ]

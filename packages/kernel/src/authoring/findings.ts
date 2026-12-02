@@ -1,5 +1,9 @@
 import { canonicalHash } from "../util.js";
-import type { AuthoringLaneFinding, AuthoringPlan } from "./types.js";
+import type {
+  AuthoringLaneFinding,
+  AuthoringPlan,
+  AuthoringRecordInput,
+} from "./types.js";
 
 export const findingRoutes = [
   "plan",
@@ -148,6 +152,77 @@ export function findingSubjectKey(disposition: FindingDisposition): string {
       sourceSkillId: disposition.sourceSkillId,
     }),
   });
+}
+
+export function isRunVerification(disposition?: FindingDisposition | null) {
+  return disposition?.route === "verification" && disposition.due === "run";
+}
+
+export function blocksPackageReview(finding: AuthoringLaneFinding) {
+  return (
+    finding.severity !== "minor" && !isRunVerification(finding.disposition)
+  );
+}
+
+export interface PriorFindingDisposition {
+  id: string;
+  disposition?: FindingDisposition | null;
+}
+
+export function reviewTimingIssues(
+  input: Pick<AuthoringRecordInput, "status" | "findings" | "review">,
+  history: readonly PriorFindingDisposition[],
+) {
+  const runProofs = new Set<string>();
+  for (const previous of history) {
+    if (previous.disposition && isRunVerification(previous.disposition)) {
+      runProofs.add(previous.id);
+      runProofs.add(findingSubjectKey(previous.disposition));
+    }
+  }
+  const findings = [
+    ...(input.findings ?? []),
+    ...(input.review?.findings ?? []),
+    ...(input.review?.voterEvidence ?? []).flatMap((vote) => vote.findings),
+  ];
+  const errors = new Set<string>();
+  const runProblems = new Set<string>();
+  for (const finding of findings) {
+    const disposition = finding.disposition;
+    if (!disposition) continue;
+    if (isRunVerification(disposition)) {
+      runProblems.add(finding.problem);
+    } else if (
+      runProofs.has(disposition.findingId ?? "") ||
+      runProofs.has(findingSubjectKey(disposition))
+    ) {
+      errors.add(
+        `Preserve the Run verification deadline for "${disposition.subject}". Report missing package code or a missing rule as a separate finding.`,
+      );
+    }
+  }
+  if (
+    input.review?.blockingFindings?.some((problem) => runProblems.has(problem))
+  ) {
+    errors.add(
+      "Place verification due during a Run in review warnings and retain its finding for the operator.",
+    );
+  }
+  if (
+    findings.length &&
+    findings.every((finding) => isRunVerification(finding.disposition)) &&
+    !(input.review?.blockingFindings ?? []).some(
+      (problem) => !runProblems.has(problem),
+    ) &&
+    (input.status === "BLOCKED" ||
+      input.review?.decision === "rejected" ||
+      input.review?.passed === false)
+  ) {
+    errors.add(
+      "A missing future Run receipt alone cannot block the package. Record any independent package defect separately.",
+    );
+  }
+  return [...errors];
 }
 
 export function findingVerificationState(input: {

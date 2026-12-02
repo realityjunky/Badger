@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { reviewTimingIssues } from "../src/authoring/findings.js";
 import {
   AUTHORING_REVIEW_LENSES,
   composeAuthoringReview,
@@ -127,6 +128,104 @@ function stateWithAuthoringReview(
 }
 
 describe("authoring review", () => {
+  it("keeps an important first-use verification visible when reviewing a package", () => {
+    const proof: AuthoringReviewFinding = {
+      severity: "important",
+      lens: "usability",
+      problem: "The first operator must approve the selected workbook.",
+      disposition: {
+        subject: "First use on an installation",
+        route: "verification",
+        target: "implementation/workbook.mjs",
+        due: "run",
+        authority: "The operator using the published workflow",
+        acceptance: "The Run records the workbook and the operator's choice.",
+      },
+    };
+    const input = { ...review("quick", HASH, []), findings: [proof] };
+    const compose = (findings: AuthoringReviewFinding[]) =>
+      composeAuthoringReview({
+        plan: plan("quick"),
+        input: { ...input, findings },
+        deterministicFindings: [],
+        authoringInputHash: HASH,
+        authoredMaterialHash: HASH,
+        packageHash: HASH,
+      });
+    expect(compose([proof])).toMatchObject({
+      decision: "approved",
+      blockingFindings: [],
+      warnings: [proof.problem],
+      findings: [expect.objectContaining({ severity: "important" })],
+    });
+    const defect: AuthoringReviewFinding = {
+      ...proof,
+      problem: "The package has no workbook checker.",
+      disposition: { ...proof.disposition!, route: "implementation" },
+    };
+    expect(compose([proof, defect])).toMatchObject({
+      decision: "rejected",
+      blockingFindings: [defect.problem],
+      warnings: [proof.problem],
+    });
+    const history = [{ id: HASH, disposition: proof.disposition }];
+    const withoutDeadline = {
+      ...proof.disposition!,
+      subject: "Same operator on first use",
+      findingId: HASH,
+    };
+    delete withoutDeadline.due;
+    expect(
+      reviewTimingIssues(
+        {
+          status: "BLOCKED",
+          findings: [{ ...proof, disposition: withoutDeadline }, defect],
+        },
+        history,
+      ),
+    ).toEqual([
+      expect.stringContaining("Preserve the Run verification deadline"),
+    ]);
+    expect(
+      reviewTimingIssues(
+        {
+          status: "BLOCKED",
+          findings: [proof, defect],
+          review: {
+            ...input,
+            decision: "rejected",
+            blockingFindings: [proof.problem, defect.problem],
+          },
+        },
+        history,
+      ),
+    ).toEqual([expect.stringContaining("review warnings")]);
+    expect(
+      reviewTimingIssues(
+        {
+          status: "DONE",
+          findings: [proof],
+          review: { ...input, warnings: [proof.problem] },
+        },
+        history,
+      ),
+    ).toEqual([]);
+    expect(
+      reviewTimingIssues(
+        {
+          status: "BLOCKED",
+          findings: [proof, defect],
+          review: {
+            ...input,
+            decision: "rejected",
+            blockingFindings: [defect.problem],
+          },
+        },
+        history,
+      ),
+    ).toEqual([]);
+  });
+
   it("requires quick review evidence to contain one bound voter", () => {
     const input = review("quick", HASH, [voter("voter-1", HASH)]);
 
