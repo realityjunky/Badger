@@ -23,6 +23,8 @@ import {
   recordAuthoring,
   assemblePackage,
   canonicalHash,
+  preflightWriterGuidance,
+  type WorkflowProtocol,
   validateAuthoringLaneOutput,
   type AuthoringLaneId,
   type AuthoringLaneAction,
@@ -303,6 +305,10 @@ async function boundedBundle(
   const handoff = await buildAuthoringHandoff({
     state: loaded.state,
     lane,
+    includeWriterMaterials:
+      lane === "workflow-entry" &&
+      !!loaded.saved.authoring_plan.semanticDossier?.workingDossier?.content
+        .contract,
     outputPath,
   });
   const aliases = new Map(
@@ -312,6 +318,9 @@ async function boundedBundle(
     ]),
   );
   const implementationHashes = new Map<string, string>();
+  for (const fragment of handoff.writerMaterials?.fragments ?? []) {
+    implementationHashes.set(aliases.get(fragment.path)!, fragment.sha256);
+  }
   if (handoff.reviewMaterials) {
     for (const entry of [
       ...handoff.reviewMaterials.fragments,
@@ -624,7 +633,61 @@ export function validateLaneResult(job: DraftingJobRow, result: unknown) {
       );
     checkLaneOutput(job, nodeGuidance, "skill-core");
   }
-  return checkLaneOutput(job, laneOutput, job.lane_id!);
+  const output = checkLaneOutput(job, laneOutput, job.lane_id!);
+  if (
+    nodeGuidance &&
+    mappedOutputReady(output) &&
+    mappedOutputReady(nodeGuidance)
+  ) {
+    const issues = writerGuidanceBlockers(
+      job.context_bundle.authoring!,
+      output,
+      nodeGuidance,
+    );
+    if (issues.length)
+      throw new RequestError(
+        400,
+        "Repair the package writer guidance before handoff",
+        { findings: issues },
+      );
+  }
+  return output;
+}
+
+function writerGuidanceBlockers(
+  authoring: Pick<
+    NonNullable<DraftingJobRow["context_bundle"]["authoring"]>,
+    "plan" | "handoff" | "files"
+  >,
+  entry: AuthoringLaneOutput,
+  nodes: AuthoringLaneOutput,
+): string[] {
+  const materials = authoring.handoff.writerMaterials;
+  if (!materials) return [];
+  const files = new Map(authoring.files.map((file) => [file.path, file]));
+  const protocol = files.get(materials.workflowProtocolPath);
+  if (!protocol)
+    throw new RequestError(
+      409,
+      "The frozen writer handoff is missing its workflow protocol",
+    );
+  const documents = materials.fragments.map((fragment) => {
+    const source = files.get(fragment.path);
+    if (!source || source.hash !== fragment.sha256)
+      throw new RequestError(409, "The writer's accepted reference changed");
+    return { path: fragment.leaf, content: source.text };
+  });
+  for (const output of [entry, nodes]) {
+    for (const artifact of output.artifacts ?? []) {
+      if (artifact.content !== undefined)
+        documents.push({ path: artifact.path, content: artifact.content });
+    }
+  }
+  return preflightWriterGuidance({
+    workflow: JSON.parse(protocol.text) as WorkflowProtocol,
+    workflowProtocolHash: authoring.plan.workflowProtocolHash,
+    documents,
+  });
 }
 
 function checkLaneOutput(
@@ -1042,6 +1105,32 @@ export async function stageMappedDraft(
   );
   if (loaded.saved.id !== job.package_id)
     throw new RequestError(409, "The package candidate changed.");
+  if (
+    result.nodeGuidance &&
+    !job.context_bundle.authoring.handoff.writerMaterials
+  ) {
+    const basis = await boundedBundle(
+      loaded,
+      "workflow-entry",
+      job.id + "-writer-preflight",
+    );
+    if (!basis.handoff.writerMaterials)
+      throw new RequestError(
+        409,
+        "The writer's frozen reference guides are unavailable",
+      );
+    const issues = writerGuidanceBlockers(
+      basis,
+      result.laneOutput,
+      result.nodeGuidance,
+    );
+    if (issues.length)
+      throw new RequestError(
+        409,
+        "Repair the package writer guidance before handoff",
+        { findings: issues },
+      );
+  }
   for (const output of outputs) {
     const lane = output.lane as AuthoringLaneId;
     const record = await recordAuthoring({

@@ -1,4 +1,6 @@
 import { promises as fs } from "node:fs";
+import { executableContentFindings } from "./commands.js";
+import { guidanceNodeForPath } from "./node-contract.js";
 import path from "node:path";
 import type { CreatorState, WorkflowProtocol } from "../types.js";
 import {
@@ -553,17 +555,6 @@ function safeRelativePath(value: unknown): value is string {
   );
 }
 
-const SHELL_LANGUAGES = new Set([
-  "bash",
-  "sh",
-  "shell",
-  "zsh",
-  "fish",
-  "powershell",
-  "pwsh",
-  "cmd",
-]);
-
 function authoredHeading(artifactPath: string): string | undefined {
   if (artifactPath.startsWith("source/")) return undefined;
   if (artifactPath === "SKILL.md") return "Decision Core";
@@ -876,15 +867,7 @@ function substantiveContentFindings(
       );
     }
     if (workflow) {
-      const node = workflow.nodes.find(
-        (candidate) =>
-          !candidate.disabled &&
-          (generatedNodeSkillPath(workflow.name, candidate.id) ===
-            artifactPath ||
-            artifactPath.endsWith(
-              "-" + (slug(candidate.id) || "node") + "/SKILL.md",
-            )),
-      );
+      const node = guidanceNodeForPath(workflow, artifactPath);
       const requiredSkillCalls = node?.requiredSkillCalls ?? [];
       if (requiredSkillCalls.length === 0) {
         if (
@@ -1016,63 +999,6 @@ function markdownHeadings(
   return headings;
 }
 
-function fencedCodeBlocks(content: string): Array<{
-  language: string;
-  body: string;
-}> {
-  const blocks: Array<{ language: string; body: string }> = [];
-  let language: string | undefined;
-  let fenceCharacter: "`" | "~" | undefined;
-  let fenceLength = 0;
-  let body: string[] = [];
-  for (const line of content.split(/\r?\n/u)) {
-    const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(line);
-    if (fence) {
-      const character = fence[1]![0] as "`" | "~";
-      if (!fenceCharacter) {
-        fenceCharacter = character;
-        fenceLength = fence[1]!.length;
-        language =
-          fence[2]!
-            .trim()
-            .split(/[ \t]+/u)[0]
-            ?.toLowerCase() || "";
-        body = [];
-      } else if (
-        character === fenceCharacter &&
-        fence[1]!.length >= fenceLength
-      ) {
-        blocks.push({ language: language ?? "", body: body.join("\n") });
-        language = undefined;
-        fenceCharacter = undefined;
-        fenceLength = 0;
-        body = [];
-      }
-      continue;
-    }
-    if (fenceCharacter) body.push(line);
-  }
-  return blocks;
-}
-
-function declaredRuntimeCommand(line: string): boolean {
-  const normalized = line.replace(/^\s*(?:[-*]|\$|>)\s*/u, "").trim();
-  return /^node scripts\/(?:workflow-state|workflow-guard|workflow-handoff|badger-plan|badger-check|badger-hook-guard)\.mjs(?:\s|$)/u.test(
-    normalized,
-  );
-}
-
-const EXECUTABLE_COMMAND =
-  /^(?:[-*]\s*)?(?:rm|rmdir|del|erase|mv|cp|install|curl|wget|sudo|chmod|chown|docker|podman|npm|npx|git|python|perl|ruby|make|tee|bash|sh|zsh|fish|pwsh|powershell)\b/iu;
-const NODE_COMMAND = /^(?:[-*]\s*)?node\s+(?:-[A-Za-z]|scripts\/|\S+)/u;
-const RUNTIME_CODE =
-  /(?:child_process|execSync|spawnSync|process\.exit|<script\b|javascript:)/iu;
-
-function isExecutableCommand(value: string): boolean {
-  const normalized = value.replace(/^\s*(?:[-*]|\$|>)\s*/u, "").trim();
-  return EXECUTABLE_COMMAND.test(normalized) || NODE_COMMAND.test(normalized);
-}
-
 function placeholderFinding(
   content: string,
   artifactPath: string,
@@ -1087,77 +1013,6 @@ function placeholderFinding(
   return patterns.some((pattern) => pattern.test(content))
     ? `authored content contains a placeholder: ${artifactPath}`
     : undefined;
-}
-
-function executableContentFindings(
-  content: string,
-  artifactPath: string,
-): string[] {
-  const findings: string[] = [];
-  for (const block of fencedCodeBlocks(content)) {
-    const code = block.body.trim();
-    if (!code) continue;
-    const lines = block.body
-      .split(/\r?\n/u)
-      .map((line) => line.replace(/^\s*#.*$/u, "").trim())
-      .filter(Boolean);
-    const executableLanguage = new Set([
-      "javascript",
-      "js",
-      "typescript",
-      "ts",
-      "jsx",
-      "tsx",
-    ]).has(block.language);
-    if (
-      SHELL_LANGUAGES.has(block.language) ||
-      executableLanguage ||
-      lines.some((line) => isExecutableCommand(line)) ||
-      RUNTIME_CODE.test(code)
-    ) {
-      if (
-        executableLanguage ||
-        !SHELL_LANGUAGES.has(block.language) ||
-        lines.some(
-          (line) =>
-            !declaredRuntimeCommand(line) || /[;&|<>`]|\$\(/u.test(line),
-        )
-      )
-        findings.push(
-          `authored content contains an undeclared executable command: ${artifactPath}`,
-        );
-    }
-  }
-  let inFence = false;
-  for (const line of content.split(/\r?\n/u)) {
-    if (/^ {0,3}(`{3,}|~{3,})/u.test(line)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (!inFence && isExecutableCommand(line) && !declaredRuntimeCommand(line))
-      findings.push(
-        `authored content contains an undeclared executable command: ${artifactPath}`,
-      );
-  }
-  for (const match of content.matchAll(/(?<!`)`([^`\n]+)`(?!`)/gu)) {
-    const code = match[1]!.trim();
-    if (
-      (isExecutableCommand(code) && !declaredRuntimeCommand(code)) ||
-      RUNTIME_CODE.test(code)
-    )
-      findings.push(
-        `authored content contains an undeclared inline command: ${artifactPath}`,
-      );
-  }
-  if (
-    /^\s*#!\s*\/|\b(?:child_process|execSync|spawnSync|process\.exit)\b/imu.test(
-      content,
-    )
-  )
-    findings.push(
-      `authored content contains executable runtime code: ${artifactPath}`,
-    );
-  return findings;
 }
 
 function authoredContentFindings(

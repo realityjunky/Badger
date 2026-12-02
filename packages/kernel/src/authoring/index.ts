@@ -1,4 +1,5 @@
 export * from "./types.js";
+export * from "./node-contract.js";
 export * from "./findings.js";
 export * from "./finding-verification.js";
 export * from "./protocol.js";

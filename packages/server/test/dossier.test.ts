@@ -460,6 +460,37 @@ async function runMappedBuild(
       }),
     };
     if (result.nodeGuidance) {
+      const materials = bundle.authoring.handoff.writerMaterials;
+      expect(
+        materials.fragments
+          .map((fragment: { leaf: string }) => fragment.leaf)
+          .sort(),
+      ).toEqual(["reference/decision-points.md", "reference/recovery.md"]);
+      const contract = bundle.authoring.companion.handoff.nodeContext.find(
+        (node: { id: string }) => node.id === "report",
+      ).contractMarkdown;
+      result.nodeGuidance.artifacts[0]!.content += "\n\n" + contract + "\n";
+      if (action === "finish the writer") {
+        const invalid = structuredClone(result);
+        invalid.nodeGuidance!.artifacts[0]!.content +=
+          "\nNEXT: undeclared-writer-exit.\n";
+        const rejected = await api(
+          path + "/submit",
+          "POST",
+          {
+            leaseId: claim.job.lease.id,
+            contextHash: claim.job.contextHash,
+            keepClaim: true,
+            result: invalid,
+          },
+          engineer,
+          400,
+          secret,
+        );
+        expect(rejected.findings).toContainEqual(
+          expect.stringContaining("undeclared-writer-exit"),
+        );
+      }
       const problem = "Who can authorize recording the report?";
       const finding =
         action === "edit files"

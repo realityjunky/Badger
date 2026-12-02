@@ -1,6 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { packageRelativePath, sha256, slug, stableValue } from "../util.js";
+import { guidanceNodeForPath, guidanceNodePath } from "./node-contract.js";
+import { executableContentFindings } from "./commands.js";
+import { packageRelativePath, sha256, stableValue } from "../util.js";
 import type {
   Binding,
   NodeProtocol,
@@ -42,10 +44,8 @@ const GENERIC_EXIT_WORDS = new Set([
 const EMPTY_CONTRACT_REFERENCES = new Set(["empty", "none", "no"]);
 const NEGATION =
   /\b(?:do\s+not|don't|never|must\s+not|cannot|can't|avoid|without|forbidden|prohibited|reject|rejects|not)\b/iu;
-const DIRECT_STATE_REFERENCE =
-  /\b(?:Run\s+state|currentNode|completedNodes|Decision\s+Receipt|Cycle|Attempt)\b/iu;
-const DIRECT_STATE_ACTION =
-  /\b(?:write|update|mutate|set|persist|create|allocate|advance|overwrite|delete|replace)s?\b/iu;
+const DIRECT_STATE_INSTRUCTION =
+  /\b(?:write|update|mutate|set|persist|create|allocate|advance|overwrite|delete|replace)s?\s+(?:(?:directly|manually|to|into|the|a|an|its|this|that|current|persisted|new|next|workflowruntime|local|authoritative)\s+)*(?:Run\s+state|currentNode|completedNodes|Decision\s+Receipt|Cycle|Attempt)\b/giu;
 
 export interface AuthoredGuidanceDocument {
   path: string;
@@ -84,7 +84,7 @@ interface PreparedDocument {
 }
 
 function cleanIdentifier(value: string): string {
-  return value.replace(/[.,;:!?]+$/gu, "");
+  return value.replace(/^[`]|[`.,;:!?]+$/gu, "");
 }
 
 interface ProtocolIndex {
@@ -187,26 +187,6 @@ function containsAllOnLine(
 
 function bindingContractTerms(binding: Binding): string[] {
   return [binding.operation, binding.scope, binding.enforcement];
-}
-
-function nodePath(workflow: WorkflowProtocol, node: NodeProtocol): string {
-  return `${slug(workflow.name) || "workflow"}-${slug(node.id) || "node"}/SKILL.md`;
-}
-
-function nodeForDocument(
-  workflow: WorkflowProtocol,
-  documentPath: string,
-): NodeProtocol | undefined {
-  const normalized = normalizedDocumentPath(documentPath);
-  return workflow.nodes
-    .filter((node) => !node.disabled)
-    .find((node) => {
-      const expected = nodePath(workflow, node);
-      return (
-        normalized === expected ||
-        normalized.endsWith(`-${slug(node.id) || "node"}/SKILL.md`)
-      );
-    });
 }
 
 function routeMap(workflow: WorkflowProtocol): Map<string, WorkflowRoute> {
@@ -546,7 +526,14 @@ function validateProtocolReferences(
   const directedExits = mentions(
     corpus,
     new RegExp(
-      `\\b(?:skip|jump|go|return|handoff)\\s+(?:to|into)\\s+\u0060?(${IDENTIFIER})\u0060?`,
+      `\\b(?:skip|jump|go|return|hand\\s?off)\\s+(?:to|into)\\s+(?!(?:node|stage)\\s)(\u0060${IDENTIFIER}\u0060|[A-Za-z][A-Za-z0-9]*[-_][A-Za-z0-9._-]+|${IDENTIFIER}(?=[ \\t]*(?:[.,;:!?]|$)))`,
+      "gimu",
+    ),
+  );
+  const namedExits = mentions(
+    corpus,
+    new RegExp(
+      `\\b(?:skip|jump|go|return|hand\\s?off)\\s+(?:to|into)\\s+(?:node|stage)\\s+\u0060?(${IDENTIFIER})\u0060?`,
       "giu",
     ),
   );
@@ -744,7 +731,12 @@ function validateProtocolReferences(
     }
   }
 
-  for (const mention of [...nextMentions, ...exitMentions, ...directedExits]) {
+  for (const mention of [
+    ...nextMentions,
+    ...exitMentions,
+    ...directedExits,
+    ...namedExits,
+  ]) {
     if (isNegated(corpus, mention.index)) continue;
     if (!isSpecificRuntimeTarget(mention.id)) continue;
     if (!isKnownRuntimeTarget(index, mention.id)) {
@@ -766,7 +758,7 @@ function validateProtocolReferences(
   }
 
   for (const document of documents) {
-    const node = nodeForDocument(workflow, document.path);
+    const node = guidanceNodeForPath(workflow, document.path);
     if (!node) continue;
     const nodeText = document.content;
     for (const mention of nextMentions) {
@@ -803,7 +795,7 @@ function validateProtocolReferences(
       candidate.content.includes(mention.line),
     );
     const node = document
-      ? nodeForDocument(workflow, document.path)
+      ? guidanceNodeForPath(workflow, document.path)
       : undefined;
     if (
       node &&
@@ -897,11 +889,20 @@ function validateNodeContracts(
 ): AuthoringCrossValidationFinding[] {
   const findings: AuthoringCrossValidationFinding[] = [];
   for (const node of index.activeNodes) {
-    const document = documents.find(
-      (candidate) => nodeForDocument(workflow, candidate.path)?.id === node.id,
-    );
+    const document =
+      documents.find(
+        (candidate) => candidate.path === guidanceNodePath(workflow, node),
+      ) ??
+      documents.find(
+        (candidate) =>
+          guidanceNodeForPath(workflow, candidate.path)?.id === node.id,
+      );
     const content = document?.content ?? "";
-    const artifactPath = document?.path ?? nodePath(workflow, node);
+    const artifactPath = document?.path ?? guidanceNodePath(workflow, node);
+    const lines = content.split(/\r?\n/u);
+    const schemas = workflow.outputSchemas.filter((schema) =>
+      node.outputSchemas.includes(schema.id),
+    );
     for (const binding of node.requiredSkillCalls) {
       const skill = binding.skill;
       if (!containsToken(content, skill)) {
@@ -932,6 +933,42 @@ function validateNodeContracts(
       }
     }
     for (const schema of index.outputSchemas.get(node.id) ?? []) {
+      const schemaDefinition = workflow.outputSchemas.find(
+        (candidate) => candidate.id === schema,
+      );
+      for (const artifact of schemaDefinition?.artifacts ?? []) {
+        if (artifact.lifetime === undefined) continue;
+        const sharedName = schemas.some(
+          (other) =>
+            other.id !== schema &&
+            other.artifacts.some((entry) => entry.id === artifact.id),
+        );
+        const bound = lines.some(
+          (line) =>
+            containsToken(line, artifact.id) &&
+            (!sharedName || containsToken(line, schema)) &&
+            /\b(?:exact|accepted)\b[^\n.!?]{0,80}\b(?:version|hash)\b/iu.test(
+              line,
+            ) &&
+            /\b(?:producer|origin|provenance)\b[^\n.!?]{0,40}\b(?:identity|id|reference)\b/iu.test(
+              line,
+            ),
+        );
+        if (!bound)
+          findings.push(
+            finding(
+              "artifact-selection-without-version",
+              artifactPath,
+              `${schema}.${artifact.id}`,
+              `Authored guidance does not bind ${schema}.${artifact.id} to an exact accepted version, content hash, and producer identity.`,
+              {
+                lens: "evidence-trace",
+                expected:
+                  "exact accepted version, content hash, and producer identity",
+              },
+            ),
+          );
+      }
       if (!containsAllOnLine(content, ["output schema", schema])) {
         findings.push(
           finding(
@@ -944,9 +981,6 @@ function validateNodeContracts(
         );
         continue;
       }
-      const schemaDefinition = workflow.outputSchemas.find(
-        (candidate) => candidate.id === schema,
-      );
       const requiredFields = [
         ...(schemaDefinition?.artifacts ?? [])
           .filter((artifact) => artifact.required)
@@ -1044,9 +1078,14 @@ function validateOwnership(
   for (const document of documents) {
     const lines = document.content.split(/\r?\n/u);
     for (const line of lines) {
-      const directState =
-        DIRECT_STATE_REFERENCE.test(line) && DIRECT_STATE_ACTION.test(line);
-      if (directState && !NEGATION.test(line)) {
+      for (const match of line.matchAll(DIRECT_STATE_INSTRUCTION)) {
+        const clause =
+          line
+            .slice(0, match.index)
+            .split(/[.!?;]/u)
+            .at(-1) ?? "";
+        if (NEGATION.test(clause) || /\bWorkflowRuntime\s*$/iu.test(clause))
+          continue;
         findings.push(
           finding(
             "direct-run-state-instruction",
@@ -1187,57 +1226,6 @@ function validateOwnership(
     }
   }
 
-  for (const node of workflow.nodes.filter(
-    (candidate) => !candidate.disabled,
-  )) {
-    for (const schemaId of node.outputSchemas) {
-      const schema = workflow.outputSchemas.find(
-        (candidate) => candidate.id === schemaId,
-      );
-      if (!schema) continue;
-      for (const artifact of schema.artifacts.filter(
-        (candidate) => candidate.lifetime !== undefined,
-      )) {
-        const relevantDocuments = documents.filter(
-          (document) =>
-            containsToken(document.content, schema.id) ||
-            containsToken(document.content, artifact.id),
-        );
-        const selectionText = relevantDocuments
-          .flatMap((document) => document.content.split(/\r?\n/u))
-          .filter(
-            (line) =>
-              containsToken(line, schema.id) ||
-              containsToken(line, artifact.id),
-          )
-          .join("\n");
-        const hasExactSelection =
-          /\b(?:exact|accepted)\b[^\n.!?]{0,80}\b(?:version|hash)\b/iu.test(
-            selectionText,
-          );
-        const hasProducerIdentity =
-          /\b(?:producer|origin|provenance)\b[^\n.!?]{0,40}\b(?:identity|id|reference)\b/iu.test(
-            selectionText,
-          );
-        if (!hasExactSelection || !hasProducerIdentity) {
-          findings.push(
-            finding(
-              "artifact-selection-without-version",
-              relevantDocuments[0]?.path ?? "reference/recovery.md",
-              `${schema.id}.${artifact.id}`,
-              `Authored guidance does not bind ${schema.id}.${artifact.id} to an exact accepted version, content hash, and producer identity.`,
-              {
-                lens: "evidence-trace",
-                expected:
-                  "exact accepted version, content hash, and producer identity",
-              },
-            ),
-          );
-        }
-      }
-    }
-  }
-
   const recoveryDocument = documents.find(
     (document) =>
       normalizedDocumentPath(document.path) === "reference/recovery.md",
@@ -1316,6 +1304,9 @@ function validateDocuments(
       content: semanticContent(document.content),
     });
   }
+  prepared.sort((left, right) =>
+    left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
+  );
   const actualWorkflowProtocolHash = sha256(JSON.stringify(workflow));
   if (
     !HASH_PATTERN.test(expectedWorkflowProtocolHash) ||
@@ -1379,6 +1370,22 @@ export function crossValidateAuthoredGuidance(
     options.documents,
     options.workflowProtocolHash ?? sha256(JSON.stringify(options.workflow)),
   );
+}
+
+export function preflightWriterGuidance(
+  options: CrossValidateAuthoredGuidanceOptions,
+): string[] {
+  return [
+    ...crossValidateAuthoredGuidance(options)
+      .findings.filter((item) => item.severity !== "minor")
+      .map((item) => `${item.path}: ${item.message}`),
+    ...options.documents.flatMap((document) =>
+      executableContentFindings(
+        document.content,
+        normalizedDocumentPath(document.path),
+      ),
+    ),
+  ];
 }
 
 function authoredSection(content: string, documentPath: string): string {

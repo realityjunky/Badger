@@ -208,7 +208,10 @@ export async function assessDraft(
       blockers.push(
         "The Plan or a source report changed. Read the current review before handoff.",
       );
-    if (mapped && job.kind === "review-vote") {
+    if (
+      mapped &&
+      (job.kind === "review-vote" || job.context_bundle.authoring?.companion)
+    ) {
       try {
         validateLaneResult(job, result);
       } catch (error) {
@@ -219,6 +222,8 @@ export async function assessDraft(
           ...(Array.isArray(findings) ? findings.map(String) : [error.message]),
         );
       }
+    }
+    if (mapped && job.kind === "review-vote") {
       blockers.push(...(await readAssemblyFindings(tx, job)));
       blockers.push(
         ...(await findingGate(tx, job.workflow_version_id, "assembly"))

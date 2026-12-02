@@ -10,3 +10,10 @@ and send MCP gate answers to the signed-in person through the dashboard link.
 
 Return one artifact per active Node and one `skill-core:node-skill:<id>` claim
 per active Node. Do not edit deterministic bindings or execute source Skills.
+
+Each Node's handoff supplies `nodeContext[].contractMarkdown` and its artifact
+path from the frozen workflow. New mapped MCP writer drafts start with those
+references in `result.json`. Keep them in that Node's Guidance and write
+the domain steps around them. The Run supplies the actual versions, digests,
+operator Decisions and receipts. Resolve writer preflight findings on the
+indicated Node before handing the draft to the reviewer.

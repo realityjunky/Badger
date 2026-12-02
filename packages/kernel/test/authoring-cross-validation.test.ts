@@ -10,6 +10,8 @@ import {
 import type { WorkflowInput } from "../src/types.js";
 import { createWorkflowRuntime } from "../src/workflow-runtime/index.js";
 import { readRunState } from "../src/engine/state.js";
+import { executableContentFindings } from "../src/authoring/commands.js";
+import { nodeContractMarkdown } from "../src/authoring/node-contract.js";
 
 function workflow(): ReturnType<typeof normalizeWorkflow>["protocol"] {
   const input: WorkflowInput = {
@@ -181,6 +183,87 @@ describe("authored guidance cross-validation", () => {
     expect(result.passed).toBe(true);
     expect(result.findings).toEqual([]);
     expect(result.authority).toBe("WorkflowProtocol");
+  });
+
+  it("attributes overlapping stage names to their exact files and reads prose in context", () => {
+    const protocol = workflow();
+    const owner = protocol.nodes.find((node) => node.id === "review")!;
+    protocol.nodes.push({
+      ...owner,
+      id: "authorize-review",
+      outputSchemas: [],
+      guardrails: [],
+      requiredSkillCalls: [],
+      decision: undefined,
+    });
+    const guides = [
+      {
+        path: "cross-validation-workflow-authorize-review/SKILL.md",
+        content: "Obtain permission to reopen the review.",
+      },
+      ...documents(),
+      {
+        path: "reference/skill-review.md",
+        content:
+          "Hand off to Stage 2. Use native skip to produce the accepted output. A separate Python process checked the file. Record the Attempt identity. An edited result cannot advance the stage.",
+      },
+    ];
+    const result = crossValidateAuthoredGuidance({
+      workflow: protocol,
+      documents: guides,
+    });
+    expect(result.findings, JSON.stringify(result.findings)).toEqual([]);
+    guides[0]!.content = "NEXT: missing-stage. Write the persisted Run state.";
+    const invalid = crossValidateAuthoredGuidance({
+      workflow: protocol,
+      documents: guides,
+    });
+    expect(invalid.findings.map((finding) => finding.code)).toEqual(
+      expect.arrayContaining(["hidden-exit", "direct-run-state-instruction"]),
+    );
+  });
+
+  it("requires version provenance at the producing Node and retains genuine command findings", () => {
+    const protocol = workflow();
+    const owner = protocol.nodes.find((node) => node.id === "review")!;
+    const projected = nodeContractMarkdown(protocol, owner);
+    const ownerPath = "cross-validation-workflow-review/SKILL.md";
+    const withoutBinding = projected
+      .split("\n")
+      .filter((line) => !line.includes("producer identity"))
+      .join("\n");
+    const result = crossValidateAuthoredGuidance({
+      workflow: protocol,
+      documents: documents({
+        [ownerPath]: withoutBinding,
+        "cross-validation-workflow-finish/SKILL.md": projected,
+      }),
+    });
+    expect(result.findings).toContainEqual(
+      expect.objectContaining({
+        code: "artifact-selection-without-version",
+        path: ownerPath,
+        subject: "review-output.report",
+      }),
+    );
+    expect(
+      crossValidateAuthoredGuidance({
+        workflow: protocol,
+        documents: documents({ [ownerPath]: projected }),
+      }).findings,
+    ).toEqual([]);
+    expect(
+      executableContentFindings(
+        "The worker uses the locked Python interpreter. Run `node scripts/workflow-state.mjs next` to read the action.",
+        ownerPath,
+      ),
+    ).toEqual([]);
+    expect(
+      executableContentFindings(
+        "To continue, execute python3 unregistered.py",
+        ownerPath,
+      ),
+    ).not.toEqual([]);
   });
 
   it("rejects undeclared and contradictory runtime instructions", () => {

@@ -6,6 +6,7 @@ import { Ajv } from "ajv";
 import {
   canonicalHash,
   verifyPackageSnapshot,
+  type AuthoringHandoff,
   type PackageSnapshot,
 } from "@realityjunky/badger";
 import type { BadgerApi } from "./api.js";
@@ -53,6 +54,47 @@ interface LocalClaim extends JobInput {
   leaseId: string;
   contextHash: string;
 }
+
+interface AuthoringContext {
+  files: { path: string; text: string; hash: string }[];
+  mapped?: boolean;
+  handoff?: Pick<AuthoringHandoff, "hashes" | "lane">;
+  companion?: { handoff: Pick<AuthoringHandoff, "hashes" | "nodeContext"> };
+}
+
+function writerTemplate(authoring?: AuthoringContext) {
+  const entry = authoring?.handoff;
+  const nodes = authoring?.companion?.handoff;
+  if (
+    !authoring?.mapped ||
+    entry?.lane !== "workflow-entry" ||
+    !nodes?.nodeContext
+  )
+    return undefined;
+  const artifacts = [];
+  for (const node of nodes.nodeContext) {
+    if (!node.artifactPath || node.contractMarkdown === undefined)
+      return undefined;
+    artifacts.push({ path: node.artifactPath, content: node.contractMarkdown });
+  }
+  return {
+    laneOutput: {
+      schemaVersion: 2,
+      lane: "workflow-entry",
+      ...entry.hashes,
+      artifacts: [{ path: "SKILL.md", content: "" }],
+      claims: [],
+    },
+    nodeGuidance: {
+      schemaVersion: 2,
+      lane: "skill-core",
+      ...nodes.hashes,
+      artifacts,
+      claims: [],
+    },
+  };
+}
+
 export function jobsPath(input: { workflowId: string; versionId: string }) {
   return `/workflows/${encodeURIComponent(input.workflowId)}/versions/${encodeURIComponent(input.versionId)}/drafting-jobs`;
 }
@@ -140,7 +182,7 @@ export async function claimJob(
   const claimed = await api.request<{
     job: ClaimedJob;
     contextBundle: {
-      authoring?: { files: { path: string; text: string; hash: string }[] };
+      authoring?: AuthoringContext;
       findingWork?: {
         verificationPackage?: PackageSnapshot;
         files: { path: string; text: string; hash: string }[];
@@ -264,10 +306,11 @@ export async function claimJob(
         { mode: 0o600, flag: "wx" },
       );
     const previous = claimed.job.review?.result ?? claimed.job.result;
-    if (previous !== null && previous !== undefined)
+    const initial = previous ?? writerTemplate(claimed.contextBundle.authoring);
+    if (initial !== undefined && initial !== null)
       await fs.writeFile(
         path.join(folder, "result.json"),
-        JSON.stringify(previous, null, 2),
+        JSON.stringify(initial, null, 2),
         { mode: 0o600, flag: "wx" },
       );
     if (claimed.instructions)

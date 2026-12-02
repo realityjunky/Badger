@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs";
+import { executableContentFindings } from "./commands.js";
 import path from "node:path";
 import {
   hashDirectory,
@@ -990,12 +991,7 @@ async function packageFindings(
         try {
           const content = await fs.readFile(target, "utf8");
           const authoredContent = authoredPackageSection(content, relativePath);
-          if (
-            /(?:^|\s)(?:npm|npx|curl|wget|sudo|docker|podman|bash|sh|python|perl|ruby)\b/imu.test(
-              authoredContent,
-            ) ||
-            /\bnode\s+scripts\//iu.test(authoredContent)
-          ) {
+          if (executableContentFindings(authoredContent, relativePath).length) {
             findings.push({
               severity: "critical",
               lens: "self-consistency",

@@ -11,7 +11,79 @@ import {
   type TestService,
 } from "@realityjunky/badger-server/testing";
 import { createBadgerMcp, createEngineerMcp } from "../src/index.js";
+import { BadgerApi } from "../src/api.js";
+import { claimJob } from "../src/jobs.js";
+import { LocalDraftingSessions } from "../src/drafting-sessions.js";
 import { canonicalHash, type FactoryPlan } from "@realityjunky/badger";
+
+it("prefills a new writer's contract and preserves saved suggestions on a fresh claim", async () => {
+  const node = {
+    id: "review",
+    artifactPath: "../report-review/SKILL.md",
+    contractMarkdown: "### Workflow contract\n\n- Guardrail: report-check.",
+  };
+  const hashes = { authoringInputHash: "a".repeat(64) };
+  const contextBundle = {
+    pins: [],
+    authoring: {
+      mapped: true,
+      files: [],
+      handoff: { lane: "workflow-entry", hashes },
+      companion: { handoff: { hashes, nodeContext: [node] } },
+    },
+  };
+  for (const previous of [null, { saved: "previously submitted" }]) {
+    const api = new BadgerApi({
+      url: "http://127.0.0.1",
+      token: "fixture",
+      agentHost: "fixture",
+      fetch: async () =>
+        Response.json({
+          contextBundle,
+          skills: [],
+          files: [],
+          job: {
+            id: "writer",
+            kind: "authoring-lane",
+            revision: 2,
+            outputSchema: { type: "object" },
+            contextHash: canonicalHash(contextBundle),
+            result: previous,
+            review: null,
+            lease: {
+              id: "fixture-lease",
+              until: new Date(Date.now() + 60000).toISOString(),
+            },
+          },
+        }),
+    });
+    const sessions = new LocalDraftingSessions(api);
+    try {
+      const claim = await claimJob(
+        api,
+        {
+          workflowId: "workflow",
+          versionId: "version",
+          jobId: "writer",
+          revision: 1,
+        },
+        sessions,
+      );
+      folders.push(claim.folder);
+      const result = JSON.parse(await fs.readFile(claim.resultFile, "utf8"));
+      expect(claim.hasPreviousSuggestions).toBe(previous !== null);
+      if (previous) expect(result).toEqual(previous);
+      else {
+        expect(result.nodeGuidance.artifacts).toEqual([
+          { path: node.artifactPath, content: node.contractMarkdown },
+        ]);
+        expect(result.nodeGuidance.status).toBeUndefined();
+      }
+    } finally {
+      await sessions.close();
+    }
+  }
+});
 
 let service: TestService;
 const clients: Client[] = [];

@@ -153,6 +153,11 @@ export function draftingJobPrompt(
               "For new findings use schemaVersion 2 and give each finding a disposition containing subject, route, target, authority, acceptance and optionally findingId from the handoff. Routes are implementation, verification, plan, lane, question, sources, dossier, proposal, and badger. Use implementation for workflow package code, and badger only for a platform defect. Plan edits quote an existing JSON pointer or insertion point in target and the exact change in fix. Keep optional Skill Library reviews advisory.",
               "If submit_job returns validation findings, correct the named artifacts and retry in this claim before finishing. For a repair job, read the requirement in context.json before repeating the earlier work.",
               "Read both the roleBriefPath and sharedBriefPath in the Authoring handoff. Address priorFindings when revising a result.",
+              ...(authoring.companion
+                ? [
+                    "For each active Node, include its generated contractMarkdown from authoring.companion.handoff.nodeContext in that Node's Guidance. The package writer is checked with the frozen workflow protocol and the accepted decision and recovery guides. Repair findings on the named files before handing off. Actual operator decisions and execution receipts are due in the Run.",
+                  ]
+                : []),
               "Use authoring.findingHistory for relevant earlier findings, reviewed work and verification evidence. Resolve historical citations through each observation’s evidenceFiles. Reference a continuing finding by ID. With the legacy report envelope, a BLOCKED result can use action.kind repair and an action.target of plan, sources, dossier or proposal.",
               ...(authoring.lane === "workflow-entry" ||
               authoring.lane === "skill-core"

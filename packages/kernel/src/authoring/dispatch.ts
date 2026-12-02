@@ -2,8 +2,8 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CreatorState, NodeProtocol } from "../types.js";
-import { atomicWrite, isWithin, sha256, slug, stableValue } from "../util.js";
+import type { CreatorState } from "../types.js";
+import { atomicWrite, isWithin, sha256, stableValue } from "../util.js";
 import {
   inspectProtectedProjectPath,
   readProtectedProjectFile,
@@ -12,6 +12,11 @@ import { atomicWriteContainedText } from "../engine/contained-atomic-write.js";
 import { deriveAuthoringPlan } from "./plan.js";
 import { packageImplementationPath } from "./findings.js";
 import { localFindingHandoff } from "./finding-history.js";
+import {
+  guidanceNodeForPath,
+  guidanceNodePath,
+  nodeContractMarkdown,
+} from "./node-contract.js";
 import { readState } from "../factory/state.js";
 import {
   AUTHORING_INPUT_LIMIT_BYTES,
@@ -72,7 +77,16 @@ export interface AuthoringHandoff {
     authoringInputHash: string;
     semanticDossierHash?: string;
   }>;
-  nodeContext?: Array<{ id: string; responsibility: unknown }>;
+  writerMaterials?: {
+    workflowProtocolPath: string;
+    fragments: NonNullable<AuthoringHandoff["reviewMaterials"]>["fragments"];
+  };
+  nodeContext?: Array<{
+    id: string;
+    responsibility: unknown;
+    artifactPath?: string;
+    contractMarkdown?: string;
+  }>;
   hashes: {
     protocolHash: string;
     authoringPlanHash: string;
@@ -85,6 +99,7 @@ export interface AuthoringHandoff {
 }
 
 export interface BuildAuthoringHandoffOptions {
+  includeWriterMaterials?: boolean;
   state: CreatorState;
   lane: AuthoringLaneId;
   outputPath: string;
@@ -186,25 +201,6 @@ function commonInputPath(outputPath: string): string {
   );
 }
 
-function fixtureNode(
-  state: CreatorState,
-  pathValue: string,
-): NodeProtocol | undefined {
-  const workflow = state.confirmedProposal?.workflow;
-  if (!workflow) return undefined;
-  return workflow.nodes.find(
-    (node) =>
-      !node.disabled &&
-      ("../" +
-        (slug(state.confirmedProposal?.name ?? workflow.name) || "workflow") +
-        "-" +
-        (slug(node.id) || "node") +
-        "/SKILL.md" ===
-        pathValue ||
-        pathValue.endsWith("-" + (slug(node.id) || "node") + "/SKILL.md")),
-  );
-}
-
 function substantiveFixtureContent(
   state: CreatorState,
   pathValue: string,
@@ -237,7 +233,7 @@ function substantiveFixtureContent(
     ].join("\n");
   }
   if (pathValue.endsWith("/SKILL.md")) {
-    const node = fixtureNode(state, pathValue);
+    const node = workflow && guidanceNodeForPath(workflow, pathValue);
     const requiredSkillCalls = node?.requiredSkillCalls ?? [];
     const requiredCalls = requiredSkillCalls.length
       ? requiredSkillCalls
@@ -579,8 +575,15 @@ export async function buildAuthoringHandoff(
   const fragments: NonNullable<
     AuthoringHandoff["reviewMaterials"]
   >["fragments"] = [];
-  const upstreamRecords = await Promise.all(
-    lane.dependencies.map(async (dependency) => {
+  const mappedWriter =
+    options.includeWriterMaterials &&
+    options.lane === "workflow-entry" &&
+    !!plan.semanticDossier?.workingDossier?.content.contract;
+  const materialDependencies = mappedWriter
+    ? [...new Set<AuthoringLaneId>([...lane.dependencies, "pause-points"])]
+    : lane.dependencies;
+  const materialRecords = await Promise.all(
+    materialDependencies.map(async (dependency) => {
       const recordPath = path.join(
         authoringSessionPath(options.state),
         "records",
@@ -589,7 +592,10 @@ export async function buildAuthoringHandoff(
       const record = JSON.parse(
         await fs.readFile(recordPath, "utf8"),
       ) as AuthoringRecord;
-      if (options.lane === "skill-review") {
+      if (
+        options.lane === "skill-review" ||
+        (mappedWriter && dependency === "pause-points")
+      ) {
         const owner = plan.lanes.find((item) => item.id === dependency)!;
         for (const leaf of owner.contentLeaves) {
           const hash = record.artifacts.find(
@@ -628,13 +634,35 @@ export async function buildAuthoringHandoff(
       };
     }),
   );
+  const upstreamRecords = materialRecords.filter((record) =>
+    lane.dependencies.includes(record.lane),
+  );
+  const workflow = proposal.workflow;
   const nodeContext =
-    options.lane === "skill-core" && plan.semanticDossier
-      ? plan.semanticDossier.nodes.map((node) => ({
-          id: node.id,
-          responsibility: node.responsibility,
-        }))
+    options.lane === "skill-core"
+      ? workflow.nodes
+          .filter((node) => !node.disabled)
+          .map((node) => ({
+            id: node.id,
+            responsibility:
+              plan.semanticDossier?.nodes.find(
+                (occurrence) => occurrence.id === node.id,
+              )?.responsibility ?? node.responsibility,
+            artifactPath: "../" + guidanceNodePath(workflow, node),
+            contractMarkdown: nodeContractMarkdown(workflow, node),
+          }))
       : undefined;
+  const writerMaterials = mappedWriter
+    ? {
+        workflowProtocolPath: path.join(
+          packageRoot,
+          "reference",
+          "workflow-protocol.json",
+        ),
+        fragments,
+      }
+    : undefined;
+  if (writerMaterials) inputPaths.push(...fragments.map((item) => item.path));
   let reviewMaterials: AuthoringHandoff["reviewMaterials"];
   if (options.lane === "skill-review") {
     inputPaths.push(
@@ -693,6 +721,7 @@ export async function buildAuthoringHandoff(
         goal: options.state.confirmedProposal?.goal ?? "",
         confirmedProposal,
         upstreamRecords,
+        ...(writerMaterials && { writerMaterials }),
         ...(reviewMaterials && { reviewMaterials }),
         ...(nodeContext ? { nodeContext } : {}),
         hashes: {
@@ -737,6 +766,7 @@ export async function buildAuthoringHandoff(
     outputLimitBytes: AUTHORING_OUTPUT_LIMIT_BYTES,
     dependencies: [...lane.dependencies],
     upstreamRecords,
+    ...(writerMaterials && { writerMaterials }),
     ...(reviewMaterials && { reviewMaterials }),
     ...(nodeContext ? { nodeContext } : {}),
     hashes: {
