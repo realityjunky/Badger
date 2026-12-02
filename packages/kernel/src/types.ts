@@ -309,6 +309,15 @@ export interface WorkflowApprovalRequirement {
 }
 
 export interface NodeTemplate {
+  nativeReopen?: {
+    skillHash: string;
+    entrypoint: string;
+    root: string;
+    absentPaths: string[];
+    fixedArtifacts?: string[];
+    settings: { path: string; flags: string[] };
+  };
+  returnCheckpoint?: WorkflowReturnCheckpoint;
   id: string;
   label: string;
   kind: NodeKind;
@@ -327,6 +336,32 @@ export interface NodeTemplate {
   guardrails: Guardrail[];
   decision?: WorkflowDecisionDefinition;
   approvalRequirements?: WorkflowApprovalRequirement[];
+}
+
+export interface WorkflowReturnCheckpoint {
+  gate: string;
+  when: WorkflowRoutingPredicate;
+  outputSchema: string;
+  trigger?: {
+    artifact: string;
+    logArtifact: string;
+    resultKey: string;
+    passedKey: string;
+    latestBy?: string;
+    runnerChange?: { path: string; scopeArtifact: string; runnerKey: string };
+  };
+  budget?: {
+    logArtifact: string;
+    decisionId: string;
+    scopeInput: string;
+    counters: {
+      id: string;
+      present: string[];
+      absent: string[];
+      operations: string[];
+      limits: Record<string, number>;
+    }[];
+  };
 }
 
 export interface NodePatch {
@@ -380,6 +415,7 @@ export interface WorkflowTransition {
   to: string | null;
   condition: TransitionCondition;
   when?: WorkflowRoutingCondition;
+  maxReturns?: number;
 }
 
 export interface WorkflowCycleRepeatTransition {
@@ -412,6 +448,7 @@ export type WorkflowProtocolCapability =
   | "revisioned-attempts"
   | "decision-nodes"
   | "bounded-cycles"
+  | "bounded-returns"
   | "versioned-artifacts";
 
 export type WorkflowDurabilityCapability =
@@ -1634,6 +1671,12 @@ export interface WorkflowRuntimePhase3CertificationEvidence {
 }
 
 export interface WorkflowDecisionReceipt {
+  upstreamReturn?: {
+    destination: string;
+    remaining: number;
+    supersededAttempts: string[];
+    spent?: Record<string, number>;
+  };
   runId: string;
   revision: number;
   resultingRevision: number;

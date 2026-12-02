@@ -128,6 +128,7 @@ export interface DossierInterface {
   consumerEvidence: DossierEvidence[];
 }
 export interface DossierRoute {
+  operatorReturn?: boolean;
   order?: number;
   diagramOnly?: boolean;
   when?: WorkflowTransition["when"];
@@ -399,6 +400,73 @@ export const WORKING_DOSSIER_EDIT_SCHEMA = object(
                 ],
               },
               outputSchemas: array(shortText, 256),
+              nativeReopen: object(
+                {
+                  skillHash: shortText,
+                  entrypoint: shortText,
+                  root: identifier,
+                  absentPaths: array(shortText, 64),
+                  fixedArtifacts: array(shortText, 32),
+                  settings: object(
+                    { path: shortText, flags: array(identifier, 32) },
+                    ["path", "flags"],
+                  ),
+                },
+                ["skillHash", "entrypoint", "root", "absentPaths", "settings"],
+              ),
+              returnCheckpoint: object(
+                {
+                  gate: identifier,
+                  when: object({ field: shortText, equals: shortText }, [
+                    "field",
+                    "equals",
+                  ]),
+                  outputSchema: identifier,
+                  trigger: object(
+                    {
+                      artifact: shortText,
+                      logArtifact: shortText,
+                      resultKey: identifier,
+                      passedKey: identifier,
+                      latestBy: identifier,
+                      runnerChange: object(
+                        {
+                          path: shortText,
+                          scopeArtifact: shortText,
+                          runnerKey: identifier,
+                        },
+                        ["path", "scopeArtifact", "runnerKey"],
+                      ),
+                    },
+                    ["artifact", "logArtifact", "resultKey", "passedKey"],
+                  ),
+                  budget: object(
+                    {
+                      logArtifact: shortText,
+                      decisionId: identifier,
+                      scopeInput: identifier,
+                      counters: array(
+                        object(
+                          {
+                            id: identifier,
+                            present: array(shortText, 16),
+                            absent: array(shortText, 16),
+                            operations: array(shortText, 16),
+                            limits: {
+                              type: "object",
+                              additionalProperties: positiveInteger,
+                            },
+                          },
+                          ["id", "present", "absent", "operations", "limits"],
+                        ),
+                        16,
+                      ),
+                    },
+                    ["logArtifact", "decisionId", "scopeInput", "counters"],
+                  ),
+                },
+                ["gate", "when", "outputSchema"],
+              ),
               guardrails: array(
                 object(
                   {
@@ -566,6 +634,7 @@ export const WORKING_DOSSIER_EDIT_SCHEMA = object(
           outcome: { enum: ["success", "failure", "pause"] },
           order: { ...positiveInteger, minimum: 0 },
           diagramOnly: { type: "boolean" },
+          operatorReturn: { type: "boolean" },
           when: { anyOf: [shortText, { type: "array" }, { type: "object" }] },
           hooks: array(
             object(

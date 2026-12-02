@@ -1,3 +1,8 @@
+import {
+  validateUpstreamReturns,
+  validateReturnCheckpoints,
+  remainingReturns,
+} from "./upstream-return.js";
 import type {
   ActionOutcome,
   WorkflowCycleState,
@@ -307,7 +312,10 @@ function activeSuccessGraph(
     [...active].map((nodeId) => [
       nodeId,
       transitionsFrom(protocol, nodeId).filter(
-        (transition) => transition.to !== null && activeIds.has(transition.to),
+        (transition) =>
+          transition.to !== null &&
+          transition.maxReturns === undefined &&
+          activeIds.has(transition.to),
       ),
     ]),
   );
@@ -782,13 +790,24 @@ export function resolveWorkflowCycleTransition(
 }
 
 export function maxWorkflowIterations(protocol: WorkflowProtocol): number {
-  if (!protocol.cycles?.length) return Math.max(protocol.nodes.length, 1);
+  const allowances = new Map(
+    protocol.edges
+      .filter((edge) => edge.maxReturns !== undefined)
+      .map((edge) => [edge.to, edge.maxReturns!]),
+  );
+  const passes =
+    1 + [...allowances.values()].reduce((sum, limit) => sum + limit, 0);
+  if (!protocol.cycles?.length)
+    return Math.min(
+      Number.MAX_SAFE_INTEGER,
+      Math.max(protocol.nodes.length, 1) * passes,
+    );
   const analysis = cycleAnalysis(protocol);
   const cycleBudget = analysis.plans.reduce(
     (total, plan) => total + plan.definition.maxInstances,
     0,
   );
-  const bound = Math.max(protocol.nodes.length, 1) * (cycleBudget + 1);
+  const bound = Math.max(protocol.nodes.length, 1) * (cycleBudget + 1) * passes;
   return Number.isSafeInteger(bound) ? bound : Number.MAX_SAFE_INTEGER;
 }
 
@@ -806,6 +825,8 @@ export function isRevisionedWorkflowProtocol(
 }
 
 export function validateRevisionedWorkflow(protocol: WorkflowProtocol): void {
+  validateUpstreamReturns(protocol);
+  validateReturnCheckpoints(protocol);
   const active = activeNodes(protocol);
   cycleAnalysis(protocol);
   if (active.size === 0) return;
@@ -992,6 +1013,26 @@ export function resolveWorkflowTransition(
     throw new WorkflowRouteResolutionError(
       `Route blocker: no matching success transition from Node ${nodeId}`,
     );
+  }
+  if (selected.maxReturns !== undefined) {
+    if (
+      outcome.kind !== "decision" ||
+      !outcome.choiceId ||
+      !outcome.reviewer ||
+      !outcome.scope?.artifacts.length ||
+      typeof outcome.inputs?.["new-scope"] !== "string" ||
+      !outcome.inputs["new-scope"].trim() ||
+      !outcome.rationale?.trim()
+    )
+      throw new WorkflowRouteResolutionError(
+        "Upstream return requires a current scoped human Decision and a new scope",
+      );
+    if (
+      (remainingReturns(protocol, nodeId, outcome.choiceId, runtime) ?? 0) < 1
+    )
+      throw new WorkflowRouteResolutionError(
+        "Upstream return allowance exhausted for " + selected.to,
+      );
   }
   return {
     next: selected.to,

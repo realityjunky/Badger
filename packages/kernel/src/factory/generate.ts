@@ -429,10 +429,23 @@ function nodeMarkdown(
         (item) => `- Required Skill: \`${item.skill}\` (${item.enforcement})`,
       )
       .join("\n") || "- Required Skills: none";
-  const schemas =
+  const returnInstructions = [
+    ...(node.returnCheckpoint
+      ? [
+          "Present a current native finding with the MCP tool `request_upstream_review` or `node scripts/workflow-state.mjs request-return <episode-relative-report>`. WorkflowRuntime opens a scoped human Decision.",
+        ]
+      : []),
+    ...(node.nativeReopen
+      ? [
+          "After an authorized upstream return, apply the pinned stage reopen with the MCP tool `reopen_stage` or `node scripts/workflow-state.mjs reopen-stage <python-interpreter>`. A retry reuses the completed reopen.",
+        ]
+      : []),
+  ];
+  const schemaList =
     node.outputSchemas
       .map((item) => `- Output Schema: \`${item}\``)
       .join("\n") || "- Output Schemas: none";
+  const schemas = [schemaList, ...returnInstructions].join("\n\n");
   const verifications = node.guardrails
     .filter((guardrail) => guardrail.verification)
     .map((guardrail) => {

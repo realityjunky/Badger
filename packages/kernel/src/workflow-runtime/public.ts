@@ -1,5 +1,7 @@
 export {
   createWorkflowRuntime,
+  requestWorkflowUpstreamReview,
+  reopenWorkflowStage,
   inspectWorkflowRun,
   listWorkflowRuns,
   projectWorkflowState,

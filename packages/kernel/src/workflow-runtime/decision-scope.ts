@@ -1,3 +1,4 @@
+import { supersededWorkflowAttempts } from "./upstream-return.js";
 import type {
   EngineAction,
   RunState,
@@ -229,10 +230,11 @@ function nodeAllowsEvidence(
   nodeId: string,
   schemaId: string,
 ): boolean {
+  const node = protocol.nodes.find((candidate) => candidate.id === nodeId);
   return (
-    protocol.nodes
-      .find((node) => node.id === nodeId)
-      ?.outputSchemas.includes(schemaId) ?? false
+    !!node &&
+    (node.outputSchemas.includes(schemaId) ||
+      node.returnCheckpoint?.outputSchema === schemaId)
   );
 }
 
@@ -251,7 +253,9 @@ function acceptedEvidenceReference(
     ),
   );
   const visits = [...runtime.visits].reverse();
+  const superseded = supersededWorkflowAttempts(runtime);
   for (const visit of visits) {
+    if (!producer && superseded.has(visit.attemptId)) continue;
     const nodeId = nodeByStep.get(visit.stepId);
     if (
       !nodeId ||
@@ -283,7 +287,13 @@ function artifactIsUsable(
   state: RunState,
   version: WorkflowArtifactVersion,
 ): boolean {
-  if (version.producer.runId !== state.runId) return false;
+  if (
+    version.producer.runId !== state.runId ||
+    supersededWorkflowAttempts(state.workflowRuntime).has(
+      version.producer.attemptId,
+    )
+  )
+    return false;
   const currentCycleId = state.workflowRuntime?.currentCycle?.id ?? null;
   if (version.lifetime === "run") return version.scopeId === state.runId;
   if (version.lifetime === "cycle") return version.scopeId === currentCycleId;
@@ -757,6 +767,16 @@ export async function validateWorkflowDecisionScopeSnapshot(
     );
   }
   for (const reference of scope.evidence ?? []) {
+    if (
+      options.requireCurrentScope !== false &&
+      supersededWorkflowAttempts(state.workflowRuntime).has(
+        reference.producer.attemptId,
+      )
+    )
+      fail(
+        "Decision evidence belongs to a superseded Attempt: " +
+          reference.versionId,
+      );
     validateEvidenceReference(pkg.runtime!.protocol, state, reference);
   }
 }

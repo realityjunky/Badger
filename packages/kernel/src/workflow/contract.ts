@@ -728,6 +728,8 @@ export function validateWorkflow(input: WorkflowInput): ValidationFinding[] {
     }
   }
   const attached = new Set(nodes.flatMap((node) => node.outputSchemas));
+  for (const node of nodes)
+    if (node.returnCheckpoint) attached.add(node.returnCheckpoint.outputSchema);
   for (const [nodeId, patch] of Object.entries(input.nodes ?? {})) {
     if (byId.has(nodeId))
       for (const schema of patch.outputSchemas ?? []) attached.add(schema);
@@ -911,6 +913,8 @@ function protocolCapabilities(
     features.add("decision-nodes");
   }
   if (input.cycles !== undefined) features.add("bounded-cycles");
+  if (input.routing?.transitions?.some((edge) => edge.maxReturns !== undefined))
+    features.add("bounded-returns");
   if (versionedArtifactsEnabled(input)) features.add("versioned-artifacts");
   return {
     version: 3,

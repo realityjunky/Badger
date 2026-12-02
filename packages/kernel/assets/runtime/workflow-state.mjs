@@ -5,6 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createWorkflowRuntime,
+  reopenWorkflowStage,
+  requestWorkflowUpstreamReview,
   previewWorkflowFinalization,
   projectWorkflowState,
   writeWorkflowStateProjection,
@@ -389,6 +391,21 @@ async function main() {
     await syncProjection(target, await readProjection(target));
     if (options.json) printJson(continuation);
     else printNext(continuation);
+    return;
+  }
+
+  if (command === "request-return") {
+    if (!nodeArgument || evidenceRaw) throw new Error("Supply the single episode-relative path of the native finding");
+    const continuation = await requestWorkflowUpstreamReview(target, {reportPath:nodeArgument});
+    await syncProjection(target, await readProjection(target));
+    if (options.json) printJson(continuation);
+    else printNext(continuation);
+    return;
+  }
+
+  if (command === "reopen-stage") {
+    if (!nodeArgument) throw new Error("Supply the local Python interpreter for the authorized native reopen");
+    printJson(await reopenWorkflowStage(target,packageRoot,nodeArgument));
     return;
   }
 

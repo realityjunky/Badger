@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs";
+import { supersededWorkflowAttempts } from "./upstream-return.js";
 import path from "node:path";
 import {
   inspectProtectedProjectPath,
@@ -127,7 +128,7 @@ function patternMatcher(pattern: string): RegExp {
   );
 }
 
-function artifactPathMatches(
+export function artifactPathMatches(
   artifactPath: string,
   patterns: readonly string[],
 ): boolean {
@@ -685,6 +686,8 @@ export async function prepareWorkflowArtifactMutation(options: {
       (candidate) => candidate.id === versionId,
     );
     if (!version) fail(`Workflow artifact version is unknown: ${versionId}`);
+    if (supersededWorkflowAttempts(runtime).has(version.producer.attemptId))
+      fail("Workflow artifact belongs to a superseded Attempt: " + versionId);
     if (version.artifactId !== declaration.artifactId) {
       fail(
         `Workflow artifact version ${versionId} does not belong to ${declaration.artifactId}`,
@@ -729,11 +732,17 @@ export function currentWorkflowArtifactVersions(
   runtime: Readonly<WorkflowRuntimeState> | undefined,
 ): Record<WorkflowArtifactId, WorkflowArtifactVersionId> {
   const current: Record<WorkflowArtifactId, WorkflowArtifactVersionId> = {};
+  const superseded = supersededWorkflowAttempts(runtime);
   for (const selection of runtime?.artifactSelections ?? []) {
     const version = runtime?.artifactVersions?.find(
       (candidate) => candidate.id === selection.versionId,
     );
-    if (!version) continue;
+    if (
+      !version ||
+      superseded.has(version.producer.attemptId) ||
+      superseded.has(selection.attemptId)
+    )
+      continue;
     if (
       (version.lifetime === "attempt" &&
         version.scopeId !== runtime?.currentAttempt?.id) ||

@@ -460,6 +460,8 @@ it("runs a verified publication through actual MCP tools and mirrors ordered eve
       "submit",
       "status",
       "recover",
+      "request_upstream_review",
+      "reopen_stage",
       "my_runs",
     ]),
   );
@@ -508,6 +510,17 @@ it("runs a verified publication through actual MCP tools and mirrors ordered eve
     },
   });
   expect(human.isError).toBe(true);
+  const localRun = { projectRoot: root, runId: "run-one" };
+  for (const [name, args] of [
+    ["request_upstream_review", { ...localRun, reportPath: "finding.json" }],
+    ["reopen_stage", localRun],
+  ] as const) {
+    const response = await client.callTool({ name, arguments: args });
+    expect(response.isError).toBe(true);
+    expect((await runtime.inspect(location))?.revision).toBe(
+      next.continuation.revision,
+    );
+  }
   const current = next.continuation;
   const submission = {
     actionId: current.pendingAction.id,

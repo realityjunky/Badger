@@ -136,6 +136,7 @@ function validateProtocolShape(protocol: WorkflowProtocol): void {
           feature !== "revisioned-attempts" &&
           feature !== "decision-nodes" &&
           feature !== "bounded-cycles" &&
+          feature !== "bounded-returns" &&
           feature !== "versioned-artifacts",
       ) ||
       !protocol.capabilities.features.includes("conditional-routing") ||

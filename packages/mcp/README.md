@@ -360,7 +360,7 @@ install to a browser person's computer. These tools never approve or publish.
 ## Operator Runs
 
 The Operator profile offers `whoami`, `inbox`, published workflow installation,
-`start`, `next`, `submit`, `status`, `recover`, and `my_runs`. An Engineer can use
+`start`, `next`, `submit`, `status`, `request_upstream_review`, `reopen_stage`, `recover`, and `my_runs`. An Engineer can use
 these Run tools with an `engineer` token for `testRun:true`; production Runs
 require an Operator role and `operator` scope. The service checks the current
 workflow role and scope on every request. Revoked access is refused; a connection
@@ -382,6 +382,8 @@ each declared external directory, and confirm those directories with them.
 and only WorkflowRuntime checks them. Runtime refusals are returned unchanged and
 create no service Run registration. If WorkflowRuntime committed the Run before a
 later step failed, its start intent stays, and `status` or `recover` binds it.
+
+`request_upstream_review` takes the Run identity and the episode-relative native report path. The operator can authorize one of the destinations shown by the Run gate. After authorization, `reopen_stage` applies the current stage's pinned native reopen and returns its receipt. Set `BADGER_REOPEN_PYTHON` on the MCP host to select the Python environment required by the published Skill.
 
 `next`, `status`, and `recover` take `projectRoot` and `runId`. Replies include the
 unchanged `continuation`, the current Node's local `skillPath`, and `runUrl`.

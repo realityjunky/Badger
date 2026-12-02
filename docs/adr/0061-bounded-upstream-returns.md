@@ -1,0 +1,7 @@
+# Authorize bounded upstream returns against current Run evidence
+
+A workflow may attach `maxReturns` to an upstream transition from a human Decision. The Decision requires a reviewer, a rationale, a new scope, and current versioned artifacts. Every route to the same destination shares one allowance for that Run. WorkflowRuntime checks the allowance when presenting the choice and when committing it under the Run’s revision fence.
+
+The Decision Receipt records the destination, remaining allowance, and affected Attempts. Their history and the exact triggering evidence are retained. Current artifact selections, approval requirements, and later Decisions exclude superseded Attempts. The destination starts a fresh Attempt. An installation with a declared native reopen applies its pinned command in the bound episode and retains a receipt so a retry can resume safely.
+
+A machine can present a native finding before terminal Completion through a declared return checkpoint. WorkflowRuntime versions its evidence and opens the corresponding human Decision. A checkpoint may measure spent checks and repairs from the native operation log. Subsequent execution carries those counts into the approved scope. Human approval, ordinary local checking, and existing native corrections keep their own evidence. [Decision and evidence scope](0054-workflow-approval-requirements-and-verifier-pins.md) · [Local checkers](0060-package-local-verifiers-and-choice-eligibility.md)

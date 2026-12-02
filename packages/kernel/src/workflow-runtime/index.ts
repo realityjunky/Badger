@@ -350,6 +350,23 @@ import {
   choiceEligibilityBlockers,
   workflowApprovalBlockers,
 } from "./approval-requirements.js";
+import { WORKFLOW_DURABILITY_MAX_RECORD_BYTES } from "./durability.js";
+import { applyNativeReopen, nativeReopenBlocker } from "./native-reopen.js";
+import {
+  returnEdge,
+  supersededWorkflowAttempts,
+  upstreamReturnRecord,
+  recoveryCheckpoint,
+  checkpointProtocol,
+} from "./upstream-return.js";
+import {
+  readReturnArtifact,
+  preserveReturnEvidence,
+  validateReturnTrigger,
+  measuredReturnBudget,
+  assertReturnBudget,
+  recordRunnerChange,
+} from "./return-evidence.js";
 
 export type {
   ManualWorkflowRunLocation,
@@ -1934,7 +1951,10 @@ async function eligibleDecisionAction(
   if (
     !node?.decision ||
     node.decision.id !== action.decisionId ||
-    !node.decision.choices.some((choice) => choice.eligibility)
+    !node.decision.choices.some(
+      (choice) =>
+        choice.eligibility || returnEdge(protocol, node.id, choice.id),
+    )
   )
     return action;
   const visible = new Set<string>();
@@ -2032,7 +2052,11 @@ async function continuation(
     ),
     execution: structuredClone(identity),
     decisionReceipts: boundProjectedLedger(
-      runtimeState?.decisionReceipts ?? [],
+      runtimeState?.decisionReceipts.filter(
+        (receipt) =>
+          receipt.upstreamReturn ||
+          !supersededWorkflowAttempts(runtimeState).has(receipt.attemptId),
+      ) ?? [],
     ),
     verificationReceipts: boundProjectedLedger(
       runtimeState?.verificationReceipts ?? [],
@@ -2238,7 +2262,14 @@ async function projectedOutcomes(
       status: outcomeStatus,
       at: event.timestamp,
     });
-    if (outcomeStatus !== "succeeded") continue;
+    if (
+      outcomeStatus !== "succeeded" ||
+      (typeof event.data.action.attemptId === "string" &&
+        supersededWorkflowAttempts(state.workflowRuntime).has(
+          event.data.action.attemptId,
+        ))
+    )
+      continue;
     if (!completedNodes.includes(node)) completedNodes.push(node);
     const outcomeEvidence = event.data.outcome.evidence;
     evidence[node] = isRecord(outcomeEvidence)
@@ -2982,6 +3013,37 @@ async function verifyStoredPackage(
       throw new Error("WorkflowRuntime Decision Receipt Cycle is invalid");
     }
     validateReviewer(receipt.reviewer, node.decision.reviewer);
+    if (
+      receipt.upstreamReturn ||
+      returnEdge(pkg.runtime.protocol, node.id, receipt.choiceId)
+    ) {
+      const runtime = state.workflowRuntime!;
+      const history = {
+        ...runtime,
+        visits: runtime.visits.filter(
+          (item) => item.visitOrdinal <= visit.visitOrdinal,
+        ),
+        decisionReceipts: runtime.decisionReceipts.filter(
+          (item) => item.resultingRevision <= receipt.revision,
+        ),
+      };
+      const expected = upstreamReturnRecord(
+        pkg.runtime.protocol,
+        identity.nodeToStep,
+        history,
+        node.id,
+        receipt.choiceId,
+      );
+      if (
+        !expected ||
+        !sameStableValue(expected, receipt.upstreamReturn) ||
+        !receipt.scope?.artifacts.length ||
+        !receipt.rationale?.trim() ||
+        typeof receipt.inputs["new-scope"] !== "string" ||
+        !receipt.inputs["new-scope"].trim()
+      )
+        throw new Error("Invalid scoped upstream return receipt");
+    }
     validateDecisionInputSchema(
       choice.inputs ?? node.decision.inputs ?? { type: "object", fields: [] },
       receipt.inputs,
@@ -3003,6 +3065,36 @@ async function verifyStoredPackage(
         { requireCurrentScope: false, verifyArtifactContent: false },
       );
     }
+  }
+  if (
+    pkg.runtime.protocol.edges.some((edge) => edge.maxReturns !== undefined)
+  ) {
+    const trajectory = await readTrajectory(
+      runRoot,
+      state.trajectoryRef,
+      durabilityReadOptions(state, "trajectoryBytes"),
+    );
+    const recorded = trajectory
+      .filter((event) => {
+        const outcome = event.data.outcome;
+        return (
+          event.type === "action_completed" &&
+          isRecord(outcome) &&
+          outcome.kind === "decision" &&
+          typeof outcome.nodeId === "string" &&
+          typeof outcome.choiceId === "string" &&
+          returnEdge(pkg.runtime!.protocol, outcome.nodeId, outcome.choiceId)
+        );
+      })
+      .map((event) => event.data.decisionReceipt);
+    const receipts =
+      state.workflowRuntime?.decisionReceipts.filter(
+        (receipt) => receipt.upstreamReturn,
+      ) ?? [];
+    if (!sameStableValue(receipts, recorded))
+      throw new Error(
+        "Upstream return receipts do not match the Run trajectory",
+      );
   }
   return { identity, package: pkg };
 }
@@ -3665,10 +3757,25 @@ export async function previewWorkflowFinalization(
 }
 
 interface PreparedWorkflowSubmission {
+  checkpointSpend?: Record<string, number>;
   location: ResolvedWorkflowRunLocation;
   verified: VerifiedWorkflowRun;
   pending: EngineAction;
   node: string | null;
+}
+
+function returnCheckpointFor(
+  prepared: PreparedWorkflowSubmission,
+  submission: WorkflowSubmission,
+) {
+  if (isDecisionSubmission(submission) || submission.status !== "succeeded")
+    return undefined;
+  return recoveryCheckpoint(
+    prepared.verified.package.runtime!.protocol.nodes.find(
+      (node) => node.id === prepared.node,
+    ),
+    submission.routing,
+  );
 }
 
 function stringValues(value: unknown): string[] {
@@ -4409,6 +4516,9 @@ function engineOutcome(
     delete evidence.verificationReceipts;
     delete evidence.verificationReceiptIds;
     delete evidence.artifactReceipts;
+    delete evidence["upstream-budget"];
+    if (prepared.checkpointSpend)
+      evidence["upstream-budget"] = structuredClone(prepared.checkpointSpend);
     if (artifactReceipts.length > 0)
       evidence.artifactReceipts = structuredClone(artifactReceipts);
     return {
@@ -4533,15 +4643,28 @@ async function validateCompletion(
   ) {
     return { blockers: [], artifactReceipts: [] };
   }
-  const workflowNode = prepared.verified.package.runtime!.protocol.nodes.find(
+  const originalProtocol = prepared.verified.package.runtime!.protocol;
+  const checkpoint = returnCheckpointFor(prepared, submission);
+  const activeProtocol = checkpoint
+    ? checkpointProtocol(originalProtocol, prepared.node, checkpoint)
+    : originalProtocol;
+  const workflowNode = activeProtocol.nodes.find(
     (candidate) => candidate.id === prepared.node,
   );
   if (!workflowNode) {
     throw new Error(`WorkflowRuntime Node is missing: ${prepared.node}`);
   }
-  const plan =
-    prepared.verified.package.runtime!.completionPlans?.[prepared.node] ??
-    createCompletionPlan(workflowNode);
+  const nativeBlocker = await nativeReopenBlocker(
+    prepared.location.runRoot,
+    prepared.verified.state,
+    workflowNode,
+    mutation?.versions,
+  );
+  if (nativeBlocker) return { blockers: [nativeBlocker], artifactReceipts: [] };
+  const plan = checkpoint
+    ? createCompletionPlan(workflowNode)
+    : (prepared.verified.package.runtime!.completionPlans?.[prepared.node] ??
+      createCompletionPlan(workflowNode));
   if (
     JSON.stringify(stableValue(plan)) !==
     JSON.stringify(stableValue(createCompletionPlan(workflowNode)))
@@ -4577,10 +4700,18 @@ async function validateCompletion(
   const attempt = state.workflowRuntime?.currentAttempt;
   return validateSuccessfulSubmission(
     prepared.location.runRoot,
-    prepared.verified.package.runtime!.protocol,
+    activeProtocol,
     workflowNode,
     plan,
-    submission,
+    checkpoint && prepared.checkpointSpend
+      ? {
+          ...submission,
+          evidence: {
+            ...submission.evidence,
+            "upstream-budget": prepared.checkpointSpend,
+          },
+        }
+      : submission,
     {
       satisfiedGuardrails,
       externalRoots: state.workflowRuntime?.externalRoots,
@@ -4711,21 +4842,72 @@ async function artifactMutationForSubmission(
       : { blockers: [] };
   }
   try {
-    return {
-      mutation: await prepareWorkflowArtifactMutation({
-        runRoot: prepared.location.runRoot,
-        protocol: prepared.verified.package.runtime!.protocol,
-        state: prepared.verified.state,
-        nodeId: prepared.node,
-        actionId: prepared.pending.id,
-        attemptStartedAt: await receiptAttemptStartedAt(prepared),
-        ...(submission.artifacts ? { artifacts: submission.artifacts } : {}),
-        ...(submission.artifactVersions
-          ? { artifactVersions: submission.artifactVersions }
-          : {}),
-      }),
-      blockers: [],
-    };
+    const original = prepared.verified.package.runtime!.protocol;
+    const checkpoint = returnCheckpointFor(prepared, submission);
+    if (checkpoint && Object.keys(submission.artifactVersions ?? {}).length)
+      return {
+        blockers: [
+          "An upstream checkpoint requires fresh evidence from this Attempt",
+        ],
+      };
+    const mutation = await prepareWorkflowArtifactMutation({
+      runRoot: prepared.location.runRoot,
+      protocol: checkpoint
+        ? checkpointProtocol(original, prepared.node, checkpoint)
+        : original,
+      state: prepared.verified.state,
+      nodeId: prepared.node,
+      actionId: prepared.pending.id,
+      attemptStartedAt: await receiptAttemptStartedAt(prepared),
+      ...(submission.artifacts ? { artifacts: submission.artifacts } : {}),
+      ...(submission.artifactVersions
+        ? { artifactVersions: submission.artifactVersions }
+        : {}),
+    });
+    if (checkpoint?.budget) {
+      const log = mutation.versions.find(
+        (version) => version.artifactId === checkpoint.budget!.logArtifact,
+      );
+      if (!log)
+        return {
+          blockers: [
+            "An upstream checkpoint requires the native operation log",
+          ],
+        };
+      prepared.checkpointSpend = await measuredReturnBudget(
+        prepared.location.runRoot,
+        original,
+        prepared.verified.state.workflowRuntime!,
+        checkpoint,
+        log,
+      );
+    }
+    if (checkpoint?.trigger) {
+      const expectedHash = submission.evidence?.["upstream-trigger-hash"];
+      if (
+        expectedHash !== undefined &&
+        mutation.versions.find(
+          (version) => version.artifactId === checkpoint.trigger!.artifact,
+        )?.contentHash !== expectedHash
+      )
+        return {
+          blockers: [
+            "The triggering report changed before its checkpoint was recorded",
+          ],
+        };
+      try {
+        await validateReturnTrigger(
+          prepared.location.runRoot,
+          original,
+          prepared.verified.state,
+          checkpoint,
+          mutation.versions,
+        );
+      } catch (error) {
+        return { blockers: [(error as Error).message] };
+      }
+    }
+    return { mutation, blockers: [] };
   } catch (error) {
     if (error instanceof WorkflowArtifactValidationError) {
       return { blockers: [...error.blockers] };
@@ -4930,6 +5112,14 @@ async function verificationMutationForSubmission(
 ): Promise<{ mutation?: WorkflowArtifactMutation; blockers: string[] }> {
   if (isWorkflowRepairAction(prepared.pending)) return { blockers: [] };
   const input = normalizedVerificationSubmission(submission);
+  if (returnCheckpointFor(prepared, submission)) {
+    return {
+      blockers:
+        input.proposals.length || input.receiptIds.length
+          ? ["An upstream checkpoint cannot also submit terminal verification"]
+          : [],
+    };
+  }
   const submissionSucceeded =
     isDecisionSubmission(submission) || submission.status === "succeeded";
   if (input.proposals.length === 0 && input.receiptIds.length === 0) {
@@ -5766,6 +5956,13 @@ export async function verifyLocalCheckerResult(
   const location = resolveWorkflowRunLocation(target);
   const verified = await verifyStoredRun(location);
   const current = await continuationFromVerifiedRun(verified, location.runRoot);
+  if (current.currentNode)
+    await assertReturnBudget(
+      location.runRoot,
+      verified.package.runtime!.protocol,
+      verified.state,
+      current.currentNode,
+    );
   const node = verified.package.runtime!.protocol.nodes.find(
     (item) => item.id === current.currentNode,
   );
@@ -5828,6 +6025,181 @@ export async function verifyLocalCheckerResult(
     ),
   );
   return { ...result, verification };
+}
+
+export async function requestWorkflowUpstreamReview(
+  target: WorkflowRunTarget,
+  input:
+    | { reportPath: string }
+    | { inspectRunner: () => Promise<Record<string, unknown>> },
+) {
+  const location = resolveWorkflowRunLocation(target);
+  const before = await verifyStoredRun(location);
+  const submission = await withWorkflowRunLock(
+    location,
+    "workflow.submit",
+    before.identity.durabilityProfile,
+    async () => {
+      const current = await verifyStoredRun(location);
+      const protocol = current.package.runtime!.protocol;
+      const node = protocol.nodes.find(
+        (item) =>
+          current.identity.nodeToStep[item.id] === current.pending?.stepId,
+      );
+      const checkpoint = node?.returnCheckpoint;
+      if (
+        !node ||
+        !checkpoint?.trigger ||
+        current.pending?.type !== "invoke_skill" ||
+        before.pending?.id !== current.pending.id ||
+        before.state.workflowRuntime?.revision !==
+          current.state.workflowRuntime?.revision
+      )
+        throw new Error("No current action with an upstream review checkpoint");
+      const runtime = current.state.workflowRuntime!;
+      const approvals = await workflowApprovalBlockers(
+        location.runRoot,
+        protocol,
+        current.identity.nodeToStep,
+        node.id,
+        runtime,
+      );
+      if (approvals.length) throw new Error(approvals.join("\n"));
+      const reportPath =
+        "reportPath" in input
+          ? input.reportPath
+          : await recordRunnerChange(
+              location.runRoot,
+              protocol,
+              current.state,
+              checkpoint,
+              input.inspectRunner,
+            );
+      const schema = protocol.outputSchemas.find(
+        (item) => item.id === checkpoint.outputSchema,
+      )!;
+      const artifacts = Object.fromEntries(
+        schema.artifacts.map((artifact) => {
+          if (schema.id + "." + artifact.id === checkpoint.trigger!.artifact)
+            return [artifact.id, reportPath];
+          if (artifact.paths.length !== 1 || /[*?]/u.test(artifact.paths[0]))
+            throw new Error(
+              "Submit the exact checkpoint artifact paths for this Node",
+            );
+          return [artifact.id, artifact.paths[0]];
+        }),
+      );
+      const report = await readReturnArtifact(
+        location.runRoot,
+        protocol,
+        runtime,
+        checkpoint.trigger.artifact,
+        reportPath,
+      );
+      return {
+        kind: "machine" as const,
+        status: "succeeded" as const,
+        runId: current.state.runId,
+        revision: runtime.revision,
+        actionId: current.pending.id,
+        nodeId: node.id,
+        attemptId: runtime.currentAttempt!.id,
+        cycleId: runtime.currentAttempt!.cycleId,
+        execution: current.identity,
+        artifacts,
+        evidence: { "upstream-trigger-hash": sha256(report) },
+        routing: { [checkpoint.when.field]: checkpoint.when.equals },
+        summary:
+          "Request a scoped operator decision on the current upstream finding.",
+      };
+    },
+  );
+  return createWorkflowRuntime().submit(target, submission);
+}
+
+export async function reopenWorkflowStage(
+  target: WorkflowRunTarget,
+  packageRoot: string,
+  interpreter: string,
+) {
+  const location = resolveWorkflowRunLocation(target);
+  const before = await verifyStoredRun(location);
+  return withWorkflowRunLock(
+    location,
+    "workflow.submit",
+    before.identity.durabilityProfile,
+    async () => {
+      const current = await verifyStoredRun(location);
+      if (
+        !current.pending ||
+        current.pending.type !== "invoke_skill" ||
+        !before.pending ||
+        current.pending.id !== before.pending.id ||
+        current.state.workflowRuntime?.revision !==
+          before.state.workflowRuntime?.revision
+      )
+        throw new Error("The native reopen action changed");
+      const installed = JSON.parse(
+        (
+          await readProtectedProjectFile(
+            packageRoot,
+            "reference/workflow-protocol.json",
+            WORKFLOW_DURABILITY_MAX_RECORD_BYTES,
+            { label: "Installed workflow protocol" },
+          )
+        ).bytes.toString("utf8"),
+      );
+      const installedIdentity = await verifyWorkflowProtocol(installed);
+      if (installedIdentity.protocolHash !== current.identity.protocolHash)
+        throw new Error("Installed workflow differs from this Run");
+      return applyNativeReopen(
+        location.runRoot,
+        current.state,
+        current.package.runtime!.protocol,
+        packageRoot,
+        interpreter,
+      );
+    },
+  );
+}
+
+export async function withLocalReturnBudget<T>(
+  target: WorkflowRunTarget,
+  expected: WorkflowContinuation,
+  operation: unknown,
+  work: () => Promise<T>,
+) {
+  const location = resolveWorkflowRunLocation(target);
+  const before = await verifyStoredRun(location);
+  const node = before.package.runtime!.protocol.nodes.find(
+    (item) => item.id === expected.currentNode,
+  );
+  if (!node?.returnCheckpoint?.budget) return work();
+  return withWorkflowRunLock(
+    location,
+    "workflow.submit",
+    before.identity.durabilityProfile,
+    async () => {
+      const current = await verifyStoredRun(location);
+      if (
+        current.state.runId !== expected.runId ||
+        current.state.workflowRuntime?.revision !== expected.revision ||
+        current.pending?.id !== expected.pendingAction?.id ||
+        current.state.workflowRuntime?.currentAttempt?.id !==
+          expected.attemptId ||
+        !sameExecutionIdentity(current.identity, expected.execution)
+      )
+        throw new Error("The native operation belongs to a superseded action");
+      await assertReturnBudget(
+        location.runRoot,
+        current.package.runtime!.protocol,
+        current.state,
+        node.id,
+        operation,
+      );
+      return work();
+    },
+  );
 }
 
 export async function verifyWorkflowProtocol(
@@ -7153,10 +7525,30 @@ export function createWorkflowRuntime(): WorkflowRuntime {
                   resolver: resolverForPackage(),
                   outcome,
                   prepareAction: prepareWorkflowActionForLocation(location),
-                  prepareOutcome: prepareVerificationReceiptRecords(
-                    mutation,
-                    prepared.verified.identity.durabilityProfile,
-                  ),
+                  prepareOutcome: async (...args) => {
+                    if (
+                      isDecisionSubmission(submission) &&
+                      prepared.node &&
+                      returnEdge(
+                        prepared.verified.package.runtime!.protocol,
+                        prepared.node,
+                        submission.choiceId,
+                      )
+                    ) {
+                      await preserveReturnEvidence(
+                        prepared.location.runRoot,
+                        prepared.verified.package.runtime!.protocol,
+                        prepared.verified.state.workflowRuntime!,
+                        prepared.pending.scope!.artifacts.map(
+                          (ref) => ref.versionId,
+                        ),
+                      );
+                    }
+                    await prepareVerificationReceiptRecords(
+                      mutation,
+                      prepared.verified.identity.durabilityProfile,
+                    )?.(...args);
+                  },
                   revisionFence: () =>
                     assertRevisionFence(prepared.location, claimInput),
                   revisionStateFence: () =>

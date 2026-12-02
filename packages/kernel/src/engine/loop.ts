@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { upstreamReturnRecord } from "../workflow-runtime/upstream-return.js";
 import type {
   ActionOutcome,
   EngineAction,
@@ -293,6 +294,13 @@ function decisionReceipt(
   if (!outcome.decisionId || !outcome.choiceId || !outcome.reviewer) {
     throw new Error("Decision receipt fields are incomplete");
   }
+  const upstreamReturn = upstreamReturnRecord(
+    pkg.runtime.protocol,
+    identity.nodeToStep,
+    runtimeState,
+    nodeId,
+    outcome.choiceId,
+  );
   return {
     runId: state.runId,
     revision: runtimeState.revision,
@@ -303,6 +311,7 @@ function decisionReceipt(
     cycleId: attempt.cycleId,
     attemptId: attempt.id,
     choiceId: outcome.choiceId,
+    ...(upstreamReturn && { upstreamReturn }),
     reviewer: structuredClone(outcome.reviewer),
     inputs: structuredClone(outcome.inputs ?? {}),
     ...(outcome.rationale !== undefined

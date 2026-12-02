@@ -1,4 +1,8 @@
 import type { ActionOutcome, WorkflowRuntimeState } from "../engine/types.js";
+import {
+  remainingReturns,
+  supersededWorkflowAttempts,
+} from "./upstream-return.js";
 import type {
   NodeTemplate,
   OutputSchema,
@@ -179,16 +183,21 @@ export async function workflowApprovalBlockers(
     protocol.nodes.find(({ id }) => id === nodeId)?.approvalRequirements;
   if (!requirements) return [];
   const current = currentWorkflowArtifactVersions(runtime);
+  const superseded = supersededWorkflowAttempts(runtime);
   const versions = new Map(
     runtime?.artifactVersions.map((version) => [version.id, version]),
   );
   const visits = new Map(
-    runtime?.visits.map((visit) => [visit.stepId, visit.attemptId]),
+    runtime?.visits
+      .filter((visit) => !superseded.has(visit.attemptId))
+      .map((visit) => [visit.stepId, visit.attemptId]),
   );
   if (runtime?.currentAttempt)
     visits.set(runtime.currentAttempt.stepId, runtime.currentAttempt.id);
   const receipts = new Map(
-    runtime?.decisionReceipts.map((receipt) => [receipt.decisionId, receipt]),
+    runtime?.decisionReceipts
+      .filter((receipt) => !superseded.has(receipt.attemptId))
+      .map((receipt) => [receipt.decisionId, receipt]),
   );
   const blockers: string[] = [];
   for (const { decisionId, choiceId, artifacts } of requirements) {
@@ -246,6 +255,12 @@ export async function choiceEligibilityBlockers(
   runtime?: Readonly<WorkflowRuntimeState>,
 ): Promise<string[]> {
   const rule = choice.eligibility;
+  const allowance = remainingReturns(protocol, nodeId, choice.id, runtime);
+  if (allowance !== undefined && allowance < 1)
+    return [
+      "Upstream return allowance exhausted for " +
+        (choice.to ?? choice.target ?? choice.transition),
+    ];
   if (!rule) return [];
   const blockers = await workflowApprovalBlockers(
     runRoot,
@@ -257,11 +272,16 @@ export async function choiceEligibilityBlockers(
     rule.approvals,
   );
   const selected = currentWorkflowArtifactVersions(runtime);
+  const superseded = supersededWorkflowAttempts(runtime);
   for (const condition of rule.outcomes) {
     const visit = runtime?.visits
       .slice()
       .reverse()
-      .find((entry) => entry.stepId === nodeToStep[condition.nodeId]);
+      .find(
+        (entry) =>
+          entry.stepId === nodeToStep[condition.nodeId] &&
+          !superseded.has(entry.attemptId),
+      );
     const latest = visit?.outcomes.at(-1);
     const evidenceMatches = (condition.evidence ?? []).every((test) => {
       const record = latest?.evidence?.[test.field];

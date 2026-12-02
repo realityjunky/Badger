@@ -21,6 +21,8 @@ export type MappedNode = Pick<
   | "guardrails"
   | "decision"
   | "approvalRequirements"
+  | "returnCheckpoint"
+  | "nativeReopen"
   | "augmentations"
   | "satisfies"
   | "optional"
@@ -165,6 +167,28 @@ export function compileWorkflowMap(
       if (!Object.hasOwn(contract.nodes, id))
         throw new Error(`Map the executable behavior of ${id}`);
       const nodeContract = contract.nodes[id];
+      if (nodeContract.nativeReopen) {
+        const boundSkills = [
+          node.skillId,
+          ...occurrences
+            .filter(
+              ([, call]) =>
+                call.kind === "required-skill-call" && call.parent === id,
+            )
+            .map(([, call]) => call.skillId),
+        ];
+        if (
+          !pins.some(
+            (pin) =>
+              boundSkills.includes(pin.skillId) &&
+              pin.hash === nodeContract.nativeReopen!.skillHash,
+          )
+        )
+          throw new Error(
+            "Bind the native reopen to a Skill pinned by this occurrence or one of its required calls: " +
+              id,
+          );
+      }
       const { binding, callBindings, operations, ...behavior } = nodeContract;
       return {
         ...behavior,
@@ -201,6 +225,16 @@ export function compileWorkflowMap(
     .filter(([, route]) => !route.diagramOnly)
     .map(([id, route]) => {
       if (
+        route.operatorReturn &&
+        (route.kind !== "rework" ||
+          !Number.isSafeInteger(route.maxVisits) ||
+          route.maxVisits! < 1)
+      )
+        throw new Error(
+          "A mapped operator return requires a positive shared destination allowance: " +
+            id,
+        );
+      if (
         route.kind === "optional" &&
         !route.when &&
         !contract.nodes[route.from]?.decision?.choices.some(
@@ -213,6 +247,7 @@ export function compileWorkflowMap(
         );
       if (
         route.kind === "rework" &&
+        !route.operatorReturn &&
         !contract.cycles?.some(
           (cycle) =>
             cycle.maxInstances === route.maxVisits &&
@@ -235,6 +270,7 @@ export function compileWorkflowMap(
           from: route.from,
           to: route.to as string | null,
           condition: route.outcome ?? "success",
+          ...(route.operatorReturn && { maxReturns: route.maxVisits }),
           ...(route.when && { when: route.when }),
         },
       };
@@ -356,6 +392,13 @@ export function workflowMapFromPlan(
     used.add(id);
     routes[id] = {
       ...(matching?.[1] ?? { kind: "next" }),
+      ...(edge.maxReturns !== undefined && {
+        kind: "rework" as const,
+        operatorReturn: true,
+        maxVisits: edge.maxReturns,
+        diagramOnly: false,
+        condition: matching?.[1].condition ?? "Explicit scoped upstream return",
+      }),
       from: edge.from,
       to: edge.to,
       outcome: edge.condition,

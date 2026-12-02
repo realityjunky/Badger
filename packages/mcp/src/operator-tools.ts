@@ -14,6 +14,8 @@ import {
 } from "@realityjunky/badger";
 import {
   createWorkflowRuntime,
+  requestWorkflowUpstreamReview,
+  reopenWorkflowStage,
   validateWorkflowMachineVerification,
   workflowGateBinding,
   workflowContinuationRequiresRecovery as requiresRecovery,
@@ -1096,6 +1098,53 @@ export function operatorTools(
           await runs.capture(args);
         }
         return result(binding, continuation, args);
+      },
+      "operateRuns",
+      false,
+    ),
+    tool(
+      "request_upstream_review",
+      "Present the current native finding for an upstream return decision. Supply its episode-relative report path. The operator chooses the destination and new scope in Badger.",
+      { ...local, reportPath: z.string().min(1).max(1024) },
+      async (args) => {
+        const { binding } = await runs.binding(args);
+        let continuation;
+        try {
+          continuation = await requestWorkflowUpstreamReview(target(args), {
+            reportPath: args.reportPath,
+          });
+        } finally {
+          await runs.capture(args);
+        }
+        return result(binding, continuation, args);
+      },
+      "operateRuns",
+      false,
+    ),
+    tool(
+      "reopen_stage",
+      "Apply the pinned native reopen for the current operator-approved upstream return using the host's Python interpreter. A retry reuses the saved receipt.",
+      local,
+      async (args) => {
+        const { binding } = await runs.binding(args);
+        const interpreter =
+          process.env.BADGER_REOPEN_PYTHON ||
+          (process.platform === "win32" ? "python" : "python3");
+        const packageDirectory = path.join(
+          args.projectRoot,
+          ".badger",
+          "packages",
+          binding.packageHash,
+        );
+        const receipt = await reopenWorkflowStage(
+          target(args),
+          packageDirectory,
+          interpreter,
+        );
+        await runs.capture(args);
+        const current = await runtime.inspect(target(args));
+        if (!current) throw new Error("The local Run is missing");
+        return { receipt, ...result(binding, current, args) };
       },
       "operateRuns",
       false,

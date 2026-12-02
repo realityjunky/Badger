@@ -444,6 +444,7 @@ function parseDecisionReceipt(
   }
   const receipt = value as Record<string, unknown>;
   const keys = new Set([
+    "upstreamReturn",
     "runId",
     "revision",
     "resultingRevision",
@@ -557,6 +558,34 @@ function parseDecisionReceipt(
     receipt.scope === undefined
       ? undefined
       : parseDecisionScope(receipt.scope, `${label}.scope`);
+  const upstreamReturn =
+    receipt.upstreamReturn as WorkflowDecisionReceipt["upstreamReturn"];
+  if (
+    upstreamReturn !== undefined &&
+    (!upstreamReturn ||
+      typeof upstreamReturn !== "object" ||
+      !Number.isSafeInteger(upstreamReturn.remaining) ||
+      upstreamReturn.remaining < 0 ||
+      typeof upstreamReturn.destination !== "string" ||
+      !Array.isArray(upstreamReturn.supersededAttempts) ||
+      !upstreamReturn.supersededAttempts.every(
+        (attempt) => typeof attempt === "string",
+      ) ||
+      (upstreamReturn.spent !== undefined &&
+        (!upstreamReturn.spent ||
+          typeof upstreamReturn.spent !== "object" ||
+          Array.isArray(upstreamReturn.spent) ||
+          Object.values(upstreamReturn.spent).some(
+            (value) => !Number.isSafeInteger(value) || value < 0,
+          ))) ||
+      Object.keys(upstreamReturn).some(
+        (key) =>
+          !["remaining", "destination", "supersededAttempts", "spent"].includes(
+            key,
+          ),
+      ))
+  )
+    throw new Error(`Invalid Run state: ${label}.upstreamReturn`);
   return {
     runId: requiredJsonString(receipt.runId, "runId"),
     revision,
@@ -567,6 +596,7 @@ function parseDecisionReceipt(
     cycleId: cycleId as string | null,
     attemptId: requiredJsonString(receipt.attemptId, "attemptId"),
     choiceId: requiredJsonString(receipt.choiceId, "choiceId"),
+    ...(upstreamReturn && { upstreamReturn: structuredClone(upstreamReturn) }),
     reviewer: parseReviewerAttestation(receipt.reviewer, `${label}.reviewer`),
     inputs: parseDecisionScalarRecord(receipt.inputs, `${label}.inputs`),
     ...(receipt.rationale !== undefined

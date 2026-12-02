@@ -7,6 +7,7 @@ import {
   verifyWorkflowProtocol,
   verifyLocalCheckerResult,
   withCheckedLocalModule,
+  withLocalReturnBudget,
 } from "./workflow-runtime.mjs";
 
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -89,7 +90,9 @@ export async function runLocalChecker({
     );
     const executeNative = async (...values) => {
       await freshRun();
-      return host.executeNative(...values);
+      return withLocalReturnBudget(target, run, args.operation, () =>
+        host.executeNative(...values),
+      );
     };
     if (checker.dispatch)
       return withCheckedLocalModule(packageRoot, checker, (helpers) =>

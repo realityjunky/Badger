@@ -1,5 +1,5 @@
 // src/workflow-runtime/index.ts
-import { promises as fs16 } from "node:fs";
+import { promises as fs18 } from "node:fs";
 
 // src/workflow-runtime/local-checker.ts
 import { promises as fs3 } from "node:fs";
@@ -361,6 +361,21 @@ function stableValue(value) {
   }
   return value;
 }
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).map(([key, item]) => [key, canonicalize(item)])
+    );
+  }
+  return value;
+}
+function canonicalJson(value) {
+  return JSON.stringify(canonicalize(value));
+}
+function canonicalHash(value) {
+  return sha256(canonicalJson(value));
+}
 function slug(value) {
   return value.toLowerCase().replace(/[^a-z0-9._-]+/gu, "-").replace(/^-+|-+$/gu, "");
 }
@@ -396,7 +411,7 @@ async function withCheckedLocalModule(packageRoot, checker, invoke) {
 }
 
 // src/workflow-runtime/index.ts
-import path20 from "node:path";
+import path23 from "node:path";
 
 // src/engine/contained-atomic-write.ts
 import { randomUUID as randomUUID2 } from "crypto";
@@ -1044,39 +1059,39 @@ function createWorkflowFinding(input) {
     ...input.currentActionId !== void 0 ? { currentActionId: input.currentActionId } : {}
   };
 }
-function snapshotIncompleteFinding(message, path21) {
+function snapshotIncompleteFinding(message, path24) {
   return createWorkflowFinding({
     code: "snapshot-incomplete",
     severity: "error",
     message,
-    ...path21 ? { path: path21 } : {},
+    ...path24 ? { path: path24 } : {},
     requiredAction: "stop"
   });
 }
-function snapshotStorageFailedFinding(message, path21) {
+function snapshotStorageFailedFinding(message, path24) {
   return createWorkflowFinding({
     code: "snapshot-storage-failed",
     severity: "error",
     message,
-    ...path21 ? { path: path21 } : {},
+    ...path24 ? { path: path24 } : {},
     requiredAction: "stop"
   });
 }
-function snapshotUnsafeScopeFinding(message, path21) {
+function snapshotUnsafeScopeFinding(message, path24) {
   return createWorkflowFinding({
     code: "snapshot-unsafe-scope",
     severity: "error",
     message,
-    ...path21 ? { path: path21 } : {},
+    ...path24 ? { path: path24 } : {},
     requiredAction: "stop"
   });
 }
-function snapshotUnstableFinding(message, path21) {
+function snapshotUnstableFinding(message, path24) {
   return createWorkflowFinding({
     code: "snapshot-unstable",
     severity: "error",
     message,
-    ...path21 ? { path: path21 } : {},
+    ...path24 ? { path: path24 } : {},
     requiredAction: "stop"
   });
 }
@@ -1957,21 +1972,21 @@ function recoveryRequiredFinding(currentRevision, currentActionId, recoveryPath 
     ...currentActionId === void 0 ? {} : { currentActionId }
   });
 }
-function checkpointInvalidFinding(message, path21, severity = "error") {
+function checkpointInvalidFinding(message, path24, severity = "error") {
   return createWorkflowFinding({
     code: "checkpoint-invalid",
     severity,
     message,
-    path: path21,
+    path: path24,
     requiredAction: severity === "warning" ? "none" : "stop"
   });
 }
-function checkpointHistoryAmbiguousFinding(message, path21) {
+function checkpointHistoryAmbiguousFinding(message, path24) {
   return createWorkflowFinding({
     code: "checkpoint-history-ambiguous",
     severity: "error",
     message,
-    path: path21,
+    path: path24,
     requiredAction: "stop"
   });
 }
@@ -3816,16 +3831,16 @@ function compileWorkflowContentSnapshotPattern(pattern) {
     return epsilonClosure(tokens, positions, checkpoint)?.has(tokens.length) ?? false;
   };
 }
-function canonicalJson(value) {
+function canonicalJson2(value) {
   return `${JSON.stringify(stableValue(value), null, 2)}
 `;
 }
-function canonicalHash(value, tag) {
+function canonicalHash2(value, tag) {
   return sha256(`${tag}
 ${JSON.stringify(stableValue(value))}`);
 }
 function policyHashValue(policy) {
-  return canonicalHash(policy, WORKFLOW_CONTENT_SNAPSHOT_POLICY_HASH_TAG);
+  return canonicalHash2(policy, WORKFLOW_CONTENT_SNAPSHOT_POLICY_HASH_TAG);
 }
 function normalizedLimits(limits) {
   if (limits !== void 0) {
@@ -4491,7 +4506,7 @@ function parseWorkflowContentSnapshotManifest(value) {
     }
   }
   if (Buffer.byteLength(
-    canonicalJson({
+    canonicalJson2({
       schemaVersion: WORKFLOW_CONTENT_SNAPSHOT_SCHEMA_VERSION,
       kind: "workflow-content-snapshot",
       origin: "explicit",
@@ -4562,13 +4577,13 @@ function snapshotIdentityProjection(manifest) {
 }
 function hashWorkflowContentSnapshot(value) {
   const manifest = parseWorkflowContentSnapshotManifest(value);
-  return canonicalHash(
+  return canonicalHash2(
     snapshotIdentityProjection(manifest),
     WORKFLOW_CONTENT_SNAPSHOT_HASH_TAG
   );
 }
 function hashLegacyPhysicalWorkflowContentSnapshot(value) {
-  return canonicalHash(
+  return canonicalHash2(
     {
       schemaVersion: value.schemaVersion,
       kind: value.kind,
@@ -6277,7 +6292,7 @@ ${JSON.stringify(stableValue(value))}`
     } : {}
   });
   let manifest = buildManifest();
-  while (Buffer.byteLength(canonicalJson(manifest), "utf8") > policy.policy.limits.maxManifestBytes) {
+  while (Buffer.byteLength(canonicalJson2(manifest), "utf8") > policy.policy.limits.maxManifestBytes) {
     const compactable = omitted.findIndex(
       (omission) => !INTEGRITY_OMISSION_REASONS.has(omission.reason)
     );
@@ -6326,7 +6341,7 @@ async function captureWorkflowContentSnapshot(options) {
 async function stageWorkflowContentSnapshot(options) {
   const manifest = parseWorkflowContentSnapshotManifest(options.manifest);
   const reference = referenceFor(manifest);
-  const content = canonicalJson(manifest);
+  const content = canonicalJson2(manifest);
   try {
     const existing = await options.transition.read(
       reference.path,
@@ -11540,13 +11555,13 @@ async function readValidatedOperation(baseRoot, operation2, profile) {
   }
   return actual;
 }
-async function appendOperationEvent(runRoot, profile, transaction, operation2, type, phase, path21) {
+async function appendOperationEvent(runRoot, profile, transaction, operation2, type, phase, path24) {
   await appendTransactionEvent(
     runRoot,
     profile,
     transaction,
     type,
-    { phase, operationId: operation2.id, path: path21 },
+    { phase, operationId: operation2.id, path: path24 },
     operation2.id
   );
 }
@@ -13174,14 +13189,14 @@ function workflowVerifierSigningPayload(pin, receipt) {
   const {
     issuedAt: _issuedAt,
     verifierSignature: _signature,
-    ...binding
+    ...binding2
   } = receiptIdentityMaterial(receipt);
   return Buffer.from(
     JSON.stringify(
       stableValue({
         kind: "badger-workflow-verifier-result-v1",
         verifierSha256: pin.sha256,
-        ...binding
+        ...binding2
       })
     )
   );
@@ -13645,9 +13660,9 @@ async function stageWorkflowVerificationReceipt(options) {
     options.receipt,
     options.profile
   );
-  const path21 = receiptPath(receipt.receiptHash);
+  const path24 = receiptPath(receipt.receiptHash);
   const existingRaw = await options.transition.read(
-    path21,
+    path24,
     bounds.receiptBytes,
     RECEIPT_LABEL
   );
@@ -13668,7 +13683,7 @@ async function stageWorkflowVerificationReceipt(options) {
     return workflowVerificationReceiptReference(existing);
   }
   await options.transition.write(
-    path21,
+    path24,
     serializedReceipt(receipt),
     bounds.receiptBytes,
     RECEIPT_LABEL
@@ -13895,6 +13910,7 @@ function parseDecisionReceipt(value, index) {
   }
   const receipt = value;
   const keys = /* @__PURE__ */ new Set([
+    "upstreamReturn",
     "runId",
     "revision",
     "resultingRevision",
@@ -13985,6 +14001,17 @@ function parseDecisionReceipt(value, index) {
     verificationReceiptIds = [...receipt.verificationReceiptIds];
   }
   const scope = receipt.scope === void 0 ? void 0 : parseDecisionScope2(receipt.scope, `${label}.scope`);
+  const upstreamReturn = receipt.upstreamReturn;
+  if (upstreamReturn !== void 0 && (!upstreamReturn || typeof upstreamReturn !== "object" || !Number.isSafeInteger(upstreamReturn.remaining) || upstreamReturn.remaining < 0 || typeof upstreamReturn.destination !== "string" || !Array.isArray(upstreamReturn.supersededAttempts) || !upstreamReturn.supersededAttempts.every(
+    (attempt) => typeof attempt === "string"
+  ) || upstreamReturn.spent !== void 0 && (!upstreamReturn.spent || typeof upstreamReturn.spent !== "object" || Array.isArray(upstreamReturn.spent) || Object.values(upstreamReturn.spent).some(
+    (value2) => !Number.isSafeInteger(value2) || value2 < 0
+  )) || Object.keys(upstreamReturn).some(
+    (key) => !["remaining", "destination", "supersededAttempts", "spent"].includes(
+      key
+    )
+  )))
+    throw new Error(`Invalid Run state: ${label}.upstreamReturn`);
   return {
     runId: requiredJsonString(receipt.runId, "runId"),
     revision,
@@ -13995,6 +14022,7 @@ function parseDecisionReceipt(value, index) {
     cycleId,
     attemptId: requiredJsonString(receipt.attemptId, "attemptId"),
     choiceId: requiredJsonString(receipt.choiceId, "choiceId"),
+    ...upstreamReturn && { upstreamReturn: structuredClone(upstreamReturn) },
     reviewer: parseReviewerAttestation(receipt.reviewer, `${label}.reviewer`),
     inputs: parseDecisionScalarRecord(receipt.inputs, `${label}.inputs`),
     ...receipt.rationale !== void 0 ? { rationale: receipt.rationale } : {},
@@ -15004,6 +15032,228 @@ async function writeRunState(changeDir, state, options = {}) {
 
 // src/workflow-runtime/artifacts.ts
 import { promises as fs11 } from "node:fs";
+
+// src/workflow-runtime/upstream-return.ts
+function supersededWorkflowAttempts(runtime) {
+  return new Set(
+    runtime?.decisionReceipts.flatMap(
+      (receipt) => receipt.upstreamReturn?.supersededAttempts ?? []
+    ) ?? []
+  );
+}
+function downstream(protocol, start) {
+  const reachable = /* @__PURE__ */ new Set();
+  const pending = [start];
+  while (pending.length) {
+    const current = pending.pop();
+    if (reachable.has(current)) continue;
+    reachable.add(current);
+    const outgoing = protocol.edges.filter(
+      (edge) => edge.from === current && edge.condition === "success"
+    );
+    if (outgoing.length) {
+      for (const edge of outgoing)
+        if (edge.to && edge.maxReturns === void 0) pending.push(edge.to);
+    } else {
+      const node = protocol.nodes.find((candidate) => candidate.id === current);
+      for (const choice of node?.decision?.choices ?? []) {
+        const target = choice.to ?? choice.target ?? choice.transition;
+        if (target) pending.push(target);
+      }
+    }
+  }
+  return reachable;
+}
+function returnEdge(protocol, nodeId, choiceId) {
+  const choice = protocol.nodes.find((node) => node.id === nodeId)?.decision?.choices.find((item) => item.id === choiceId);
+  const destination = choice?.to ?? choice?.target ?? choice?.transition;
+  return protocol.edges.find(
+    (edge) => edge.from === nodeId && edge.to === destination && edge.maxReturns !== void 0
+  );
+}
+function remainingReturns(protocol, nodeId, choiceId, runtime) {
+  const edge = returnEdge(protocol, nodeId, choiceId);
+  if (!edge) return void 0;
+  return edge.maxReturns - (runtime?.decisionReceipts.filter(
+    (receipt) => receipt.upstreamReturn?.destination === edge.to
+  ).length ?? 0);
+}
+function upstreamReturnRecord(protocol, nodeToStep, runtime, nodeId, choiceId) {
+  const edge = returnEdge(protocol, nodeId, choiceId);
+  if (!edge?.to) return void 0;
+  const remaining = remainingReturns(protocol, nodeId, choiceId, runtime);
+  if (remaining < 1)
+    throw new Error("Upstream return allowance exhausted for " + edge.to);
+  const affected = new Set(
+    [...downstream(protocol, edge.to)].map((node) => nodeToStep[node])
+  );
+  const superseded = supersededWorkflowAttempts(runtime);
+  const origin = protocol.nodes.find(
+    (node) => node.returnCheckpoint?.gate === nodeId
+  );
+  let spent;
+  if (origin?.returnCheckpoint?.budget) {
+    const sourceVisit = [...runtime.visits].reverse().find(
+      (visit) => visit.stepId === nodeToStep[origin.id] && !superseded.has(visit.attemptId)
+    );
+    const source = sourceVisit?.outcomes.at(-1);
+    const usage = source?.evidence?.["upstream-budget"];
+    if (!recoveryCheckpoint(origin, source?.routing) || !usage || typeof usage !== "object" || Array.isArray(usage))
+      throw new Error(
+        "The current return checkpoint has no measured operation budget"
+      );
+    spent = Object.fromEntries(
+      origin.returnCheckpoint.budget.counters.map((counter) => {
+        const count = usage[counter.id];
+        if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
+          throw new Error("Invalid checkpoint operation count");
+        return [counter.id, count];
+      })
+    );
+  }
+  return {
+    destination: edge.to,
+    remaining: remaining - 1,
+    supersededAttempts: runtime.visits.filter(
+      (visit) => affected.has(visit.stepId) && !superseded.has(visit.attemptId)
+    ).map((visit) => visit.attemptId),
+    ...spent && { spent }
+  };
+}
+function validateUpstreamReturns(protocol) {
+  const edges = protocol.edges.filter((edge) => edge.maxReturns !== void 0);
+  for (const node of protocol.nodes) {
+    const native = node.nativeReopen;
+    if (!native) continue;
+    const pathIsSafe = (file) => typeof file === "string" && file.length <= 512 && file.split("/").every((segment) => /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/u.test(segment));
+    if (!edges.some((edge) => edge.to === node.id) || !/^[a-f0-9]{64}$/u.test(native.skillHash) || !pathIsSafe(native.entrypoint) || !native.entrypoint.endsWith(".py") || !protocol.outputSchemas.some(
+      (schema) => Object.hasOwn(schema.externalRoots ?? {}, native.root)
+    ) || !Array.isArray(native.absentPaths) || !native.absentPaths.length || native.absentPaths.length > 64 || !native.absentPaths.every(pathIsSafe) || native.fixedArtifacts !== void 0 && (!Array.isArray(native.fixedArtifacts) || native.fixedArtifacts.length > 32 || native.fixedArtifacts.some(
+      (id) => !protocol.outputSchemas.some(
+        (schema) => node.outputSchemas.includes(schema.id) && schema.artifacts.some(
+          (artifact) => artifact.required && id === schema.id + "." + artifact.id
+        )
+      ) || edges.some(
+        (edge) => edge.to === node.id && !protocol.nodes.find((source) => source.id === edge.from)?.decision?.scope?.artifacts?.some(
+          (ref) => ref.required && ref.id === id
+        )
+      )
+    )) || !pathIsSafe(native.settings?.path) || !Array.isArray(native.settings.flags) || !native.settings.flags.every(
+      (flag) => typeof flag === "string" && /^[A-Za-z][A-Za-z0-9_-]*$/u.test(flag)
+    ))
+      throw new Error(
+        "A native reopen needs a bounded return, pinned entry point and declared episode state: " + node.id
+      );
+  }
+  if (!edges.length) return;
+  if (!protocol.capabilities?.features.includes("bounded-returns") || !protocol.capabilities.features.includes("versioned-artifacts"))
+    throw new Error(
+      "Upstream returns require bounded-returns and versioned-artifacts"
+    );
+  const perDestination = /* @__PURE__ */ new Map();
+  for (const edge of edges) {
+    const source = protocol.nodes.find(
+      (node) => node.id === edge.from && !node.disabled
+    );
+    const decision = source?.decision;
+    const choice = decision?.choices.find(
+      (item) => (item.to ?? item.target ?? item.transition) === edge.to
+    );
+    if (edge.condition !== "success" || !edge.to || edge.to === edge.from || !Number.isSafeInteger(edge.maxReturns) || edge.maxReturns < 1 || !choice || !decision?.scope?.artifacts?.some((item) => item.required) || !decision.rationale?.required || !(choice.inputs ?? decision.inputs)?.fields.some(
+      (field) => field.id === "new-scope" && field.type === "string" && field.required
+    ) || !(decision.reviewer?.authorities?.length || decision.reviewer?.subjects?.length) || !downstream(protocol, edge.to).has(edge.from))
+      throw new Error(
+        "A bounded upstream return needs a scoped reviewer Decision, rationale, new scope and an upstream destination"
+      );
+    if (perDestination.has(edge.to) && perDestination.get(edge.to) !== edge.maxReturns)
+      throw new Error(
+        "All upstream returns to " + edge.to + " must share the same allowance"
+      );
+    perDestination.set(edge.to, edge.maxReturns);
+  }
+}
+function recoveryCheckpoint(node, routing) {
+  const checkpoint = node?.returnCheckpoint;
+  return checkpoint && routing?.[checkpoint.when.field] === checkpoint.when.equals ? checkpoint : void 0;
+}
+function checkpointProtocol(protocol, nodeId, checkpoint) {
+  return {
+    ...protocol,
+    nodes: protocol.nodes.map(
+      (node) => node.id !== nodeId ? node : {
+        ...node,
+        outputSchemas: [checkpoint.outputSchema],
+        guardrails: [],
+        requiredSkillCalls: [],
+        augmentations: []
+      }
+    )
+  };
+}
+function validateReturnCheckpoints(protocol) {
+  for (const node of protocol.nodes) {
+    const checkpoint = node.returnCheckpoint;
+    if (!checkpoint) continue;
+    const schema = protocol.outputSchemas.find(
+      (item) => item.id === checkpoint.outputSchema
+    );
+    const gate = protocol.nodes.find(
+      (item) => item.id === checkpoint.gate && !item.disabled
+    )?.decision;
+    const outgoing = protocol.edges.filter(
+      (edge) => edge.from === node.id && edge.condition === "success"
+    );
+    const matching = outgoing.filter(
+      (edge) => edge.when && !Array.isArray(edge.when) && typeof edge.when === "object" && "field" in edge.when && edge.when.field === checkpoint.when?.field && edge.when.equals === checkpoint.when?.equals
+    );
+    if (!schema || node.kind === "decision" || !gate || !gate.choices.length || !gate.choices.every(
+      (choice) => returnEdge(protocol, checkpoint.gate, choice.id)
+    ) || !protocol.capabilities?.features.includes("bounded-returns") || matching.length !== 1 || matching[0].to !== checkpoint.gate || node.outputSchemas.includes(checkpoint.outputSchema) || !schema.artifacts.length || !schema.artifacts.every(
+      (artifact) => artifact.required && artifact.lifetime === "run" && gate.scope?.artifacts?.some(
+        (ref) => ref.required && ref.id === schema.id + "." + artifact.id
+      )
+    ))
+      throw new Error(
+        "An upstream checkpoint must bind its current artifacts to a human return gate and a unique conditional transition"
+      );
+    const trigger = checkpoint.trigger;
+    if (trigger && (!schema.artifacts.some(
+      (item) => schema.id + "." + item.id === trigger.artifact
+    ) || !schema.artifacts.some(
+      (item) => schema.id + "." + item.id === trigger.logArtifact
+    ) || !trigger.resultKey || !trigger.passedKey || trigger.runnerChange && (!schema.artifacts.find((item) => schema.id + "." + item.id === trigger.artifact)?.paths.includes(trigger.runnerChange.path) || !protocol.outputSchemas.some(
+      (output) => output.artifacts.some(
+        (item) => output.id + "." + item.id === trigger.runnerChange.scopeArtifact
+      )
+    ))))
+      throw new Error(
+        "An upstream checkpoint trigger must name declared report, log and scope artifacts"
+      );
+    const budget = checkpoint.budget;
+    if (!budget) continue;
+    const log = schema.artifacts.find(
+      (artifact) => schema.id + "." + artifact.id === budget.logArtifact
+    );
+    const policy = protocol.nodes.find(
+      (item) => item.decision?.id === budget.decisionId
+    )?.decision;
+    const scopes = policy?.choices.flatMap(
+      (choice) => (choice.inputs ?? policy.inputs)?.fields.find(
+        (field) => field.id === budget.scopeInput && field.required
+      )?.values ?? []
+    );
+    if (!log || log.kind !== "file" || log.paths.length !== 1 || /[*?]/u.test(log.paths[0]) || !scopes?.length || !Array.isArray(budget.counters) || !budget.counters.length || budget.counters.length > 16 || new Set(budget.counters.map((counter) => counter.id)).size !== budget.counters.length || budget.counters.some(
+      (counter) => !counter.id || !Array.isArray(counter.present) || !counter.present.length || !Array.isArray(counter.absent) || !Array.isArray(counter.operations) || !counter.operations.length || !counter.limits || scopes.some(
+        (scope) => typeof scope !== "string" || !Number.isSafeInteger(counter.limits[scope]) || counter.limits[scope] < 1
+      )
+    ))
+      throw new Error(
+        "Upstream checkpoint requires a versioned log and a finite budget for each approved scope"
+      );
+  }
+}
+
+// src/workflow-runtime/artifacts.ts
 import path15 from "node:path";
 
 // src/workflow-runtime/artifact-receipts.ts
@@ -15835,6 +16085,8 @@ async function prepareWorkflowArtifactMutation(options) {
       (candidate) => candidate.id === versionId
     );
     if (!version) fail(`Workflow artifact version is unknown: ${versionId}`);
+    if (supersededWorkflowAttempts(runtime).has(version.producer.attemptId))
+      fail("Workflow artifact belongs to a superseded Attempt: " + versionId);
     if (version.artifactId !== declaration.artifactId) {
       fail(
         `Workflow artifact version ${versionId} does not belong to ${declaration.artifactId}`
@@ -15873,11 +16125,13 @@ async function prepareWorkflowArtifactMutation(options) {
 }
 function currentWorkflowArtifactVersions(runtime) {
   const current = {};
+  const superseded = supersededWorkflowAttempts(runtime);
   for (const selection2 of runtime?.artifactSelections ?? []) {
     const version = runtime?.artifactVersions?.find(
       (candidate) => candidate.id === selection2.versionId
     );
-    if (!version) continue;
+    if (!version || superseded.has(version.producer.attemptId) || superseded.has(selection2.attemptId))
+      continue;
     if (version.lifetime === "attempt" && version.scopeId !== runtime?.currentAttempt?.id || version.lifetime === "cycle" && version.scopeId !== runtime?.currentCycle?.id) {
       continue;
     }
@@ -16003,11 +16257,11 @@ function createCompletionPlan(node) {
     outputSchemas: [...node.outputSchemas],
     requiredSkillCalls: unique(
       node.requiredSkillCalls.map(
-        (binding) => `required-skill:${node.id}.${binding.skill}`
+        (binding2) => `required-skill:${node.id}.${binding2.skill}`
       )
     ),
     enforcedAugmentations: unique(
-      node.augmentations.filter((binding) => binding.enforcement !== "advisory").map((binding) => `augmentation:${node.id}.${binding.skill}`)
+      node.augmentations.filter((binding2) => binding2.enforcement !== "advisory").map((binding2) => `augmentation:${node.id}.${binding2.skill}`)
     ),
     guardrails: unique(
       node.guardrails.map(
@@ -16452,7 +16706,7 @@ function activeSuccessGraph(protocol) {
     [...active].map((nodeId) => [
       nodeId,
       transitionsFrom(protocol, nodeId).filter(
-        (transition) => transition.to !== null && activeIds.has(transition.to)
+        (transition) => transition.to !== null && transition.maxReturns === void 0 && activeIds.has(transition.to)
       )
     ])
   );
@@ -16830,13 +17084,21 @@ function resolveWorkflowCycleTransition(protocol, runId, runtime, transition, ne
   return next;
 }
 function maxWorkflowIterations(protocol) {
-  if (!protocol.cycles?.length) return Math.max(protocol.nodes.length, 1);
+  const allowances = new Map(
+    protocol.edges.filter((edge) => edge.maxReturns !== void 0).map((edge) => [edge.to, edge.maxReturns])
+  );
+  const passes = 1 + [...allowances.values()].reduce((sum, limit) => sum + limit, 0);
+  if (!protocol.cycles?.length)
+    return Math.min(
+      Number.MAX_SAFE_INTEGER,
+      Math.max(protocol.nodes.length, 1) * passes
+    );
   const analysis = cycleAnalysis(protocol);
   const cycleBudget = analysis.plans.reduce(
     (total, plan) => total + plan.definition.maxInstances,
     0
   );
-  const bound = Math.max(protocol.nodes.length, 1) * (cycleBudget + 1);
+  const bound = Math.max(protocol.nodes.length, 1) * (cycleBudget + 1) * passes;
   return Number.isSafeInteger(bound) ? bound : Number.MAX_SAFE_INTEGER;
 }
 function isRevisionedWorkflowProtocol(protocol) {
@@ -16845,6 +17107,8 @@ function isRevisionedWorkflowProtocol(protocol) {
   );
 }
 function validateRevisionedWorkflow(protocol) {
+  validateUpstreamReturns(protocol);
+  validateReturnCheckpoints(protocol);
   const active = activeNodes(protocol);
   cycleAnalysis(protocol);
   if (active.size === 0) return;
@@ -16994,6 +17258,16 @@ function resolveWorkflowTransition(protocol, nodeId, outcome, runtime, runId) {
       `Route blocker: no matching success transition from Node ${nodeId}`
     );
   }
+  if (selected.maxReturns !== void 0) {
+    if (outcome.kind !== "decision" || !outcome.choiceId || !outcome.reviewer || !outcome.scope?.artifacts.length || typeof outcome.inputs?.["new-scope"] !== "string" || !outcome.inputs["new-scope"].trim() || !outcome.rationale?.trim())
+      throw new WorkflowRouteResolutionError(
+        "Upstream return requires a current scoped human Decision and a new scope"
+      );
+    if ((remainingReturns(protocol, nodeId, outcome.choiceId, runtime) ?? 0) < 1)
+      throw new WorkflowRouteResolutionError(
+        "Upstream return allowance exhausted for " + selected.to
+      );
+  }
   return {
     next: selected.to,
     transition: selected,
@@ -17108,16 +17382,17 @@ async function workflowApprovalBlockers(runRoot, protocol, nodeToStep, nodeId, r
   const requirements = explicitRequirements ?? protocol.nodes.find(({ id }) => id === nodeId)?.approvalRequirements;
   if (!requirements) return [];
   const current = currentWorkflowArtifactVersions(runtime);
+  const superseded = supersededWorkflowAttempts(runtime);
   const versions = new Map(
     runtime?.artifactVersions.map((version) => [version.id, version])
   );
   const visits = new Map(
-    runtime?.visits.map((visit) => [visit.stepId, visit.attemptId])
+    runtime?.visits.filter((visit) => !superseded.has(visit.attemptId)).map((visit) => [visit.stepId, visit.attemptId])
   );
   if (runtime?.currentAttempt)
     visits.set(runtime.currentAttempt.stepId, runtime.currentAttempt.id);
   const receipts = new Map(
-    runtime?.decisionReceipts.map((receipt) => [receipt.decisionId, receipt])
+    runtime?.decisionReceipts.filter((receipt) => !superseded.has(receipt.attemptId)).map((receipt) => [receipt.decisionId, receipt])
   );
   const blockers = [];
   for (const { decisionId, choiceId, artifacts } of requirements) {
@@ -17152,6 +17427,11 @@ async function workflowApprovalBlockers(runRoot, protocol, nodeToStep, nodeId, r
 }
 async function choiceEligibilityBlockers(runRoot, protocol, nodeToStep, nodeId, choice, runtime) {
   const rule = choice.eligibility;
+  const allowance = remainingReturns(protocol, nodeId, choice.id, runtime);
+  if (allowance !== void 0 && allowance < 1)
+    return [
+      "Upstream return allowance exhausted for " + (choice.to ?? choice.target ?? choice.transition)
+    ];
   if (!rule) return [];
   const blockers = await workflowApprovalBlockers(
     runRoot,
@@ -17163,8 +17443,11 @@ async function choiceEligibilityBlockers(runRoot, protocol, nodeToStep, nodeId, 
     rule.approvals
   );
   const selected = currentWorkflowArtifactVersions(runtime);
+  const superseded = supersededWorkflowAttempts(runtime);
   for (const condition of rule.outcomes) {
-    const visit = runtime?.visits.slice().reverse().find((entry) => entry.stepId === nodeToStep[condition.nodeId]);
+    const visit = runtime?.visits.slice().reverse().find(
+      (entry) => entry.stepId === nodeToStep[condition.nodeId] && !superseded.has(entry.attemptId)
+    );
     const latest = visit?.outcomes.at(-1);
     const evidenceMatches = (condition.evidence ?? []).every((test) => {
       const record = latest?.evidence?.[test.field];
@@ -17603,7 +17886,8 @@ function evidenceReference(state, declaration, visit, outcome, value, required) 
   };
 }
 function nodeAllowsEvidence(protocol, nodeId, schemaId) {
-  return protocol.nodes.find((node) => node.id === nodeId)?.outputSchemas.includes(schemaId) ?? false;
+  const node = protocol.nodes.find((candidate) => candidate.id === nodeId);
+  return !!node && (node.outputSchemas.includes(schemaId) || node.returnCheckpoint?.outputSchema === schemaId);
 }
 function acceptedEvidenceReference(protocol, state, declaration, required, producer) {
   const runtime = state.workflowRuntime;
@@ -17614,7 +17898,9 @@ function acceptedEvidenceReference(protocol, state, declaration, required, produ
     )
   );
   const visits = [...runtime.visits].reverse();
+  const superseded = supersededWorkflowAttempts(runtime);
   for (const visit of visits) {
+    if (!producer && superseded.has(visit.attemptId)) continue;
     const nodeId = nodeByStep.get(visit.stepId);
     if (!nodeId || !nodeAllowsEvidence(protocol, nodeId, declaration.schemaId)) {
       continue;
@@ -17639,7 +17925,10 @@ function acceptedEvidenceReference(protocol, state, declaration, required, produ
   return void 0;
 }
 function artifactIsUsable(state, version) {
-  if (version.producer.runId !== state.runId) return false;
+  if (version.producer.runId !== state.runId || supersededWorkflowAttempts(state.workflowRuntime).has(
+    version.producer.attemptId
+  ))
+    return false;
   const currentCycleId = state.workflowRuntime?.currentCycle?.id ?? null;
   if (version.lifetime === "run") return version.scopeId === state.runId;
   if (version.lifetime === "cycle") return version.scopeId === currentCycleId;
@@ -17977,6 +18266,12 @@ async function validateWorkflowDecisionScopeSnapshot(runRoot, pkg, state, scope,
     );
   }
   for (const reference of scope.evidence ?? []) {
+    if (options.requireCurrentScope !== false && supersededWorkflowAttempts(state.workflowRuntime).has(
+      reference.producer.attemptId
+    ))
+      fail2(
+        "Decision evidence belongs to a superseded Attempt: " + reference.versionId
+      );
     validateEvidenceReference(pkg.runtime.protocol, state, reference);
   }
 }
@@ -18030,8 +18325,8 @@ function nodeSkillName(workflow, nodeId) {
 function nodeBindingSkills(node) {
   return [
     node.implementation.skill,
-    ...node.requiredSkillCalls.map((binding) => binding.skill),
-    ...node.augmentations.map((binding) => binding.skill)
+    ...node.requiredSkillCalls.map((binding2) => binding2.skill),
+    ...node.augmentations.map((binding2) => binding2.skill)
   ];
 }
 function compiledSkillIds(protocol, nodes) {
@@ -18042,11 +18337,11 @@ function compiledSkillIds(protocol, nodes) {
     ])
   ];
 }
-function bindingIsValid(binding, nodeId, label) {
-  if (!binding || typeof binding !== "object") {
+function bindingIsValid(binding2, nodeId, label) {
+  if (!binding2 || typeof binding2 !== "object") {
     throw new Error(`${nodeId}: ${label} must be an object`);
   }
-  if (typeof binding.skill !== "string" || binding.skill.length === 0) {
+  if (typeof binding2.skill !== "string" || binding2.skill.length === 0) {
     throw new Error(`${nodeId}: ${label} requires a Skill`);
   }
 }
@@ -18074,7 +18369,7 @@ function validateProtocolShape(protocol) {
   }
   if (protocol.capabilities !== void 0) {
     if (!protocol.capabilities || protocol.capabilities.version !== 3 || !Array.isArray(protocol.capabilities.features) || protocol.capabilities.features.some(
-      (feature) => feature !== "conditional-routing" && feature !== "revisioned-attempts" && feature !== "decision-nodes" && feature !== "bounded-cycles" && feature !== "versioned-artifacts"
+      (feature) => feature !== "conditional-routing" && feature !== "revisioned-attempts" && feature !== "decision-nodes" && feature !== "bounded-cycles" && feature !== "bounded-returns" && feature !== "versioned-artifacts"
     ) || !protocol.capabilities.features.includes("conditional-routing") || !protocol.capabilities.features.includes("revisioned-attempts")) {
       throw new Error("Workflow Protocol capabilities are invalid");
     }
@@ -18219,11 +18514,11 @@ function validateProtocolShape(protocol) {
         `Workflow Protocol Node ${node.id} guardrails must be an array`
       );
     }
-    for (const binding of node.requiredSkillCalls) {
-      bindingIsValid(binding, node.id, "required Skill call");
+    for (const binding2 of node.requiredSkillCalls) {
+      bindingIsValid(binding2, node.id, "required Skill call");
     }
-    for (const binding of node.augmentations) {
-      bindingIsValid(binding, node.id, "augmentation");
+    for (const binding2 of node.augmentations) {
+      bindingIsValid(binding2, node.id, "augmentation");
     }
     for (const guardrail of node.guardrails) {
       if (!guardrail || typeof guardrail !== "object" || typeof guardrail.id !== "string" || guardrail.id.length === 0 || typeof guardrail.label !== "string" || guardrail.label.length === 0) {
@@ -18933,9 +19228,9 @@ var WorkflowTransitionJournalPendingError = class extends Error {
   journal;
 };
 var WorkflowTransitionRecordConflictError = class extends Error {
-  constructor(path21) {
-    super(`Workflow transition record changed before journaling: ${path21}`);
-    this.path = path21;
+  constructor(path24) {
+    super(`Workflow transition record changed before journaling: ${path24}`);
+    this.path = path24;
     this.name = "WorkflowTransitionRecordConflictError";
   }
   path;
@@ -20882,19 +21177,19 @@ function canonical(value) {
   return `${JSON.stringify(stableValue(value), null, 2)}
 `;
 }
-function canonicalHash2(value) {
+function canonicalHash3(value) {
   return sha256(JSON.stringify(stableValue(value)));
 }
 function contentAddressHash(value) {
   if (isRecord14(value) && value.kind === "workflow-checkpoint-manifest") {
     const { manifestHash: _manifestHash, ...withoutHash } = value;
-    return canonicalHash2(withoutHash);
+    return canonicalHash3(withoutHash);
   }
   if (isRecord14(value) && value.kind === "workflow-checkpoint-record") {
     const { recordHash: _recordHash, ...withoutHash } = value;
-    return canonicalHash2(withoutHash);
+    return canonicalHash3(withoutHash);
   }
-  return canonicalHash2(value);
+  return canonicalHash3(value);
 }
 function contentIdentity(content) {
   if (content === null) return { exists: false, bytes: 0, sha256: null };
@@ -21751,7 +22046,7 @@ async function buildCheckpoint(options) {
   };
   const manifest = {
     ...manifestWithoutHash,
-    manifestHash: canonicalHash2(manifestWithoutHash)
+    manifestHash: canonicalHash3(manifestWithoutHash)
   };
   parseCheckpointManifest(manifest, bounds);
   const recordWithoutHash = {
@@ -21768,7 +22063,7 @@ async function buildCheckpoint(options) {
   };
   const record = {
     ...recordWithoutHash,
-    recordHash: canonicalHash2(recordWithoutHash)
+    recordHash: canonicalHash3(recordWithoutHash)
   };
   parseCheckpointRecord(record, bounds);
   return {
@@ -22872,6 +23167,13 @@ function decisionReceipt(pkg, state, outcome) {
   if (!outcome.decisionId || !outcome.choiceId || !outcome.reviewer) {
     throw new Error("Decision receipt fields are incomplete");
   }
+  const upstreamReturn = upstreamReturnRecord(
+    pkg.runtime.protocol,
+    identity.nodeToStep,
+    runtimeState,
+    nodeId,
+    outcome.choiceId
+  );
   return {
     runId: state.runId,
     revision: runtimeState.revision,
@@ -22882,6 +23184,7 @@ function decisionReceipt(pkg, state, outcome) {
     cycleId: attempt.cycleId,
     attemptId: attempt.id,
     choiceId: outcome.choiceId,
+    ...upstreamReturn && { upstreamReturn },
     reviewer: structuredClone(outcome.reviewer),
     inputs: structuredClone(outcome.inputs ?? {}),
     ...outcome.rationale !== void 0 ? { rationale: outcome.rationale } : {},
@@ -23971,6 +24274,521 @@ function resolveWorkflowStartLocation(options) {
     location: manualLocation(options.runRoot),
     runId: options.runId ?? randomUUID9()
   };
+}
+
+// src/workflow-runtime/native-reopen.ts
+import path21 from "node:path";
+import { execFile as execFile2 } from "node:child_process";
+import { promisify as promisify2 } from "node:util";
+
+// src/skill/identity.ts
+import { createHash as createHash6 } from "node:crypto";
+import { lstatSync, readFileSync, readdirSync, promises as fs16 } from "node:fs";
+import path20 from "node:path";
+var SKILL_IDENTITY_IGNORE = [
+  // Operating-system metadata
+  ".DS_Store",
+  "._*",
+  ".Spotlight-V100",
+  ".Trashes",
+  ".fseventsd",
+  ".TemporaryItems",
+  "Thumbs.db",
+  "desktop.ini",
+  // Editor state
+  ".idea",
+  ".vscode",
+  ".settings",
+  ".project",
+  ".classpath",
+  "*.swp",
+  "*.swo",
+  "*~",
+  ".#*",
+  // Interpreter and test caches
+  "__pycache__",
+  "*.pyc",
+  "*.pyo",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".ruff_cache"
+];
+function matchesPattern(name, pattern) {
+  const wildcard = pattern.indexOf("*");
+  if (wildcard === -1) return name === pattern;
+  const prefix = pattern.slice(0, wildcard);
+  const suffix = pattern.slice(wildcard + 1);
+  return name.length >= prefix.length + suffix.length && name.startsWith(prefix) && name.endsWith(suffix);
+}
+function isIgnoredSkillEntry(relativePath2) {
+  const segments = relativePath2.split("/");
+  const name = segments[segments.length - 1] ?? "";
+  return SKILL_IDENTITY_IGNORE.some(
+    (pattern) => pattern.includes("*") ? matchesPattern(name, pattern) : segments.includes(pattern)
+  );
+}
+function identitySkillFiles(files) {
+  return files.filter((file) => !isIgnoredSkillEntry(file.path)).sort((left, right) => compareText(left.path, right.path));
+}
+function compareText(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+function fileEntry(relativePath2, content) {
+  return {
+    path: relativePath2,
+    bytes: content.byteLength,
+    hash: createHash6("sha256").update(content).digest("hex")
+  };
+}
+function unsupportedSymbolicLink(relativePath2) {
+  return new Error(
+    `Skill package contains unsupported symbolic link: ${relativePath2}`
+  );
+}
+async function inventorySkill(root) {
+  const files = [];
+  async function walk(directory, relative) {
+    const entries = await fs16.readdir(directory, { withFileTypes: true });
+    for (const entry of entries.sort(
+      (left, right) => compareText(left.name, right.name)
+    )) {
+      const relativePath2 = relative ? `${relative}/${entry.name}` : entry.name;
+      const target = path20.join(directory, entry.name);
+      const stats = await fs16.lstat(target);
+      if (stats.isSymbolicLink()) throw unsupportedSymbolicLink(relativePath2);
+      if (stats.isDirectory()) await walk(target, relativePath2);
+      else if (stats.isFile())
+        files.push(fileEntry(relativePath2, await fs16.readFile(target)));
+      else
+        throw new Error(
+          `Skill package contains unsupported special file: ${relativePath2}`
+        );
+    }
+  }
+  await walk(path20.resolve(root), "");
+  return files.sort((left, right) => compareText(left.path, right.path));
+}
+function hashSkillIdentity(files) {
+  const hash4 = createHash6("sha256");
+  for (const file of identitySkillFiles(files)) {
+    hash4.update("file");
+    hash4.update("\0");
+    hash4.update(String(Buffer.byteLength(file.path)));
+    hash4.update("\0");
+    hash4.update(file.path);
+    hash4.update("\0");
+    hash4.update(String(file.bytes));
+    hash4.update("\0");
+    hash4.update(file.hash);
+    hash4.update("\0");
+  }
+  return hash4.digest("hex");
+}
+async function hashSkillSource(root) {
+  return hashSkillIdentity(await inventorySkill(root));
+}
+
+// src/workflow-runtime/native-reopen.ts
+var runProgram = promisify2(execFile2);
+function binding(state, node) {
+  if (!node.nativeReopen) return;
+  const runtime = state.workflowRuntime;
+  const attempt = runtime?.currentAttempt;
+  if (!runtime || !attempt) return;
+  const previous = runtime.visits.find(
+    (visit) => visit.visitOrdinal === attempt.visitOrdinal - 1
+  );
+  return runtime.decisionReceipts.find(
+    (receipt) => receipt.attemptId === previous?.attemptId && receipt.upstreamReturn?.destination === node.id
+  );
+}
+function savedPath(actionId2) {
+  return ".badger/upstream-native/" + canonicalHash(actionId2) + ".json";
+}
+async function readEntry(root, leaf) {
+  try {
+    return JSON.parse(
+      (await readProtectedProjectFile(root, leaf, 1024 * 1024, {
+        label: "Native reopen receipt"
+      })).bytes.toString("utf8")
+    );
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+async function nativeReopenBlocker(root, state, node, versions = []) {
+  const receipt = binding(state, node);
+  if (!receipt) return;
+  const saved = await readEntry(root, savedPath(receipt.actionId));
+  if (saved?.state !== "applied" || saved.authorization !== canonicalHash(receipt))
+    return "Apply the scoped native reopen before completing " + node.id;
+  for (const id of node.nativeReopen?.fixedArtifacts ?? []) {
+    const original = receipt.scope?.artifacts.find(
+      (reference) => reference.id === id
+    );
+    const updated = versions.find((version) => version.artifactId === id);
+    if (!original || updated?.contentHash !== original.contentHash)
+      return "A changed fixed input requires a new episode: " + id;
+  }
+}
+async function applyNativeReopen(root, state, protocol, packageRoot, interpreter) {
+  const node = protocol.nodes.find(
+    (candidate) => state.runtimeIdentity?.nodeToStep[candidate.id] === state.currentStep
+  );
+  const receipt = node && binding(state, node);
+  const native = node?.nativeReopen;
+  if (!receipt || !native || !state.pending)
+    throw new Error("No authorized native reopen for this action");
+  const episode = state.workflowRuntime.externalRoots?.[native.root];
+  if (!episode) throw new Error("Missing bound native episode directory");
+  const sourceRoot = path21.join(packageRoot, "sources", native.skillHash);
+  const source = await inspectProtectedProjectPath(
+    packageRoot,
+    "sources/" + native.skillHash + "/" + native.entrypoint,
+    { expected: "file", label: "Pinned native reopen entry" }
+  );
+  if (!source.exists || await hashSkillSource(sourceRoot) !== native.skillHash)
+    throw new Error("The native reopen Skill differs from its reviewed pin");
+  const directory = ".badger/upstream-native", leaf = savedPath(receipt.actionId);
+  await ensureProtectedProjectDirectory(root, directory, {
+    label: "Native reopen receipts"
+  });
+  const authorization = canonicalHash(receipt);
+  const previous = await readEntry(root, leaf);
+  if (previous && previous.authorization !== authorization)
+    throw new Error("Native reopen authorization changed");
+  if (previous?.state === "applied") return previous;
+  const observe = async () => {
+    const settings = JSON.parse(
+      (await readProtectedProjectFile(
+        episode,
+        native.settings.path,
+        4 * 1024 * 1024,
+        { label: "Native run settings" }
+      )).bytes.toString("utf8")
+    );
+    if (!settings.stages || typeof settings.stages !== "object" || Array.isArray(settings.stages))
+      throw new Error("Missing native stage dispositions");
+    const present = [];
+    for (const filename of native.absentPaths) {
+      const inspected = await inspectProtectedProjectPath(episode, filename, {
+        label: "Native stage result"
+      });
+      if (inspected.exists) present.push(filename);
+    }
+    const flags = native.settings.flags.filter(
+      (key) => Object.hasOwn(settings.stages, key)
+    );
+    return { present, flags };
+  };
+  const current = await observe();
+  if (!previous || current.present.length || current.flags.length) {
+    for (const reference of receipt.scope?.artifacts ?? []) {
+      const version = state.workflowRuntime.artifactVersions.find(
+        (item) => item.id === reference.versionId
+      );
+      if (!version || version.contentHash !== reference.contentHash)
+        throw new Error("Missing approved native reopen evidence");
+      await validateWorkflowArtifactVersion(root, protocol, version);
+    }
+  }
+  const save = (result2) => atomicWriteContainedText(
+    path21.join(root, leaf),
+    JSON.stringify(result2) + "\n",
+    { containedRoot: root, mode: 384 }
+  );
+  if (current.present.length || current.flags.length) {
+    if (previous && previous.before !== canonicalHash(current))
+      throw new Error(
+        "The interrupted native reopen partially changed the episode. Reconcile its saved native history before continuing."
+      );
+    await save({
+      state: "pending",
+      authorization,
+      before: canonicalHash(current)
+    });
+    await runProgram(
+      interpreter,
+      ["-B", source.target, "reopen", "--run", episode],
+      { cwd: episode, timeout: 12e4, maxBuffer: 1024 * 1024 }
+    );
+    const after = await observe();
+    if (after.present.length || after.flags.length)
+      throw new Error(
+        "Native reopen left active results or stage dispositions"
+      );
+  }
+  const result = {
+    state: "applied",
+    authorization,
+    runId: state.runId,
+    nodeId: node.id,
+    actionId: receipt.actionId,
+    attemptId: state.workflowRuntime.currentAttempt.id,
+    skillHash: native.skillHash
+  };
+  await save(result);
+  return result;
+}
+
+// src/workflow-runtime/return-evidence.ts
+import path22 from "node:path";
+import { promises as fs17 } from "node:fs";
+async function readReturnArtifact(root, protocol, runtime, id, relativePath2) {
+  const schema = protocol.outputSchemas.find(
+    (candidate) => candidate.artifacts.some((item) => candidate.id + "." + item.id === id)
+  );
+  const artifact = schema?.artifacts.find(
+    (item) => schema.id + "." + item.id === id
+  );
+  if (!schema || !artifact)
+    throw new Error("Undeclared upstream return artifact: " + id);
+  if (!artifactPathMatches(relativePath2, artifact.paths))
+    throw new Error(
+      "Upstream return evidence is outside its declared paths: " + id
+    );
+  const storage = artifactStorageRoot(
+    root,
+    runtime.externalRoots,
+    schema,
+    artifact
+  );
+  const inspected = await inspectProtectedProjectPath(storage, relativePath2, {
+    expected: "file",
+    label: "Scoped upstream recovery evidence"
+  });
+  const size = (await fs17.lstat(inspected.target)).size;
+  return (await readProtectedProjectFile(storage, relativePath2, Math.max(1, size), {
+    label: "Scoped upstream recovery evidence"
+  })).bytes;
+}
+async function validateReturnTrigger(root, protocol, state, checkpoint, versions) {
+  const trigger = checkpoint.trigger;
+  if (!trigger) return;
+  const runtime = state.workflowRuntime;
+  const artifact = versions.find(
+    (version) => version.artifactId === trigger.artifact
+  );
+  const log = versions.find(
+    (version) => version.artifactId === trigger.logArtifact
+  );
+  if (!artifact || !log)
+    throw new Error(
+      "The checkpoint needs a current triggering report and native log"
+    );
+  const read = async (version) => {
+    const bytes = await readReturnArtifact(
+      root,
+      protocol,
+      runtime,
+      version.artifactId,
+      version.path
+    );
+    if (sha256(bytes) !== version.contentHash)
+      throw new Error("The upstream evidence changed during capture");
+    return JSON.parse(bytes.toString("utf8"));
+  };
+  const report = await read(artifact);
+  if (trigger.runnerChange && artifact.path === trigger.runnerChange.path) {
+    const current = currentWorkflowArtifactVersions(runtime);
+    const scope = runtime.artifactVersions.find(
+      (version) => version.id === current[trigger.runnerChange.scopeArtifact]
+    );
+    if (!scope || !report || report.runId !== state.runId || report.attemptId !== runtime.currentAttempt?.id || report.actionId !== state.pending || report.revision !== runtime.revision || report.scopeVersion !== scope.id || report.scopeHash !== scope.contentHash || !report.observedRunner || typeof report.observedRunner !== "object" || Array.isArray(report.observedRunner))
+      throw new Error(
+        "The runner-change report must identify the current Run, action, Attempt and approved scope"
+      );
+    const approved = (await read(scope))[trigger.runnerChange.runnerKey];
+    if (!approved || canonicalHash(approved) === canonicalHash(report.observedRunner))
+      throw new Error("The measured runner still matches the approved scope");
+    return;
+  }
+  const entries = await read(log);
+  if (!report || report[trigger.passedKey] !== false || !Array.isArray(entries))
+    throw new Error(
+      "A current failing report in the native log is required for this return"
+    );
+  const reportHash = canonicalHash(report);
+  const seen = /* @__PURE__ */ new Set();
+  for (const entry of entries.reverse()) {
+    const result = entry?.[trigger.resultKey];
+    if (!result || typeof result[trigger.passedKey] !== "boolean") continue;
+    if (trigger.latestBy) {
+      const producer = entry[trigger.latestBy];
+      if (typeof producer !== "string" || seen.has(producer)) continue;
+      seen.add(producer);
+    }
+    if (canonicalHash(result) === reportHash) return;
+  }
+  throw new Error(
+    "A current failing report in the native log is required for this return"
+  );
+}
+async function recordRunnerChange(root, protocol, state, checkpoint, inspectRunner) {
+  const trigger = checkpoint.trigger;
+  const change = trigger?.runnerChange;
+  if (!change || !trigger)
+    throw new Error("This checkpoint has no declared runner-change report");
+  const runtime = state.workflowRuntime;
+  const versionId = currentWorkflowArtifactVersions(runtime)[change.scopeArtifact];
+  const scope = runtime.artifactVersions.find(
+    (version) => version.id === versionId
+  );
+  if (!scope) throw new Error("Missing current approved runner scope");
+  const bytes = await readReturnArtifact(
+    root,
+    protocol,
+    runtime,
+    scope.artifactId,
+    scope.path
+  );
+  if (sha256(bytes) !== scope.contentHash)
+    throw new Error("Approved runner scope changed");
+  const approved = JSON.parse(bytes.toString("utf8"))[change.runnerKey];
+  const observedRunner = await inspectRunner();
+  if (!approved || !observedRunner || typeof observedRunner !== "object" || Array.isArray(observedRunner) || !Object.keys(observedRunner).length || canonicalHash(approved) === canonicalHash(observedRunner))
+    throw new Error("A change to the measured runner is required");
+  const schema = protocol.outputSchemas.find(
+    (candidate) => candidate.id === checkpoint.outputSchema
+  );
+  const artifact = schema.artifacts.find(
+    (candidate) => schema.id + "." + candidate.id === trigger.artifact
+  );
+  const storage = artifactStorageRoot(
+    root,
+    runtime.externalRoots,
+    schema,
+    artifact
+  );
+  const directory = path22.posix.dirname(change.path);
+  if (directory !== ".")
+    await ensureProtectedProjectDirectory(storage, directory, {
+      label: "Runner-change report"
+    });
+  const report = {
+    runId: state.runId,
+    revision: runtime.revision,
+    attemptId: runtime.currentAttempt.id,
+    actionId: state.pending,
+    scopeVersion: scope.id,
+    scopeHash: scope.contentHash,
+    observedRunner
+  };
+  await atomicWriteContainedText(
+    path22.join(storage, change.path),
+    JSON.stringify(report) + "\n",
+    { containedRoot: storage, mode: 384 }
+  );
+  return change.path;
+}
+async function preserveReturnEvidence(root, protocol, runtime, versions) {
+  const directory = ".badger/upstream-return-evidence";
+  await ensureProtectedProjectDirectory(root, directory, {
+    label: "Upstream return evidence"
+  });
+  for (const versionId of versions) {
+    const version = runtime.artifactVersions.find(
+      (item) => item.id === versionId
+    );
+    if (!version)
+      throw new Error("Missing upstream Artifact Version " + versionId);
+    const bytes = await readReturnArtifact(
+      root,
+      protocol,
+      runtime,
+      version.artifactId,
+      version.path
+    );
+    if (sha256(bytes) !== version.contentHash)
+      throw new Error(
+        "Return evidence changed after the Decision was presented: " + version.artifactId
+      );
+    const leaf = directory + "/" + version.contentHash + ".base64";
+    const data = bytes.toString("base64");
+    try {
+      await atomicWriteContainedText(path22.join(root, leaf), data, {
+        containedRoot: root,
+        mode: 384,
+        exclusive: true
+      });
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      const previous = await readProtectedProjectFile(
+        root,
+        leaf,
+        Math.max(1, Buffer.byteLength(data)),
+        { label: "Saved upstream evidence" }
+      );
+      if (previous.bytes.toString("utf8") !== data)
+        throw new Error("Upstream evidence history changed");
+    }
+  }
+}
+async function measuredReturnBudget(root, protocol, runtime, checkpoint, version) {
+  const budget = checkpoint.budget;
+  if (!budget) return {};
+  const schema = protocol.outputSchemas.find(
+    (item) => item.id === checkpoint.outputSchema
+  );
+  const log = schema.artifacts.find(
+    (item) => schema.id + "." + item.id === budget.logArtifact
+  );
+  const bytes = await readReturnArtifact(
+    root,
+    protocol,
+    runtime,
+    budget.logArtifact,
+    log.paths[0]
+  );
+  if (version && (version.artifactId !== budget.logArtifact || version.contentHash !== sha256(bytes)))
+    throw new Error("Upstream recovery log changed");
+  const events = JSON.parse(bytes.toString("utf8"));
+  if (!Array.isArray(events) || events.some(
+    (event) => !event || typeof event !== "object" || Array.isArray(event)
+  ))
+    throw new Error("Invalid native operation log");
+  return Object.fromEntries(
+    budget.counters.map((counter) => [
+      counter.id,
+      events.filter(
+        (event) => counter.present.every((key) => Boolean(event[key])) && counter.absent.every((key) => !event[key])
+      ).length
+    ])
+  );
+}
+async function assertReturnBudget(root, protocol, state, nodeId, operation2) {
+  const checkpoint = protocol.nodes.find(
+    (node) => node.id === nodeId
+  )?.returnCheckpoint;
+  const budget = checkpoint?.budget;
+  const runtime = state.workflowRuntime;
+  if (!checkpoint || !budget || !runtime) return;
+  const superseded = supersededWorkflowAttempts(runtime);
+  const approval = [...runtime.decisionReceipts].reverse().find(
+    (receipt) => receipt.decisionId === budget.decisionId && !superseded.has(receipt.attemptId)
+  );
+  const scope = approval?.inputs[budget.scopeInput];
+  if (typeof scope !== "string")
+    throw new Error("New scoped approval is required before checking");
+  const measured = await measuredReturnBudget(
+    root,
+    protocol,
+    runtime,
+    checkpoint
+  );
+  for (const counter of budget.counters) {
+    const prior = runtime.decisionReceipts.filter((receipt) => receipt.nodeId === checkpoint.gate).reduce(
+      (sum, receipt) => sum + (receipt.upstreamReturn?.spent?.[counter.id] ?? 0),
+      0
+    );
+    const limit = counter.limits[scope];
+    const next = typeof operation2 === "string" && counter.operations.includes(operation2) ? 1 : 0;
+    if (!Number.isSafeInteger(limit) || prior + measured[counter.id] + next > limit)
+      throw new Error(
+        "Native " + counter.id + " budget exhausted for the approved scope"
+      );
+  }
 }
 
 // src/workflow-runtime/index.ts
@@ -25205,7 +26023,9 @@ async function eligibleDecisionAction(runRoot, protocol, state, identity, action
   const node = protocol.nodes.find(
     (candidate) => candidate.id === currentNode(state, identity, action)
   );
-  if (!node?.decision || node.decision.id !== action.decisionId || !node.decision.choices.some((choice) => choice.eligibility))
+  if (!node?.decision || node.decision.id !== action.decisionId || !node.decision.choices.some(
+    (choice) => choice.eligibility || returnEdge(protocol, node.id, choice.id)
+  ))
     return action;
   const visible = /* @__PURE__ */ new Set();
   for (const choice of node.decision.choices) {
@@ -25277,7 +26097,9 @@ async function continuation(result, identity, context) {
     ),
     execution: structuredClone(identity),
     decisionReceipts: boundProjectedLedger(
-      runtimeState?.decisionReceipts ?? []
+      runtimeState?.decisionReceipts.filter(
+        (receipt) => receipt.upstreamReturn || !supersededWorkflowAttempts(runtimeState).has(receipt.attemptId)
+      ) ?? []
     ),
     verificationReceipts: boundProjectedLedger(
       runtimeState?.verificationReceipts ?? []
@@ -25422,7 +26244,10 @@ async function projectedOutcomes(location, state, identity) {
       status: outcomeStatus,
       at: event.timestamp
     });
-    if (outcomeStatus !== "succeeded") continue;
+    if (outcomeStatus !== "succeeded" || typeof event.data.action.attemptId === "string" && supersededWorkflowAttempts(state.workflowRuntime).has(
+      event.data.action.attemptId
+    ))
+      continue;
     if (!completedNodes.includes(node)) completedNodes.push(node);
     const outcomeEvidence = event.data.outcome.evidence;
     evidence[node] = isRecord15(outcomeEvidence) ? structuredClone(outcomeEvidence) : {};
@@ -25595,13 +26420,13 @@ async function listWorkflowRuns(projectRoot) {
       "Workflow Run registry project root must be a non-empty string"
     );
   }
-  const root = path20.resolve(projectRoot);
+  const root = path23.resolve(projectRoot);
   const registry = await inspectProtectedProjectPath(root, ".badger/runs", {
     label: "Workflow Run registry",
     expected: "directory"
   });
   if (!registry.exists) return [];
-  const entries = await fs16.readdir(registry.target, { withFileTypes: true });
+  const entries = await fs18.readdir(registry.target, { withFileTypes: true });
   entries.sort(
     (left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   );
@@ -25665,7 +26490,7 @@ async function writeWorkflowStateProjection(target, projection) {
         continue;
       }
     }
-    const parent = path20.posix.dirname(relativePath2);
+    const parent = path23.posix.dirname(relativePath2);
     if (parent !== ".") {
       await ensureProtectedProjectDirectory(projectRoot, parent, { label });
       inspection = await inspectProtectedProjectPath(
@@ -26012,6 +26837,27 @@ async function verifyStoredPackage(runRoot, state) {
       throw new Error("WorkflowRuntime Decision Receipt Cycle is invalid");
     }
     validateReviewer(receipt.reviewer, node.decision.reviewer);
+    if (receipt.upstreamReturn || returnEdge(pkg.runtime.protocol, node.id, receipt.choiceId)) {
+      const runtime = state.workflowRuntime;
+      const history = {
+        ...runtime,
+        visits: runtime.visits.filter(
+          (item) => item.visitOrdinal <= visit.visitOrdinal
+        ),
+        decisionReceipts: runtime.decisionReceipts.filter(
+          (item) => item.resultingRevision <= receipt.revision
+        )
+      };
+      const expected = upstreamReturnRecord(
+        pkg.runtime.protocol,
+        identity.nodeToStep,
+        history,
+        node.id,
+        receipt.choiceId
+      );
+      if (!expected || !sameStableValue4(expected, receipt.upstreamReturn) || !receipt.scope?.artifacts.length || !receipt.rationale?.trim() || typeof receipt.inputs["new-scope"] !== "string" || !receipt.inputs["new-scope"].trim())
+        throw new Error("Invalid scoped upstream return receipt");
+    }
     validateDecisionInputSchema2(
       choice.inputs ?? node.decision.inputs ?? { type: "object", fields: [] },
       receipt.inputs
@@ -26033,6 +26879,24 @@ async function verifyStoredPackage(runRoot, state) {
         { requireCurrentScope: false, verifyArtifactContent: false }
       );
     }
+  }
+  if (pkg.runtime.protocol.edges.some((edge) => edge.maxReturns !== void 0)) {
+    const trajectory = await readTrajectory(
+      runRoot,
+      state.trajectoryRef,
+      durabilityReadOptions(state, "trajectoryBytes")
+    );
+    const recorded = trajectory.filter((event) => {
+      const outcome = event.data.outcome;
+      return event.type === "action_completed" && isRecord15(outcome) && outcome.kind === "decision" && typeof outcome.nodeId === "string" && typeof outcome.choiceId === "string" && returnEdge(pkg.runtime.protocol, outcome.nodeId, outcome.choiceId);
+    }).map((event) => event.data.decisionReceipt);
+    const receipts = state.workflowRuntime?.decisionReceipts.filter(
+      (receipt) => receipt.upstreamReturn
+    ) ?? [];
+    if (!sameStableValue4(receipts, recorded))
+      throw new Error(
+        "Upstream return receipts do not match the Run trajectory"
+      );
   }
   return { identity, package: pkg };
 }
@@ -26477,6 +27341,16 @@ async function previewWorkflowFinalization(target) {
       profile
     });
   });
+}
+function returnCheckpointFor(prepared, submission) {
+  if (isDecisionSubmission(submission) || submission.status !== "succeeded")
+    return void 0;
+  return recoveryCheckpoint(
+    prepared.verified.package.runtime.protocol.nodes.find(
+      (node) => node.id === prepared.node
+    ),
+    submission.routing
+  );
 }
 function stringValues(value) {
   return Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : [];
@@ -27015,6 +27889,9 @@ function engineOutcome(prepared, submission, artifactMutation, repairFailure, ar
     delete evidence.verificationReceipts;
     delete evidence.verificationReceiptIds;
     delete evidence.artifactReceipts;
+    delete evidence["upstream-budget"];
+    if (prepared.checkpointSpend)
+      evidence["upstream-budget"] = structuredClone(prepared.checkpointSpend);
     if (artifactReceipts.length > 0)
       evidence.artifactReceipts = structuredClone(artifactReceipts);
     return {
@@ -27096,13 +27973,23 @@ async function validateCompletion(prepared, submission, mutation) {
   if (isDecisionSubmission(submission) || submission.status !== "succeeded" || !prepared.node) {
     return { blockers: [], artifactReceipts: [] };
   }
-  const workflowNode = prepared.verified.package.runtime.protocol.nodes.find(
+  const originalProtocol = prepared.verified.package.runtime.protocol;
+  const checkpoint = returnCheckpointFor(prepared, submission);
+  const activeProtocol = checkpoint ? checkpointProtocol(originalProtocol, prepared.node, checkpoint) : originalProtocol;
+  const workflowNode = activeProtocol.nodes.find(
     (candidate) => candidate.id === prepared.node
   );
   if (!workflowNode) {
     throw new Error(`WorkflowRuntime Node is missing: ${prepared.node}`);
   }
-  const plan = prepared.verified.package.runtime.completionPlans?.[prepared.node] ?? createCompletionPlan(workflowNode);
+  const nativeBlocker = await nativeReopenBlocker(
+    prepared.location.runRoot,
+    prepared.verified.state,
+    workflowNode,
+    mutation?.versions
+  );
+  if (nativeBlocker) return { blockers: [nativeBlocker], artifactReceipts: [] };
+  const plan = checkpoint ? createCompletionPlan(workflowNode) : prepared.verified.package.runtime.completionPlans?.[prepared.node] ?? createCompletionPlan(workflowNode);
   if (JSON.stringify(stableValue(plan)) !== JSON.stringify(stableValue(createCompletionPlan(workflowNode)))) {
     throw new Error(
       `WorkflowRuntime completion plan does not match Node: ${prepared.node}`
@@ -27127,10 +28014,16 @@ async function validateCompletion(prepared, submission, mutation) {
   const attempt = state.workflowRuntime?.currentAttempt;
   return validateSuccessfulSubmission(
     prepared.location.runRoot,
-    prepared.verified.package.runtime.protocol,
+    activeProtocol,
     workflowNode,
     plan,
-    submission,
+    checkpoint && prepared.checkpointSpend ? {
+      ...submission,
+      evidence: {
+        ...submission.evidence,
+        "upstream-budget": prepared.checkpointSpend
+      }
+    } : submission,
     {
       satisfiedGuardrails,
       externalRoots: state.workflowRuntime?.externalRoots,
@@ -27228,19 +28121,65 @@ async function artifactMutationForSubmission(prepared, submission) {
     } : { blockers: [] };
   }
   try {
-    return {
-      mutation: await prepareWorkflowArtifactMutation({
-        runRoot: prepared.location.runRoot,
-        protocol: prepared.verified.package.runtime.protocol,
-        state: prepared.verified.state,
-        nodeId: prepared.node,
-        actionId: prepared.pending.id,
-        attemptStartedAt: await receiptAttemptStartedAt(prepared),
-        ...submission.artifacts ? { artifacts: submission.artifacts } : {},
-        ...submission.artifactVersions ? { artifactVersions: submission.artifactVersions } : {}
-      }),
-      blockers: []
-    };
+    const original = prepared.verified.package.runtime.protocol;
+    const checkpoint = returnCheckpointFor(prepared, submission);
+    if (checkpoint && Object.keys(submission.artifactVersions ?? {}).length)
+      return {
+        blockers: [
+          "An upstream checkpoint requires fresh evidence from this Attempt"
+        ]
+      };
+    const mutation = await prepareWorkflowArtifactMutation({
+      runRoot: prepared.location.runRoot,
+      protocol: checkpoint ? checkpointProtocol(original, prepared.node, checkpoint) : original,
+      state: prepared.verified.state,
+      nodeId: prepared.node,
+      actionId: prepared.pending.id,
+      attemptStartedAt: await receiptAttemptStartedAt(prepared),
+      ...submission.artifacts ? { artifacts: submission.artifacts } : {},
+      ...submission.artifactVersions ? { artifactVersions: submission.artifactVersions } : {}
+    });
+    if (checkpoint?.budget) {
+      const log = mutation.versions.find(
+        (version) => version.artifactId === checkpoint.budget.logArtifact
+      );
+      if (!log)
+        return {
+          blockers: [
+            "An upstream checkpoint requires the native operation log"
+          ]
+        };
+      prepared.checkpointSpend = await measuredReturnBudget(
+        prepared.location.runRoot,
+        original,
+        prepared.verified.state.workflowRuntime,
+        checkpoint,
+        log
+      );
+    }
+    if (checkpoint?.trigger) {
+      const expectedHash = submission.evidence?.["upstream-trigger-hash"];
+      if (expectedHash !== void 0 && mutation.versions.find(
+        (version) => version.artifactId === checkpoint.trigger.artifact
+      )?.contentHash !== expectedHash)
+        return {
+          blockers: [
+            "The triggering report changed before its checkpoint was recorded"
+          ]
+        };
+      try {
+        await validateReturnTrigger(
+          prepared.location.runRoot,
+          original,
+          prepared.verified.state,
+          checkpoint,
+          mutation.versions
+        );
+      } catch (error) {
+        return { blockers: [error.message] };
+      }
+    }
+    return { mutation, blockers: [] };
   } catch (error) {
     if (error instanceof WorkflowArtifactValidationError) {
       return { blockers: [...error.blockers] };
@@ -27387,6 +28326,11 @@ function receiptIdsForRequirement(refs, requirement, submittedIds) {
 async function verificationMutationForSubmission(prepared, submission, artifactMutation) {
   if (isWorkflowRepairAction(prepared.pending)) return { blockers: [] };
   const input = normalizedVerificationSubmission(submission);
+  if (returnCheckpointFor(prepared, submission)) {
+    return {
+      blockers: input.proposals.length || input.receiptIds.length ? ["An upstream checkpoint cannot also submit terminal verification"] : []
+    };
+  }
   const submissionSucceeded = isDecisionSubmission(submission) || submission.status === "succeeded";
   if (input.proposals.length === 0 && input.receiptIds.length === 0) {
     const node2 = prepared.verified.package.runtime.protocol.nodes.find(
@@ -28085,6 +29029,13 @@ async function verifyLocalCheckerResult(target, packageRoot, requirementId, inpu
   const location = resolveWorkflowRunLocation(target);
   const verified = await verifyStoredRun(location);
   const current = await continuationFromVerifiedRun(verified, location.runRoot);
+  if (current.currentNode)
+    await assertReturnBudget(
+      location.runRoot,
+      verified.package.runtime.protocol,
+      verified.state,
+      current.currentNode
+    );
   const node = verified.package.runtime.protocol.nodes.find(
     (item) => item.id === current.currentNode
   );
@@ -28136,6 +29087,136 @@ async function verifyLocalCheckerResult(target, packageRoot, requirementId, inpu
     )
   );
   return { ...result, verification };
+}
+async function requestWorkflowUpstreamReview(target, input) {
+  const location = resolveWorkflowRunLocation(target);
+  const before = await verifyStoredRun(location);
+  const submission = await withWorkflowRunLock(
+    location,
+    "workflow.submit",
+    before.identity.durabilityProfile,
+    async () => {
+      const current = await verifyStoredRun(location);
+      const protocol = current.package.runtime.protocol;
+      const node = protocol.nodes.find(
+        (item) => current.identity.nodeToStep[item.id] === current.pending?.stepId
+      );
+      const checkpoint = node?.returnCheckpoint;
+      if (!node || !checkpoint?.trigger || current.pending?.type !== "invoke_skill" || before.pending?.id !== current.pending.id || before.state.workflowRuntime?.revision !== current.state.workflowRuntime?.revision)
+        throw new Error("No current action with an upstream review checkpoint");
+      const runtime = current.state.workflowRuntime;
+      const approvals = await workflowApprovalBlockers(
+        location.runRoot,
+        protocol,
+        current.identity.nodeToStep,
+        node.id,
+        runtime
+      );
+      if (approvals.length) throw new Error(approvals.join("\n"));
+      const reportPath = "reportPath" in input ? input.reportPath : await recordRunnerChange(
+        location.runRoot,
+        protocol,
+        current.state,
+        checkpoint,
+        input.inspectRunner
+      );
+      const schema = protocol.outputSchemas.find(
+        (item) => item.id === checkpoint.outputSchema
+      );
+      const artifacts = Object.fromEntries(
+        schema.artifacts.map((artifact) => {
+          if (schema.id + "." + artifact.id === checkpoint.trigger.artifact)
+            return [artifact.id, reportPath];
+          if (artifact.paths.length !== 1 || /[*?]/u.test(artifact.paths[0]))
+            throw new Error(
+              "Submit the exact checkpoint artifact paths for this Node"
+            );
+          return [artifact.id, artifact.paths[0]];
+        })
+      );
+      const report = await readReturnArtifact(
+        location.runRoot,
+        protocol,
+        runtime,
+        checkpoint.trigger.artifact,
+        reportPath
+      );
+      return {
+        kind: "machine",
+        status: "succeeded",
+        runId: current.state.runId,
+        revision: runtime.revision,
+        actionId: current.pending.id,
+        nodeId: node.id,
+        attemptId: runtime.currentAttempt.id,
+        cycleId: runtime.currentAttempt.cycleId,
+        execution: current.identity,
+        artifacts,
+        evidence: { "upstream-trigger-hash": sha256(report) },
+        routing: { [checkpoint.when.field]: checkpoint.when.equals },
+        summary: "Request a scoped operator decision on the current upstream finding."
+      };
+    }
+  );
+  return createWorkflowRuntime().submit(target, submission);
+}
+async function reopenWorkflowStage(target, packageRoot, interpreter) {
+  const location = resolveWorkflowRunLocation(target);
+  const before = await verifyStoredRun(location);
+  return withWorkflowRunLock(
+    location,
+    "workflow.submit",
+    before.identity.durabilityProfile,
+    async () => {
+      const current = await verifyStoredRun(location);
+      if (!current.pending || current.pending.type !== "invoke_skill" || !before.pending || current.pending.id !== before.pending.id || current.state.workflowRuntime?.revision !== before.state.workflowRuntime?.revision)
+        throw new Error("The native reopen action changed");
+      const installed = JSON.parse(
+        (await readProtectedProjectFile(
+          packageRoot,
+          "reference/workflow-protocol.json",
+          WORKFLOW_DURABILITY_MAX_RECORD_BYTES,
+          { label: "Installed workflow protocol" }
+        )).bytes.toString("utf8")
+      );
+      const installedIdentity = await verifyWorkflowProtocol(installed);
+      if (installedIdentity.protocolHash !== current.identity.protocolHash)
+        throw new Error("Installed workflow differs from this Run");
+      return applyNativeReopen(
+        location.runRoot,
+        current.state,
+        current.package.runtime.protocol,
+        packageRoot,
+        interpreter
+      );
+    }
+  );
+}
+async function withLocalReturnBudget(target, expected, operation2, work) {
+  const location = resolveWorkflowRunLocation(target);
+  const before = await verifyStoredRun(location);
+  const node = before.package.runtime.protocol.nodes.find(
+    (item) => item.id === expected.currentNode
+  );
+  if (!node?.returnCheckpoint?.budget) return work();
+  return withWorkflowRunLock(
+    location,
+    "workflow.submit",
+    before.identity.durabilityProfile,
+    async () => {
+      const current = await verifyStoredRun(location);
+      if (current.state.runId !== expected.runId || current.state.workflowRuntime?.revision !== expected.revision || current.pending?.id !== expected.pendingAction?.id || current.state.workflowRuntime?.currentAttempt?.id !== expected.attemptId || !sameExecutionIdentity(current.identity, expected.execution))
+        throw new Error("The native operation belongs to a superseded action");
+      await assertReturnBudget(
+        location.runRoot,
+        current.package.runtime.protocol,
+        current.state,
+        node.id,
+        operation2
+      );
+      return work();
+    }
+  );
 }
 async function verifyWorkflowProtocol(protocol) {
   const compiled = await compileWorkflow(protocol);
@@ -29206,10 +30287,26 @@ function createWorkflowRuntime() {
                   resolver: resolverForPackage(),
                   outcome,
                   prepareAction: prepareWorkflowActionForLocation(location),
-                  prepareOutcome: prepareVerificationReceiptRecords(
-                    mutation,
-                    prepared.verified.identity.durabilityProfile
-                  ),
+                  prepareOutcome: async (...args) => {
+                    if (isDecisionSubmission(submission) && prepared.node && returnEdge(
+                      prepared.verified.package.runtime.protocol,
+                      prepared.node,
+                      submission.choiceId
+                    )) {
+                      await preserveReturnEvidence(
+                        prepared.location.runRoot,
+                        prepared.verified.package.runtime.protocol,
+                        prepared.verified.state.workflowRuntime,
+                        prepared.pending.scope.artifacts.map(
+                          (ref) => ref.versionId
+                        )
+                      );
+                    }
+                    await prepareVerificationReceiptRecords(
+                      mutation,
+                      prepared.verified.identity.durabilityProfile
+                    )?.(...args);
+                  },
                   revisionFence: () => assertRevisionFence(prepared.location, claimInput),
                   revisionStateFence: () => assertRevisionFence(prepared.location, claimInput, false),
                   ...finalizationPreparation ? { prepareFinalization: finalizationPreparation } : {}
@@ -29448,6 +30545,8 @@ export {
   projectWorkflowState,
   readWorkflowRunReport,
   recoverWorkflowRun,
+  reopenWorkflowStage,
+  requestWorkflowUpstreamReview,
   resumeWorkflowRun,
   startWorkflowRun,
   submitWorkflowRun,
@@ -29456,6 +30555,7 @@ export {
   verifyLocalCheckerResult,
   verifyWorkflowProtocol,
   withCheckedLocalModule,
+  withLocalReturnBudget,
   workflowGateBinding,
   workflowGatePolicy,
   writeWorkflowStateProjection
