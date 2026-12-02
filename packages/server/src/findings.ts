@@ -1402,7 +1402,26 @@ export async function dispatchFindingWork(
               job.context_bundle.planning?.basePlanVersionId ===
                 current.bundle.planning?.basePlanVersionId)
           );
-        if (job.kind === "implement-finding")
+        if (job.kind === "implement-finding") {
+          if (draftFromSession && value.observationId) {
+            const selected = view.observations.find(
+              (observation) =>
+                observation.id === value.observationId &&
+                observation.finding_ids.includes(item.id),
+            );
+            const covered = job.context_bundle.findingWork?.observations.some(
+              (observation) =>
+                observation.id === selected?.id ||
+                (observation.finding.problem === selected?.finding.problem &&
+                  observation.finding.fix === selected?.finding.fix),
+            );
+            if (
+              selected &&
+              !covered &&
+              new Date(selected.reported_at) > new Date(job.created_at)
+            )
+              return false;
+          }
           return (
             item.status === "awaiting-evidence" ||
             item.status === "verified" ||
@@ -1413,6 +1432,7 @@ export async function dispatchFindingWork(
                   ?.hash,
             )
           );
+        }
         return (
           job.kind === "verify-finding" &&
           item.status === "verified" &&
@@ -1610,6 +1630,11 @@ export async function dispatchFindingWork(
       kind,
       subjectHash,
       tasks,
+      ...(draftFromSession &&
+        kind === "implement-finding" &&
+        typeof value.observationId === "string" && {
+          observationId: value.observationId,
+        }),
       prerequisiteEvidence,
       ...(verifier && { verifier }),
     });

@@ -1,11 +1,18 @@
 // src/workflow-runtime/index.ts
-import { promises as fs15 } from "node:fs";
-import path19 from "node:path";
+import { promises as fs16 } from "node:fs";
 
-// src/engine/contained-atomic-write.ts
-import { randomUUID } from "crypto";
+// src/workflow-runtime/local-checker.ts
+import { promises as fs3 } from "node:fs";
+import { tmpdir } from "node:os";
+import path3 from "node:path";
+import { pathToFileURL } from "node:url";
+
+// src/engine/protected-project-path.ts
+import { promises as fs2 } from "fs";
+import path2 from "path";
+
+// src/engine/race-safe-read.ts
 import { constants as fsConstants, promises as fs } from "fs";
-import path from "path";
 
 // src/engine/file-identity.ts
 function hasPlatformIdentity(value) {
@@ -23,374 +30,7 @@ function sameFileObject(left, right) {
   return left.birthtime === right.birthtime;
 }
 
-// src/engine/contained-atomic-write.ts
-async function publishFileExclusively(source, destination) {
-  try {
-    await fs.link(source, destination);
-    return { linked: true };
-  } catch (error) {
-    const code = error.code;
-    if (code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw error;
-  }
-  await fs.copyFile(source, destination, fsConstants.COPYFILE_EXCL);
-  return { linked: false };
-}
-function isInside(parent, target) {
-  const relative = path.relative(parent, target);
-  return relative === "" || !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`);
-}
-function statsIdentity(stat) {
-  return {
-    dev: stat.dev,
-    ino: stat.ino,
-    birthtime: stat.birthtimeMs
-  };
-}
-function sameDirectoryIdentity(identity, stat) {
-  return sameFileObject(identity, statsIdentity(stat));
-}
-function sameFileIdentity(left, right) {
-  return sameFileObject(statsIdentity(left), statsIdentity(right));
-}
-function sameUnchangedFile(left, right) {
-  return sameFileIdentity(left, right) && left.birthtimeMs === right.birthtimeMs && left.ctimeMs === right.ctimeMs && left.mtimeMs === right.mtimeMs && left.size === right.size;
-}
-async function captureDirectoryIdentity(directory) {
-  const stat = await fs.lstat(directory);
-  if (!stat.isDirectory() || stat.isSymbolicLink()) {
-    throw new Error(
-      `Contained atomic write parent must be a real directory: ${directory}`
-    );
-  }
-  return {
-    path: directory,
-    realPath: await fs.realpath(directory),
-    ...statsIdentity(stat)
-  };
-}
-async function verifyDirectoryChain(chain) {
-  for (const identity of chain) {
-    const stat = await fs.lstat(identity.path);
-    if (!stat.isDirectory() || stat.isSymbolicLink() || !sameDirectoryIdentity(identity, stat) || await fs.realpath(identity.path) !== identity.realPath) {
-      throw new Error(
-        `Contained atomic write parent changed before commit: ${identity.path}`
-      );
-    }
-  }
-}
-async function prepareContainedDirectoryChain(root, directory) {
-  const lexicalRoot = path.resolve(root);
-  const lexicalDirectory = path.resolve(directory);
-  if (!isInside(lexicalRoot, lexicalDirectory)) {
-    throw new Error(
-      `Contained atomic write parent is outside its managed root: ${directory}`
-    );
-  }
-  const chain = [
-    await captureDirectoryIdentity(lexicalRoot)
-  ];
-  const segments = path.relative(lexicalRoot, lexicalDirectory).split(path.sep).filter(Boolean);
-  let cursor = lexicalRoot;
-  for (const segment of segments) {
-    await verifyDirectoryChain(chain);
-    cursor = path.join(cursor, segment);
-    try {
-      await fs.mkdir(cursor);
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-    }
-    const identity = await captureDirectoryIdentity(cursor);
-    if (!isInside(chain[0].realPath, identity.realPath)) {
-      throw new Error(
-        `Contained atomic write parent resolves outside its managed root: ${cursor}`
-      );
-    }
-    chain.push(identity);
-  }
-  await verifyDirectoryChain(chain);
-  return chain;
-}
-async function captureExistingContainedDirectoryChain(root, directory) {
-  const lexicalRoot = path.resolve(root);
-  const lexicalDirectory = path.resolve(directory);
-  if (!isInside(lexicalRoot, lexicalDirectory)) {
-    throw new Error(
-      `Contained file parent is outside its managed root: ${directory}`
-    );
-  }
-  const chain = [
-    await captureDirectoryIdentity(lexicalRoot)
-  ];
-  const segments = path.relative(lexicalRoot, lexicalDirectory).split(path.sep).filter(Boolean);
-  let cursor = lexicalRoot;
-  for (const segment of segments) {
-    cursor = path.join(cursor, segment);
-    try {
-      const identity = await captureDirectoryIdentity(cursor);
-      if (!isInside(chain[0].realPath, identity.realPath)) {
-        throw new Error(
-          `Contained file parent resolves outside its managed root: ${cursor}`
-        );
-      }
-      chain.push(identity);
-    } catch (error) {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    }
-  }
-  await verifyDirectoryChain(chain);
-  return chain;
-}
-async function syncDirectory(directory) {
-  let handle;
-  try {
-    handle = await fs.open(directory, "r");
-    await handle.sync();
-  } catch (error) {
-    const code = error.code;
-    if (!["EACCES", "EBADF", "EINVAL", "EISDIR", "ENOTSUP", "EPERM"].includes(
-      code ?? ""
-    )) {
-      throw error;
-    }
-  } finally {
-    await handle?.close();
-  }
-}
-async function atomicWriteContained(file, content, options) {
-  const directory = path.dirname(file);
-  const directoryChain = await prepareContainedDirectoryChain(
-    options.containedRoot,
-    directory
-  );
-  const temporary = path.join(
-    directory,
-    `.${path.basename(file)}.${randomUUID()}.tmp`
-  );
-  let handle;
-  let temporaryIdentity;
-  let writtenIdentity;
-  try {
-    await options.beforeTemporaryOpen?.();
-    handle = await fs.open(temporary, "wx", options.mode);
-    if (options.mode !== void 0) await handle.chmod(options.mode);
-    temporaryIdentity = await handle.stat();
-    const [temporaryPathStat, temporaryRealPath] = await Promise.all([
-      fs.lstat(temporary),
-      fs.realpath(temporary)
-    ]);
-    await verifyDirectoryChain(directoryChain);
-    if (!temporaryPathStat.isFile() || temporaryPathStat.isSymbolicLink() || !sameFileIdentity(temporaryIdentity, temporaryPathStat) || !isInside(directoryChain[0].realPath, temporaryRealPath)) {
-      throw new Error(
-        "Contained atomic write temporary file opened outside its managed parent"
-      );
-    }
-    if (typeof content === "string") await handle.writeFile(content, "utf8");
-    else await handle.writeFile(content);
-    await handle.sync();
-    writtenIdentity = await handle.stat();
-    if (!sameFileIdentity(temporaryIdentity, writtenIdentity)) {
-      throw new Error(
-        "Contained atomic write temporary file changed while writing"
-      );
-    }
-    await handle.close();
-    handle = void 0;
-    await options.beforeCommit?.();
-    await verifyDirectoryChain(directoryChain);
-    const temporaryStat = await fs.lstat(temporary);
-    if (!temporaryStat.isFile() || temporaryStat.isSymbolicLink() || !writtenIdentity || !sameUnchangedFile(temporaryStat, writtenIdentity)) {
-      throw new Error(
-        "Contained atomic write temporary file changed before commit"
-      );
-    }
-    if (options.exclusive) {
-      await publishFileExclusively(temporary, file);
-      await fs.unlink(temporary);
-    } else {
-      await fs.rename(temporary, file);
-    }
-    await syncDirectory(directory);
-  } catch (error) {
-    await handle?.close();
-    try {
-      await verifyDirectoryChain(directoryChain);
-      await fs.rm(temporary, { force: true });
-    } catch {
-    }
-    throw error;
-  }
-}
-async function atomicWriteContainedText(file, content, options) {
-  await atomicWriteContained(file, content, options);
-}
-async function removeContainedFile(file, options) {
-  const directory = path.dirname(file);
-  const directoryChain = await captureExistingContainedDirectoryChain(
-    options.containedRoot,
-    directory
-  );
-  if (!directoryChain) return false;
-  let identity;
-  let realPath;
-  try {
-    identity = await fs.lstat(file);
-    realPath = await fs.realpath(file);
-  } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw error;
-  }
-  if (!identity.isFile() || identity.isSymbolicLink() || !isInside(directoryChain[0].realPath, realPath)) {
-    throw new Error(
-      "Contained file removal target must be a regular file inside its managed root"
-    );
-  }
-  await options.beforeRemove?.();
-  await verifyDirectoryChain(directoryChain);
-  const [current, currentRealPath] = await Promise.all([
-    fs.lstat(file),
-    fs.realpath(file)
-  ]);
-  if (!current.isFile() || current.isSymbolicLink() || !sameUnchangedFile(identity, current) || currentRealPath !== realPath) {
-    throw new Error("Contained file removal target changed before removal");
-  }
-  await fs.unlink(file);
-  await verifyDirectoryChain(directoryChain);
-  await syncDirectory(directory);
-  return true;
-}
-async function moveContainedFile(source, destination, options) {
-  const lexicalRoot = path.resolve(options.containedRoot);
-  const lexicalSource = path.resolve(source);
-  const lexicalDestination = path.resolve(destination);
-  if (!isInside(lexicalRoot, lexicalSource)) {
-    throw new Error("Contained file move source is outside its managed root");
-  }
-  if (!isInside(lexicalRoot, lexicalDestination)) {
-    throw new Error(
-      "Contained file move destination is outside its managed root"
-    );
-  }
-  const sourceDirectoryChain = await captureExistingContainedDirectoryChain(
-    lexicalRoot,
-    path.dirname(lexicalSource)
-  );
-  if (!sourceDirectoryChain) return false;
-  const destinationDirectoryChain = await captureExistingContainedDirectoryChain(
-    lexicalRoot,
-    path.dirname(lexicalDestination)
-  );
-  if (!destinationDirectoryChain) {
-    throw new Error("Contained file move destination parent is missing");
-  }
-  let sourceIdentity;
-  let sourceRealPath;
-  try {
-    sourceIdentity = await fs.lstat(lexicalSource);
-    sourceRealPath = await fs.realpath(lexicalSource);
-  } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw error;
-  }
-  if (!sourceIdentity.isFile() || sourceIdentity.isSymbolicLink() || !isInside(sourceDirectoryChain[0].realPath, sourceRealPath)) {
-    throw new Error(
-      "Contained file move source must be a regular file inside its managed root"
-    );
-  }
-  try {
-    await fs.lstat(lexicalDestination);
-    throw new Error("Contained file move destination must be missing");
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  await options.beforeMove?.();
-  try {
-    await verifyDirectoryChain(sourceDirectoryChain);
-    await verifyDirectoryChain(destinationDirectoryChain);
-  } catch (error) {
-    throw new Error("Contained file move parent changed before move", {
-      cause: error
-    });
-  }
-  const [currentSource, currentSourceRealPath] = await Promise.all([
-    fs.lstat(lexicalSource),
-    fs.realpath(lexicalSource)
-  ]);
-  if (!currentSource.isFile() || currentSource.isSymbolicLink() || !sameUnchangedFile(sourceIdentity, currentSource) || currentSourceRealPath !== sourceRealPath) {
-    throw new Error("Contained file move source changed before move");
-  }
-  try {
-    await fs.lstat(lexicalDestination);
-    throw new Error("Contained file move destination changed before move");
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  let linked = false;
-  try {
-    await fs.link(lexicalSource, lexicalDestination);
-    linked = true;
-  } catch (error) {
-    const code = error.code;
-    if (!["ENOTSUP", "EOPNOTSUPP", "EPERM", "EXDEV"].includes(code ?? "")) {
-      throw error;
-    }
-    await fs.copyFile(
-      lexicalSource,
-      lexicalDestination,
-      fsConstants.COPYFILE_EXCL
-    );
-  }
-  const [destinationStat, destinationRealPath, currentSourceAfterLink] = await Promise.all([
-    fs.lstat(lexicalDestination),
-    fs.realpath(lexicalDestination),
-    fs.lstat(lexicalSource)
-  ]);
-  if (!destinationStat.isFile() || destinationStat.isSymbolicLink() || !sameFileIdentity(sourceIdentity, currentSourceAfterLink) || (linked ? !sameFileIdentity(sourceIdentity, destinationStat) : !sameUnchangedFile(sourceIdentity, currentSourceAfterLink)) || !isInside(sourceDirectoryChain[0].realPath, destinationRealPath)) {
-    throw new Error("Contained file move destination changed after move");
-  }
-  await options.beforeSourceUnlink?.();
-  try {
-    await verifyDirectoryChain(sourceDirectoryChain);
-    await verifyDirectoryChain(destinationDirectoryChain);
-  } catch (error) {
-    throw new Error(
-      "Contained file move parent changed before source removal",
-      {
-        cause: error
-      }
-    );
-  }
-  const [sourceBeforeUnlink, destinationBeforeUnlink] = await Promise.all([
-    fs.lstat(lexicalSource),
-    fs.lstat(lexicalDestination)
-  ]);
-  if (!sameUnchangedFile(currentSourceAfterLink, sourceBeforeUnlink) || !sameUnchangedFile(destinationStat, destinationBeforeUnlink)) {
-    throw new Error(
-      "Contained file move identity changed before source removal"
-    );
-  }
-  await fs.unlink(lexicalSource);
-  try {
-    await verifyDirectoryChain(sourceDirectoryChain);
-    await verifyDirectoryChain(destinationDirectoryChain);
-  } catch (error) {
-    throw new Error("Contained file move parent changed after source removal", {
-      cause: error
-    });
-  }
-  await syncDirectory(path.dirname(lexicalSource));
-  if (path.dirname(lexicalSource) !== path.dirname(lexicalDestination)) {
-    await syncDirectory(path.dirname(lexicalDestination));
-  }
-  return true;
-}
-
-// src/engine/protected-project-path.ts
-import { promises as fs3 } from "fs";
-import path3 from "path";
-
 // src/engine/race-safe-read.ts
-import { constants as fsConstants2, promises as fs2 } from "fs";
 var RaceSafeReadError = class extends Error {
   reason;
   constructor(reason, message, options) {
@@ -422,7 +62,7 @@ async function readFileRaceSafe(file, maxBytes, options = {}) {
   }
   const label = options.label ?? "file";
   const bigint = options.bigint === true;
-  const before = await fs2.lstat(file, { bigint });
+  const before = await fs.lstat(file, { bigint });
   if (!before.isFile() || before.isSymbolicLink()) {
     throw new RaceSafeReadError(
       "not-regular-file",
@@ -435,15 +75,15 @@ async function readFileRaceSafe(file, maxBytes, options = {}) {
       `${label} exceeds ${maxBytes} bytes`
     );
   }
-  const beforeRealPath = await fs2.realpath(file);
+  const beforeRealPath = await fs.realpath(file);
   await options.verify?.("pre-open", {
     realPath: beforeRealPath,
     identity: identityOf(before)
   });
-  const flags = process.platform === "win32" ? fsConstants2.O_RDONLY : fsConstants2.O_RDONLY | fsConstants2.O_NOFOLLOW | fsConstants2.O_NONBLOCK;
+  const flags = process.platform === "win32" ? fsConstants.O_RDONLY : fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK;
   let handle;
   try {
-    handle = await fs2.open(file, flags);
+    handle = await fs.open(file, flags);
   } catch (error) {
     if (error.code === "ELOOP") {
       throw new RaceSafeReadError(
@@ -459,8 +99,8 @@ async function readFileRaceSafe(file, maxBytes, options = {}) {
   try {
     const [opened, pathAfterOpen, realPathAfterOpen] = await Promise.all([
       handle.stat({ bigint }),
-      fs2.lstat(file, { bigint }),
-      fs2.realpath(file)
+      fs.lstat(file, { bigint }),
+      fs.realpath(file)
     ]);
     if (!opened.isFile() || !pathAfterOpen.isFile() || pathAfterOpen.isSymbolicLink() || realPathAfterOpen !== beforeRealPath || !sameStatIdentity(before, opened) || !sameStatIdentity(before, pathAfterOpen)) {
       throw new RaceSafeReadError("changed", `${label} changed while opening`);
@@ -494,8 +134,8 @@ async function readFileRaceSafe(file, maxBytes, options = {}) {
     await options.hooks?.beforeFinalCheck?.();
     const [afterHandle, afterPath, afterRealPath] = await Promise.all([
       handle.stat({ bigint }),
-      fs2.lstat(file, { bigint }),
-      fs2.realpath(file)
+      fs.lstat(file, { bigint }),
+      fs.realpath(file)
     ]);
     if (!afterPath.isFile() || afterPath.isSymbolicLink() || afterRealPath !== beforeRealPath || !sameStatIdentity(before, afterHandle) || !sameStatIdentity(before, afterPath)) {
       throw new RaceSafeReadError("changed", `${label} changed while reading`);
@@ -526,11 +166,11 @@ async function retryChangedRead(read, maxAttempts) {
 }
 
 // src/engine/project-config.ts
-import path2 from "node:path";
+import path from "node:path";
 function normalizeWorkflowRelativePath(value, label) {
   if (typeof value !== "string") throw new Error(`${label} must be a string`);
   const trimmed = value.trim().replaceAll("\\", "/");
-  if (trimmed.length === 0 || path2.posix.isAbsolute(trimmed) || path2.win32.isAbsolute(trimmed) || /^(?:~|[\\/])/u.test(trimmed)) {
+  if (trimmed.length === 0 || path.posix.isAbsolute(trimmed) || path.win32.isAbsolute(trimmed) || /^(?:~|[\\/])/u.test(trimmed)) {
     throw new Error(`${label} must be relative to its declared path base`);
   }
   const segments = trimmed.split("/");
@@ -551,30 +191,30 @@ function isMissingPath(error) {
   const code = error?.code;
   return code === "ENOENT" || code === "ENOTDIR";
 }
-function isInside2(root, target) {
-  const relative = path3.relative(root, target);
-  return relative === "" || !path3.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path3.sep}`);
+function isInside(root, target) {
+  const relative = path2.relative(root, target);
+  return relative === "" || !path2.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path2.sep}`);
 }
 async function assertRealProjectRoot(projectRoot, label) {
-  const lexicalRoot = path3.resolve(projectRoot);
-  const stat = await fs3.lstat(lexicalRoot);
+  const lexicalRoot = path2.resolve(projectRoot);
+  const stat = await fs2.lstat(lexicalRoot);
   if (!stat.isDirectory() || stat.isSymbolicLink()) {
     throw new Error(`${label} project root must be a real directory`);
   }
-  return fs3.realpath(lexicalRoot);
+  return fs2.realpath(lexicalRoot);
 }
 async function inspectExistingChain(lexicalRoot, realRoot, segments, options) {
   let cursor = lexicalRoot;
   for (let index = 0; index < segments.length; index++) {
-    cursor = path3.join(cursor, segments[index]);
+    cursor = path2.join(cursor, segments[index]);
     let stat;
     try {
-      stat = await fs3.lstat(cursor);
+      stat = await fs2.lstat(cursor);
     } catch (error) {
       if (isMissingPath(error)) return { exists: false, kind: "missing" };
       throw error;
     }
-    const display = path3.relative(lexicalRoot, cursor).replaceAll("\\", "/");
+    const display = path2.relative(lexicalRoot, cursor).replaceAll("\\", "/");
     if (stat.isSymbolicLink()) {
       throw new Error(
         `${options.label} crosses a symbolic link or junction at ${display}`
@@ -589,8 +229,8 @@ async function inspectExistingChain(lexicalRoot, realRoot, segments, options) {
     if (final && (options.expected === "file" && !stat.isFile() || options.expected === "directory" && !stat.isDirectory() || options.expected === "any" && !stat.isFile() && !stat.isDirectory())) {
       throw new Error(`${options.label} must be a real ${options.expected}`);
     }
-    const realCursor = await fs3.realpath(cursor);
-    if (!isInside2(realRoot, realCursor)) {
+    const realCursor = await fs2.realpath(cursor);
+    if (!isInside(realRoot, realCursor)) {
       throw new Error(`${options.label} resolves outside the project root`);
     }
     if (final) {
@@ -604,11 +244,11 @@ async function inspectExistingChain(lexicalRoot, realRoot, segments, options) {
 }
 async function inspectProtectedProjectPath(projectRoot, relativePath2, options) {
   const relative = normalizeWorkflowRelativePath(relativePath2, options.label);
-  const lexicalRoot = path3.resolve(projectRoot);
+  const lexicalRoot = path2.resolve(projectRoot);
   const realRoot = await assertRealProjectRoot(lexicalRoot, options.label);
   const segments = relative.split("/");
-  const target = path3.resolve(lexicalRoot, ...segments);
-  if (!isInside2(lexicalRoot, target)) {
+  const target = path2.resolve(lexicalRoot, ...segments);
+  if (!isInside(lexicalRoot, target)) {
     throw new Error(`${options.label} must stay inside the project root`);
   }
   const result = await inspectExistingChain(
@@ -627,26 +267,26 @@ async function inspectProtectedProjectPath(projectRoot, relativePath2, options) 
 }
 async function ensureProtectedProjectDirectory(projectRoot, relativePath2, options) {
   const relative = normalizeWorkflowRelativePath(relativePath2, options.label);
-  const lexicalRoot = path3.resolve(projectRoot);
+  const lexicalRoot = path2.resolve(projectRoot);
   const realRoot = await assertRealProjectRoot(lexicalRoot, options.label);
   const segments = relative.split("/");
   let cursor = lexicalRoot;
   for (const segment of segments) {
-    cursor = path3.join(cursor, segment);
+    cursor = path2.join(cursor, segment);
     let stat;
     try {
-      stat = await fs3.lstat(cursor);
+      stat = await fs2.lstat(cursor);
     } catch (error) {
       if (!isMissingPath(error)) throw error;
       try {
-        await fs3.mkdir(cursor);
+        await fs2.mkdir(cursor);
       } catch (mkdirError) {
         if (mkdirError.code !== "EEXIST")
           throw mkdirError;
       }
-      stat = await fs3.lstat(cursor);
+      stat = await fs2.lstat(cursor);
     }
-    const display = path3.relative(lexicalRoot, cursor).replaceAll("\\", "/");
+    const display = path2.relative(lexicalRoot, cursor).replaceAll("\\", "/");
     if (stat.isSymbolicLink()) {
       throw new Error(
         `${options.label} crosses a symbolic link or junction at ${display}`
@@ -657,8 +297,8 @@ async function ensureProtectedProjectDirectory(projectRoot, relativePath2, optio
         `${options.label} directory ${display} must be a real directory`
       );
     }
-    const realCursor = await fs3.realpath(cursor);
-    if (!isInside2(realRoot, realCursor)) {
+    const realCursor = await fs2.realpath(cursor);
+    if (!isInside(realRoot, realCursor)) {
       throw new Error(`${options.label} resolves outside the project root`);
     }
   }
@@ -691,7 +331,7 @@ async function readProtectedProjectFile(projectRoot, relativePath2, maxBytes, op
   return readFileRaceSafe(inspection.target, maxBytes, {
     ...options,
     verify: async (_checkpoint, context) => {
-      if (!isInside2(realRoot, context.realPath)) {
+      if (!isInside(realRoot, context.realPath)) {
         throw new Error(`${options.label} resolves outside the project root`);
       }
       await inspectExistingChain(
@@ -707,16 +347,8 @@ async function readProtectedProjectFile(projectRoot, relativePath2, maxBytes, op
   });
 }
 
-// src/skill-runtime/snapshot.ts
-import { createHash as createHash3, randomUUID as randomUUID3 } from "crypto";
-import { promises as fs5 } from "fs";
-import path8 from "path";
-
-// src/skill-runtime/load.ts
-import path6 from "path";
-
 // src/util.ts
-import { createHash, randomUUID as randomUUID2 } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -733,8 +365,414 @@ function slug(value) {
   return value.toLowerCase().replace(/[^a-z0-9._-]+/gu, "-").replace(/^-+|-+$/gu, "");
 }
 
+// src/workflow-runtime/local-checker.ts
+async function withCheckedLocalModule(packageRoot, checker, invoke) {
+  const directory = await fs3.mkdtemp(
+    path3.join(tmpdir(), "badger-local-checker-")
+  );
+  try {
+    for (const source of [checker, ...checker.dependencies ?? []]) {
+      if (!source.path.startsWith("implementation/") || !source.path.endsWith(".mjs"))
+        throw new Error("Expected a packaged checker module");
+      const { bytes } = await readProtectedProjectFile(
+        packageRoot,
+        source.path,
+        8 * 1024 * 1024,
+        { label: "Packaged local checker" }
+      );
+      if (sha256(bytes) !== source.sha256)
+        throw new Error(
+          "Installed local checker bytes changed: " + source.path
+        );
+      const copy = path3.join(directory, source.path);
+      await fs3.mkdir(path3.dirname(copy), { recursive: true, mode: 448 });
+      await fs3.writeFile(copy, bytes, { flag: "wx", mode: 384 });
+    }
+    const helpers = await import(pathToFileURL(path3.join(directory, checker.path)).href);
+    return await invoke(helpers);
+  } finally {
+    await fs3.rm(directory, { recursive: true, force: true });
+  }
+}
+
+// src/workflow-runtime/index.ts
+import path20 from "node:path";
+
+// src/engine/contained-atomic-write.ts
+import { randomUUID as randomUUID2 } from "crypto";
+import { constants as fsConstants2, promises as fs4 } from "fs";
+import path4 from "path";
+async function publishFileExclusively(source, destination) {
+  try {
+    await fs4.link(source, destination);
+    return { linked: true };
+  } catch (error) {
+    const code = error.code;
+    if (code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw error;
+  }
+  await fs4.copyFile(source, destination, fsConstants2.COPYFILE_EXCL);
+  return { linked: false };
+}
+function isInside2(parent, target) {
+  const relative = path4.relative(parent, target);
+  return relative === "" || !path4.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path4.sep}`);
+}
+function statsIdentity(stat) {
+  return {
+    dev: stat.dev,
+    ino: stat.ino,
+    birthtime: stat.birthtimeMs
+  };
+}
+function sameDirectoryIdentity(identity, stat) {
+  return sameFileObject(identity, statsIdentity(stat));
+}
+function sameFileIdentity(left, right) {
+  return sameFileObject(statsIdentity(left), statsIdentity(right));
+}
+function sameUnchangedFile(left, right) {
+  return sameFileIdentity(left, right) && left.birthtimeMs === right.birthtimeMs && left.ctimeMs === right.ctimeMs && left.mtimeMs === right.mtimeMs && left.size === right.size;
+}
+async function captureDirectoryIdentity(directory) {
+  const stat = await fs4.lstat(directory);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) {
+    throw new Error(
+      `Contained atomic write parent must be a real directory: ${directory}`
+    );
+  }
+  return {
+    path: directory,
+    realPath: await fs4.realpath(directory),
+    ...statsIdentity(stat)
+  };
+}
+async function verifyDirectoryChain(chain) {
+  for (const identity of chain) {
+    const stat = await fs4.lstat(identity.path);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || !sameDirectoryIdentity(identity, stat) || await fs4.realpath(identity.path) !== identity.realPath) {
+      throw new Error(
+        `Contained atomic write parent changed before commit: ${identity.path}`
+      );
+    }
+  }
+}
+async function prepareContainedDirectoryChain(root, directory) {
+  const lexicalRoot = path4.resolve(root);
+  const lexicalDirectory = path4.resolve(directory);
+  if (!isInside2(lexicalRoot, lexicalDirectory)) {
+    throw new Error(
+      `Contained atomic write parent is outside its managed root: ${directory}`
+    );
+  }
+  const chain = [
+    await captureDirectoryIdentity(lexicalRoot)
+  ];
+  const segments = path4.relative(lexicalRoot, lexicalDirectory).split(path4.sep).filter(Boolean);
+  let cursor = lexicalRoot;
+  for (const segment of segments) {
+    await verifyDirectoryChain(chain);
+    cursor = path4.join(cursor, segment);
+    try {
+      await fs4.mkdir(cursor);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+    const identity = await captureDirectoryIdentity(cursor);
+    if (!isInside2(chain[0].realPath, identity.realPath)) {
+      throw new Error(
+        `Contained atomic write parent resolves outside its managed root: ${cursor}`
+      );
+    }
+    chain.push(identity);
+  }
+  await verifyDirectoryChain(chain);
+  return chain;
+}
+async function captureExistingContainedDirectoryChain(root, directory) {
+  const lexicalRoot = path4.resolve(root);
+  const lexicalDirectory = path4.resolve(directory);
+  if (!isInside2(lexicalRoot, lexicalDirectory)) {
+    throw new Error(
+      `Contained file parent is outside its managed root: ${directory}`
+    );
+  }
+  const chain = [
+    await captureDirectoryIdentity(lexicalRoot)
+  ];
+  const segments = path4.relative(lexicalRoot, lexicalDirectory).split(path4.sep).filter(Boolean);
+  let cursor = lexicalRoot;
+  for (const segment of segments) {
+    cursor = path4.join(cursor, segment);
+    try {
+      const identity = await captureDirectoryIdentity(cursor);
+      if (!isInside2(chain[0].realPath, identity.realPath)) {
+        throw new Error(
+          `Contained file parent resolves outside its managed root: ${cursor}`
+        );
+      }
+      chain.push(identity);
+    } catch (error) {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    }
+  }
+  await verifyDirectoryChain(chain);
+  return chain;
+}
+async function syncDirectory(directory) {
+  let handle;
+  try {
+    handle = await fs4.open(directory, "r");
+    await handle.sync();
+  } catch (error) {
+    const code = error.code;
+    if (!["EACCES", "EBADF", "EINVAL", "EISDIR", "ENOTSUP", "EPERM"].includes(
+      code ?? ""
+    )) {
+      throw error;
+    }
+  } finally {
+    await handle?.close();
+  }
+}
+async function atomicWriteContained(file, content, options) {
+  const directory = path4.dirname(file);
+  const directoryChain = await prepareContainedDirectoryChain(
+    options.containedRoot,
+    directory
+  );
+  const temporary = path4.join(
+    directory,
+    `.${path4.basename(file)}.${randomUUID2()}.tmp`
+  );
+  let handle;
+  let temporaryIdentity;
+  let writtenIdentity;
+  try {
+    await options.beforeTemporaryOpen?.();
+    handle = await fs4.open(temporary, "wx", options.mode);
+    if (options.mode !== void 0) await handle.chmod(options.mode);
+    temporaryIdentity = await handle.stat();
+    const [temporaryPathStat, temporaryRealPath] = await Promise.all([
+      fs4.lstat(temporary),
+      fs4.realpath(temporary)
+    ]);
+    await verifyDirectoryChain(directoryChain);
+    if (!temporaryPathStat.isFile() || temporaryPathStat.isSymbolicLink() || !sameFileIdentity(temporaryIdentity, temporaryPathStat) || !isInside2(directoryChain[0].realPath, temporaryRealPath)) {
+      throw new Error(
+        "Contained atomic write temporary file opened outside its managed parent"
+      );
+    }
+    if (typeof content === "string") await handle.writeFile(content, "utf8");
+    else await handle.writeFile(content);
+    await handle.sync();
+    writtenIdentity = await handle.stat();
+    if (!sameFileIdentity(temporaryIdentity, writtenIdentity)) {
+      throw new Error(
+        "Contained atomic write temporary file changed while writing"
+      );
+    }
+    await handle.close();
+    handle = void 0;
+    await options.beforeCommit?.();
+    await verifyDirectoryChain(directoryChain);
+    const temporaryStat = await fs4.lstat(temporary);
+    if (!temporaryStat.isFile() || temporaryStat.isSymbolicLink() || !writtenIdentity || !sameUnchangedFile(temporaryStat, writtenIdentity)) {
+      throw new Error(
+        "Contained atomic write temporary file changed before commit"
+      );
+    }
+    if (options.exclusive) {
+      await publishFileExclusively(temporary, file);
+      await fs4.unlink(temporary);
+    } else {
+      await fs4.rename(temporary, file);
+    }
+    await syncDirectory(directory);
+  } catch (error) {
+    await handle?.close();
+    try {
+      await verifyDirectoryChain(directoryChain);
+      await fs4.rm(temporary, { force: true });
+    } catch {
+    }
+    throw error;
+  }
+}
+async function atomicWriteContainedText(file, content, options) {
+  await atomicWriteContained(file, content, options);
+}
+async function removeContainedFile(file, options) {
+  const directory = path4.dirname(file);
+  const directoryChain = await captureExistingContainedDirectoryChain(
+    options.containedRoot,
+    directory
+  );
+  if (!directoryChain) return false;
+  let identity;
+  let realPath;
+  try {
+    identity = await fs4.lstat(file);
+    realPath = await fs4.realpath(file);
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+  if (!identity.isFile() || identity.isSymbolicLink() || !isInside2(directoryChain[0].realPath, realPath)) {
+    throw new Error(
+      "Contained file removal target must be a regular file inside its managed root"
+    );
+  }
+  await options.beforeRemove?.();
+  await verifyDirectoryChain(directoryChain);
+  const [current, currentRealPath] = await Promise.all([
+    fs4.lstat(file),
+    fs4.realpath(file)
+  ]);
+  if (!current.isFile() || current.isSymbolicLink() || !sameUnchangedFile(identity, current) || currentRealPath !== realPath) {
+    throw new Error("Contained file removal target changed before removal");
+  }
+  await fs4.unlink(file);
+  await verifyDirectoryChain(directoryChain);
+  await syncDirectory(directory);
+  return true;
+}
+async function moveContainedFile(source, destination, options) {
+  const lexicalRoot = path4.resolve(options.containedRoot);
+  const lexicalSource = path4.resolve(source);
+  const lexicalDestination = path4.resolve(destination);
+  if (!isInside2(lexicalRoot, lexicalSource)) {
+    throw new Error("Contained file move source is outside its managed root");
+  }
+  if (!isInside2(lexicalRoot, lexicalDestination)) {
+    throw new Error(
+      "Contained file move destination is outside its managed root"
+    );
+  }
+  const sourceDirectoryChain = await captureExistingContainedDirectoryChain(
+    lexicalRoot,
+    path4.dirname(lexicalSource)
+  );
+  if (!sourceDirectoryChain) return false;
+  const destinationDirectoryChain = await captureExistingContainedDirectoryChain(
+    lexicalRoot,
+    path4.dirname(lexicalDestination)
+  );
+  if (!destinationDirectoryChain) {
+    throw new Error("Contained file move destination parent is missing");
+  }
+  let sourceIdentity;
+  let sourceRealPath;
+  try {
+    sourceIdentity = await fs4.lstat(lexicalSource);
+    sourceRealPath = await fs4.realpath(lexicalSource);
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+  if (!sourceIdentity.isFile() || sourceIdentity.isSymbolicLink() || !isInside2(sourceDirectoryChain[0].realPath, sourceRealPath)) {
+    throw new Error(
+      "Contained file move source must be a regular file inside its managed root"
+    );
+  }
+  try {
+    await fs4.lstat(lexicalDestination);
+    throw new Error("Contained file move destination must be missing");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  await options.beforeMove?.();
+  try {
+    await verifyDirectoryChain(sourceDirectoryChain);
+    await verifyDirectoryChain(destinationDirectoryChain);
+  } catch (error) {
+    throw new Error("Contained file move parent changed before move", {
+      cause: error
+    });
+  }
+  const [currentSource, currentSourceRealPath] = await Promise.all([
+    fs4.lstat(lexicalSource),
+    fs4.realpath(lexicalSource)
+  ]);
+  if (!currentSource.isFile() || currentSource.isSymbolicLink() || !sameUnchangedFile(sourceIdentity, currentSource) || currentSourceRealPath !== sourceRealPath) {
+    throw new Error("Contained file move source changed before move");
+  }
+  try {
+    await fs4.lstat(lexicalDestination);
+    throw new Error("Contained file move destination changed before move");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  let linked = false;
+  try {
+    await fs4.link(lexicalSource, lexicalDestination);
+    linked = true;
+  } catch (error) {
+    const code = error.code;
+    if (!["ENOTSUP", "EOPNOTSUPP", "EPERM", "EXDEV"].includes(code ?? "")) {
+      throw error;
+    }
+    await fs4.copyFile(
+      lexicalSource,
+      lexicalDestination,
+      fsConstants2.COPYFILE_EXCL
+    );
+  }
+  const [destinationStat, destinationRealPath, currentSourceAfterLink] = await Promise.all([
+    fs4.lstat(lexicalDestination),
+    fs4.realpath(lexicalDestination),
+    fs4.lstat(lexicalSource)
+  ]);
+  if (!destinationStat.isFile() || destinationStat.isSymbolicLink() || !sameFileIdentity(sourceIdentity, currentSourceAfterLink) || (linked ? !sameFileIdentity(sourceIdentity, destinationStat) : !sameUnchangedFile(sourceIdentity, currentSourceAfterLink)) || !isInside2(sourceDirectoryChain[0].realPath, destinationRealPath)) {
+    throw new Error("Contained file move destination changed after move");
+  }
+  await options.beforeSourceUnlink?.();
+  try {
+    await verifyDirectoryChain(sourceDirectoryChain);
+    await verifyDirectoryChain(destinationDirectoryChain);
+  } catch (error) {
+    throw new Error(
+      "Contained file move parent changed before source removal",
+      {
+        cause: error
+      }
+    );
+  }
+  const [sourceBeforeUnlink, destinationBeforeUnlink] = await Promise.all([
+    fs4.lstat(lexicalSource),
+    fs4.lstat(lexicalDestination)
+  ]);
+  if (!sameUnchangedFile(currentSourceAfterLink, sourceBeforeUnlink) || !sameUnchangedFile(destinationStat, destinationBeforeUnlink)) {
+    throw new Error(
+      "Contained file move identity changed before source removal"
+    );
+  }
+  await fs4.unlink(lexicalSource);
+  try {
+    await verifyDirectoryChain(sourceDirectoryChain);
+    await verifyDirectoryChain(destinationDirectoryChain);
+  } catch (error) {
+    throw new Error("Contained file move parent changed after source removal", {
+      cause: error
+    });
+  }
+  await syncDirectory(path4.dirname(lexicalSource));
+  if (path4.dirname(lexicalSource) !== path4.dirname(lexicalDestination)) {
+    await syncDirectory(path4.dirname(lexicalDestination));
+  }
+  return true;
+}
+
+// src/skill-runtime/snapshot.ts
+import { createHash as createHash3, randomUUID as randomUUID3 } from "crypto";
+import { promises as fs6 } from "fs";
+import path9 from "path";
+
+// src/skill-runtime/load.ts
+import path7 from "path";
+
 // src/workflow-runtime/findings.ts
-import path4 from "node:path";
+import path5 from "node:path";
 var WORKFLOW_FINDING_CATALOG_VERSION = 1;
 var MAX_WORKFLOW_FINDINGS = 32;
 var MAX_WORKFLOW_FINDING_MESSAGE_LENGTH = 512;
@@ -878,8 +916,8 @@ function normalizeWorkflowFindingPath(value) {
   )) {
     return void 0;
   }
-  const normalized = path4.posix.normalize(normalizedSeparators);
-  if (normalized === "." || normalized.startsWith("../") || normalized.includes("/../") || path4.posix.isAbsolute(normalized)) {
+  const normalized = path5.posix.normalize(normalizedSeparators);
+  if (normalized === "." || normalized.startsWith("../") || normalized.includes("/../") || path5.posix.isAbsolute(normalized)) {
     return void 0;
   }
   return normalized;
@@ -1006,39 +1044,39 @@ function createWorkflowFinding(input) {
     ...input.currentActionId !== void 0 ? { currentActionId: input.currentActionId } : {}
   };
 }
-function snapshotIncompleteFinding(message, path20) {
+function snapshotIncompleteFinding(message, path21) {
   return createWorkflowFinding({
     code: "snapshot-incomplete",
     severity: "error",
     message,
-    ...path20 ? { path: path20 } : {},
+    ...path21 ? { path: path21 } : {},
     requiredAction: "stop"
   });
 }
-function snapshotStorageFailedFinding(message, path20) {
+function snapshotStorageFailedFinding(message, path21) {
   return createWorkflowFinding({
     code: "snapshot-storage-failed",
     severity: "error",
     message,
-    ...path20 ? { path: path20 } : {},
+    ...path21 ? { path: path21 } : {},
     requiredAction: "stop"
   });
 }
-function snapshotUnsafeScopeFinding(message, path20) {
+function snapshotUnsafeScopeFinding(message, path21) {
   return createWorkflowFinding({
     code: "snapshot-unsafe-scope",
     severity: "error",
     message,
-    ...path20 ? { path: path20 } : {},
+    ...path21 ? { path: path21 } : {},
     requiredAction: "stop"
   });
 }
-function snapshotUnstableFinding(message, path20) {
+function snapshotUnstableFinding(message, path21) {
   return createWorkflowFinding({
     code: "snapshot-unstable",
     severity: "error",
     message,
-    ...path20 ? { path: path20 } : {},
+    ...path21 ? { path: path21 } : {},
     requiredAction: "stop"
   });
 }
@@ -1919,21 +1957,21 @@ function recoveryRequiredFinding(currentRevision, currentActionId, recoveryPath 
     ...currentActionId === void 0 ? {} : { currentActionId }
   });
 }
-function checkpointInvalidFinding(message, path20, severity = "error") {
+function checkpointInvalidFinding(message, path21, severity = "error") {
   return createWorkflowFinding({
     code: "checkpoint-invalid",
     severity,
     message,
-    path: path20,
+    path: path21,
     requiredAction: severity === "warning" ? "none" : "stop"
   });
 }
-function checkpointHistoryAmbiguousFinding(message, path20) {
+function checkpointHistoryAmbiguousFinding(message, path21) {
   return createWorkflowFinding({
     code: "checkpoint-history-ambiguous",
     severity: "error",
     message,
-    path: path20,
+    path: path21,
     requiredAction: "stop"
   });
 }
@@ -3377,10 +3415,10 @@ function repairEpisodeForDecision(options) {
 }
 
 // src/workflow-runtime/snapshots.ts
-import { constants as fsConstants3, promises as fs4 } from "node:fs";
+import { constants as fsConstants3, promises as fs5 } from "node:fs";
 import { createHash as createHash2 } from "node:crypto";
 import { spawn } from "node:child_process";
-import path5 from "node:path";
+import path6 from "node:path";
 
 // src/engine/protected-run-file.ts
 import { TextDecoder as TextDecoder2 } from "util";
@@ -3677,7 +3715,7 @@ function positiveBound(value, key) {
   return value;
 }
 function normalizeSnapshotPattern(value, label) {
-  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 512 || value.includes("\\") || value.includes("\0") || path5.posix.isAbsolute(value) || path5.win32.isAbsolute(value) || value.startsWith("~")) {
+  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 512 || value.includes("\\") || value.includes("\0") || path6.posix.isAbsolute(value) || path6.win32.isAbsolute(value) || value.startsWith("~")) {
     throw new Error(`${label} must be a bounded relative pattern`);
   }
   const segments = value.split("/");
@@ -3942,14 +3980,14 @@ function excludesDirectory(policy, relative) {
   return policy.excludedDirectoryPrefixes.includes(relative) || policy.excludeMatchers.some((matcher) => matcher(relative));
 }
 function isInside3(root, target) {
-  const relative = path5.relative(path5.resolve(root), path5.resolve(target));
-  return relative === "" || !path5.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path5.sep}`);
+  const relative = path6.relative(path6.resolve(root), path6.resolve(target));
+  return relative === "" || !path6.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path6.sep}`);
 }
 function portableRelative(root, target) {
-  return path5.relative(root, target).split(path5.sep).join("/");
+  return path6.relative(root, target).split(path6.sep).join("/");
 }
 function relativePath(value, label, allowRoot = false) {
-  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > MAX_SNAPSHOT_PATH_BYTES || value.includes("\\") || value.includes("\0") || path5.posix.isAbsolute(value) || path5.win32.isAbsolute(value) || value.startsWith("~")) {
+  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > MAX_SNAPSHOT_PATH_BYTES || value.includes("\\") || value.includes("\0") || path6.posix.isAbsolute(value) || path6.win32.isAbsolute(value) || value.startsWith("~")) {
     throw new Error(`${label} must be a safe relative path`);
   }
   if (allowRoot && value === ".") return value;
@@ -4831,7 +4869,7 @@ async function repositoryRelativeRoot(root, execution) {
   const repositoryRoot = topLevel.stdout.toString("utf8").trim();
   let repositoryRealPath;
   try {
-    repositoryRealPath = await fs4.realpath(repositoryRoot);
+    repositoryRealPath = await fs5.realpath(repositoryRoot);
   } catch (error) {
     throw new GitProviderFailure(
       "unavailable",
@@ -4851,17 +4889,17 @@ async function hasNestedGitBoundary(root, relative) {
   const segments = relative === "." ? [] : relative.split("/");
   let cursor = root;
   for (let index = 0; index < segments.length; index += 1) {
-    cursor = path5.join(cursor, segments[index]);
+    cursor = path6.join(cursor, segments[index]);
     let stat;
     try {
-      stat = await fs4.lstat(cursor);
+      stat = await fs5.lstat(cursor);
     } catch (error) {
       if (isMissing(error)) return false;
       throw error;
     }
     if (!stat.isDirectory()) continue;
     try {
-      await fs4.lstat(path5.join(cursor, ".git"));
+      await fs5.lstat(path6.join(cursor, ".git"));
       return true;
     } catch (error) {
       if (!isMissing(error)) throw error;
@@ -4897,10 +4935,10 @@ async function resolveRoot(root) {
       snapshotUnsafeScopeFinding("Workflow content snapshot root is invalid")
     );
   }
-  const lexical = path5.resolve(root);
+  const lexical = path6.resolve(root);
   let stat;
   try {
-    stat = await fs4.lstat(lexical);
+    stat = await fs5.lstat(lexical);
   } catch (error) {
     throw new WorkflowContentSnapshotError(
       snapshotUnsafeScopeFinding(
@@ -4918,7 +4956,7 @@ async function resolveRoot(root) {
   }
   let real;
   try {
-    real = await fs4.realpath(lexical);
+    real = await fs5.realpath(lexical);
   } catch (error) {
     throw new WorkflowContentSnapshotError(
       snapshotUnsafeScopeFinding(
@@ -4939,7 +4977,7 @@ async function resolveProtectedRoots(root, values) {
         )
       );
     }
-    const lexicalPath = path5.isAbsolute(value) ? path5.resolve(value) : path5.resolve(root.lexical, value);
+    const lexicalPath = path6.isAbsolute(value) ? path6.resolve(value) : path6.resolve(root.lexical, value);
     if (lexicalPath === root.lexical) {
       throw new WorkflowContentSnapshotError(
         snapshotUnsafeScopeFinding(
@@ -4948,7 +4986,7 @@ async function resolveProtectedRoots(root, values) {
       );
     }
     if (!isInside3(root.lexical, lexicalPath)) {
-      if (!path5.isAbsolute(value)) {
+      if (!path6.isAbsolute(value)) {
         throw new WorkflowContentSnapshotError(
           snapshotUnsafeScopeFinding(
             "Workflow content snapshot exclusion must stay inside the root"
@@ -4960,7 +4998,7 @@ async function resolveProtectedRoots(root, values) {
     let realPath = null;
     let exists = false;
     try {
-      const stat = await fs4.lstat(lexicalPath);
+      const stat = await fs5.lstat(lexicalPath);
       exists = true;
       if (stat.isSymbolicLink()) {
         throw new WorkflowContentSnapshotError(
@@ -4969,7 +5007,7 @@ async function resolveProtectedRoots(root, values) {
           )
         );
       }
-      realPath = await fs4.realpath(lexicalPath);
+      realPath = await fs5.realpath(lexicalPath);
       if (!isInside3(root.real, realPath)) {
         throw new WorkflowContentSnapshotError(
           snapshotUnsafeScopeFinding(
@@ -5094,8 +5132,8 @@ async function enumeratePhysicalTree(options) {
       let current;
       let currentRealPath;
       try {
-        current = await fs4.lstat(directory);
-        currentRealPath = await fs4.realpath(directory);
+        current = await fs5.lstat(directory);
+        currentRealPath = await fs5.realpath(directory);
       } catch (error) {
         if (!hasExecutionBudget(options.execution)) return;
         if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -5128,7 +5166,7 @@ async function enumeratePhysicalTree(options) {
     }
     let handle;
     try {
-      handle = await fs4.opendir(directory);
+      handle = await fs5.opendir(directory);
     } catch (error) {
       if (!hasExecutionBudget(options.execution)) return;
       if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -5166,7 +5204,7 @@ async function enumeratePhysicalTree(options) {
           stopped = true;
           break;
         }
-        const target = path5.join(directory, child.name);
+        const target = path6.join(directory, child.name);
         const relative = portableRelative(options.root.lexical, target);
         if (!relative || relative.startsWith("..") || relative.includes("/../")) {
           throw new WorkflowContentSnapshotError(
@@ -5186,7 +5224,7 @@ async function enumeratePhysicalTree(options) {
         }
         let stat;
         try {
-          stat = await fs4.lstat(target);
+          stat = await fs5.lstat(target);
         } catch (error) {
           if (!hasExecutionBudget(options.execution)) break;
           if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -5207,7 +5245,7 @@ async function enumeratePhysicalTree(options) {
         let realDirectory = "";
         if (type === "directory") {
           try {
-            realDirectory = await fs4.realpath(target);
+            realDirectory = await fs5.realpath(target);
           } catch (error) {
             if (!hasExecutionBudget(options.execution)) break;
             if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -5300,7 +5338,7 @@ async function enumerateGitTree(options) {
         "Git returned an unsafe nested repository path"
       );
     }
-    const target = path5.resolve(options.root.lexical, ...relative.split("/"));
+    const target = path6.resolve(options.root.lexical, ...relative.split("/"));
     if (options.protectedRoots.some(
       (protectedRoot) => isScopePath(protectedRoot, target)
     )) {
@@ -5520,7 +5558,7 @@ async function enumerateGitTree(options) {
     } catch (error) {
       throw new GitProviderFailure("error", "Git returned an unsafe path");
     }
-    const target = path5.resolve(options.root.lexical, ...relative.split("/"));
+    const target = path6.resolve(options.root.lexical, ...relative.split("/"));
     if (options.protectedRoots.some(
       (protectedRoot) => isScopePath(protectedRoot, target)
     )) {
@@ -5539,7 +5577,7 @@ async function enumerateGitTree(options) {
     }
     let stat = null;
     try {
-      stat = await fs4.lstat(target);
+      stat = await fs5.lstat(target);
     } catch (error) {
       if (!isMissing(error) && !isUnreadable(error)) throw error;
       if (isUnreadable(error)) {
@@ -5600,7 +5638,7 @@ async function hashFileBounded(target, before, limits, execution) {
   const flags = process.platform === "win32" ? fsConstants3.O_RDONLY : fsConstants3.O_RDONLY | fsConstants3.O_NOFOLLOW | fsConstants3.O_NONBLOCK;
   let handle;
   try {
-    handle = await fs4.open(target, flags);
+    handle = await fs5.open(target, flags);
   } catch (error) {
     if (!hasExecutionBudget(execution)) return { status: "duration" };
     if (error.code === "ELOOP")
@@ -5612,7 +5650,7 @@ async function hashFileBounded(target, before, limits, execution) {
   try {
     const opened = await handle.stat();
     if (!hasExecutionBudget(execution)) return { status: "duration" };
-    const openedRealPath = await fs4.realpath(target);
+    const openedRealPath = await fs5.realpath(target);
     if (!hasExecutionBudget(execution)) return { status: "duration" };
     if (!opened.isFile() || !sameStat(before, opened))
       return { status: "changed" };
@@ -5638,8 +5676,8 @@ async function hashFileBounded(target, before, limits, execution) {
       digest.update(buffer.subarray(0, result.bytesRead));
     }
     const finalHandle = await handle.stat();
-    const finalPath = await fs4.lstat(target);
-    const finalRealPath = await fs4.realpath(target);
+    const finalPath = await fs5.lstat(target);
+    const finalRealPath = await fs5.realpath(target);
     if (!hasExecutionBudget(execution)) return { status: "duration" };
     if (!finalHandle.isFile() || !finalPath.isFile() || !sameStat(opened, finalHandle) || !sameStat(before, finalPath) || finalRealPath !== openedRealPath || bytes !== before.size) {
       return { status: "changed" };
@@ -5926,10 +5964,10 @@ ${JSON.stringify(stableValue(value))}`
       }
       continue;
     }
-    const target = path5.resolve(root.lexical, ...record.path.split("/"));
+    const target = path6.resolve(root.lexical, ...record.path.split("/"));
     let beforeStat;
     try {
-      beforeStat = await fs4.lstat(target);
+      beforeStat = await fs5.lstat(target);
     } catch (error) {
       if (!hasExecutionBudget(execution)) break;
       if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -5979,7 +6017,7 @@ ${JSON.stringify(stableValue(value))}`
     }
     let realPath;
     try {
-      realPath = await fs4.realpath(target);
+      realPath = await fs5.realpath(target);
     } catch (error) {
       if (!hasExecutionBudget(execution)) break;
       if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -6037,8 +6075,8 @@ ${JSON.stringify(stableValue(value))}`
     let current;
     let currentRealPath;
     try {
-      current = await fs4.lstat(capturedFile.target);
-      currentRealPath = await fs4.realpath(capturedFile.target);
+      current = await fs5.lstat(capturedFile.target);
+      currentRealPath = await fs5.realpath(capturedFile.target);
     } catch (error) {
       if (!hasExecutionBudget(execution)) break;
       if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -7235,7 +7273,7 @@ function narrowRuntimeEvals(value, filePath, fieldPath) {
   });
   return value;
 }
-function loadSkillPackageDocument(document, root, filePath = path6.join(root, "package.json")) {
+function loadSkillPackageDocument(document, root, filePath = path7.join(root, "package.json")) {
   assertObject(document, filePath);
   const packageKind = document.packageKind === "runtime" ? "runtime" : void 0;
   const runtime = narrowRuntimeMetadata(document.runtime, filePath);
@@ -7251,7 +7289,7 @@ function loadSkillPackageDocument(document, root, filePath = path6.join(root, "p
     confirmationRequiredFor: definition.tools.filter((tool) => tool.requiresConfirmation).map((tool) => tool.id)
   };
   return {
-    root: path6.resolve(root),
+    root: path7.resolve(root),
     packageKind,
     runtime,
     definition,
@@ -7264,7 +7302,7 @@ function loadSkillPackageDocument(document, root, filePath = path6.join(root, "p
 }
 
 // src/skill-runtime/validate.ts
-import path7 from "path";
+import path8 from "path";
 function validatesAction(action, pkg, errors, stepId2) {
   if (action.type === "invoke_skill" && !pkg.definition.skills.some((item) => item.id === action.ref)) {
     errors.push(
@@ -7346,8 +7384,8 @@ function validateSkillPackage(pkg) {
   }
   for (const tool of definition.tools) {
     if (tool.kind !== "script") continue;
-    const normalized = path7.posix.normalize(tool.source.replaceAll("\\", "/"));
-    if (path7.isAbsolute(tool.source) || normalized === ".." || normalized.startsWith("../")) {
+    const normalized = path8.posix.normalize(tool.source.replaceAll("\\", "/"));
+    if (path8.isAbsolute(tool.source) || normalized === ".." || normalized.startsWith("../")) {
       errors.push(
         `script tool ${tool.id} must reference a relative path inside the Skill package`
       );
@@ -7379,25 +7417,25 @@ function packageDocument(pkg) {
   });
 }
 function normalizedRelativePath(source) {
-  return path8.posix.normalize(source.replaceAll("\\", "/"));
+  return path9.posix.normalize(source.replaceAll("\\", "/"));
 }
 function assertInside(parent, target, label) {
-  const relative = path8.relative(parent, target);
-  if (relative === "" || !path8.isAbsolute(relative) && !relative.startsWith(`..${path8.sep}`)) {
+  const relative = path9.relative(parent, target);
+  if (relative === "" || !path9.isAbsolute(relative) && !relative.startsWith(`..${path9.sep}`)) {
     return;
   }
   throw new Error(`${label} resolves outside the Skill package`);
 }
 async function readPackageFile(root, relativePath2, label) {
   const normalized = normalizedRelativePath(relativePath2);
-  if (path8.posix.isAbsolute(normalized) || normalized === ".." || normalized.startsWith("../")) {
+  if (path9.posix.isAbsolute(normalized) || normalized === ".." || normalized.startsWith("../")) {
     throw new Error(`${label} resolves outside the Skill package`);
   }
-  const target = path8.resolve(root, ...normalized.split("/"));
+  const target = path9.resolve(root, ...normalized.split("/"));
   assertInside(root, target, label);
   let realTarget;
   try {
-    realTarget = await fs5.realpath(target);
+    realTarget = await fs6.realpath(target);
   } catch (error) {
     if (error.code === "ENOENT") {
       throw new Error(`${label} does not exist: ${relativePath2}`, {
@@ -7407,13 +7445,13 @@ async function readPackageFile(root, relativePath2, label) {
     throw error;
   }
   assertInside(root, realTarget, label);
-  if (!(await fs5.stat(realTarget)).isFile()) {
+  if (!(await fs6.stat(realTarget)).isFile()) {
     throw new Error(`${label} is not a file: ${relativePath2}`);
   }
-  return { path: normalized, content: await fs5.readFile(realTarget) };
+  return { path: normalized, content: await fs6.readFile(realTarget) };
 }
 async function snapshotFiles(pkg) {
-  const root = await fs5.realpath(pkg.root);
+  const root = await fs6.realpath(pkg.root);
   const files = pkg.packageKind === "runtime" ? [] : [await readPackageFile(root, "SKILL.md", "SKILL.md")];
   for (const tool of pkg.definition.tools) {
     if (tool.kind !== "script") continue;
@@ -7445,7 +7483,7 @@ async function hashSkillPackage(pkg) {
 }
 async function pathExists(target) {
   try {
-    await fs5.access(target);
+    await fs6.access(target);
     return true;
   } catch (error) {
     if (error.code === "ENOENT") return false;
@@ -7454,17 +7492,17 @@ async function pathExists(target) {
 }
 async function verifyPublishedSnapshot(snapshotDir, material) {
   try {
-    const storedHash = (await fs5.readFile(path8.join(snapshotDir, "sha256"), "utf8")).trim();
+    const storedHash = (await fs6.readFile(path9.join(snapshotDir, "sha256"), "utf8")).trim();
     if (storedHash !== material.hash) throw new Error("hash mismatch");
-    const storedPackage = await fs5.readFile(
-      path8.join(snapshotDir, "package.json"),
+    const storedPackage = await fs6.readFile(
+      path9.join(snapshotDir, "package.json"),
       "utf8"
     );
     if (storedPackage !== packageJson(material.document))
       throw new Error("package mismatch");
     for (const file of material.files) {
-      const stored = await fs5.readFile(
-        path8.join(snapshotDir, ...file.path.split("/"))
+      const stored = await fs6.readFile(
+        path9.join(snapshotDir, ...file.path.split("/"))
       );
       if (!stored.equals(file.content))
         throw new Error(`file mismatch: ${file.path}`);
@@ -7477,40 +7515,40 @@ async function verifyPublishedSnapshot(snapshotDir, material) {
 }
 async function createSkillSnapshot(pkg, changeDir) {
   const material = await snapshotMaterial(pkg);
-  const snapshotsRoot = path8.resolve(changeDir, ".badger", "skill-snapshots");
-  const snapshotDir = path8.join(snapshotsRoot, material.hash);
-  await fs5.mkdir(snapshotsRoot, { recursive: true });
+  const snapshotsRoot = path9.resolve(changeDir, ".badger", "skill-snapshots");
+  const snapshotDir = path9.join(snapshotsRoot, material.hash);
+  await fs6.mkdir(snapshotsRoot, { recursive: true });
   if (await pathExists(snapshotDir)) {
     await verifyPublishedSnapshot(snapshotDir, material);
     return { hash: material.hash, snapshotDir };
   }
-  const temporaryDir = path8.join(snapshotsRoot, `.tmp-${randomUUID3()}`);
+  const temporaryDir = path9.join(snapshotsRoot, `.tmp-${randomUUID3()}`);
   assertInside(snapshotsRoot, temporaryDir, "Temporary snapshot");
   assertInside(snapshotsRoot, snapshotDir, "Published snapshot");
   try {
-    await fs5.mkdir(temporaryDir);
+    await fs6.mkdir(temporaryDir);
     for (const file of material.files) {
-      const destination = path8.join(temporaryDir, ...file.path.split("/"));
+      const destination = path9.join(temporaryDir, ...file.path.split("/"));
       assertInside(temporaryDir, destination, `Snapshot file ${file.path}`);
-      await fs5.mkdir(path8.dirname(destination), { recursive: true });
-      await fs5.writeFile(destination, file.content);
+      await fs6.mkdir(path9.dirname(destination), { recursive: true });
+      await fs6.writeFile(destination, file.content);
     }
-    await fs5.writeFile(
-      path8.join(temporaryDir, "package.json"),
+    await fs6.writeFile(
+      path9.join(temporaryDir, "package.json"),
       packageJson(material.document)
     );
-    await fs5.writeFile(path8.join(temporaryDir, "sha256"), material.hash + "\n");
-    await fs5.rename(temporaryDir, snapshotDir);
+    await fs6.writeFile(path9.join(temporaryDir, "sha256"), material.hash + "\n");
+    await fs6.rename(temporaryDir, snapshotDir);
   } catch (error) {
     if (await pathExists(snapshotDir)) {
       try {
         await verifyPublishedSnapshot(snapshotDir, material);
       } finally {
-        await fs5.rm(temporaryDir, { recursive: true, force: true });
+        await fs6.rm(temporaryDir, { recursive: true, force: true });
       }
       return { hash: material.hash, snapshotDir };
     }
-    await fs5.rm(temporaryDir, { recursive: true, force: true });
+    await fs6.rm(temporaryDir, { recursive: true, force: true });
     throw error;
   }
   return { hash: material.hash, snapshotDir };
@@ -7519,17 +7557,17 @@ async function readSkillSnapshot(changeDir, hash4) {
   if (!/^[a-f0-9]{64}$/u.test(hash4)) {
     throw new Error(`Invalid Skill snapshot hash: ${hash4}`);
   }
-  const snapshotsRoot = path8.resolve(changeDir, ".badger", "skill-snapshots");
-  const snapshotDir = path8.join(snapshotsRoot, hash4);
+  const snapshotsRoot = path9.resolve(changeDir, ".badger", "skill-snapshots");
+  const snapshotDir = path9.join(snapshotsRoot, hash4);
   assertInside(snapshotsRoot, snapshotDir, "Skill snapshot");
   try {
-    const storedHash = (await fs5.readFile(path8.join(snapshotDir, "sha256"), "utf8")).trim();
+    const storedHash = (await fs6.readFile(path9.join(snapshotDir, "sha256"), "utf8")).trim();
     if (storedHash !== hash4) {
       throw new Error(`stored hash is ${storedHash || "(empty)"}`);
     }
-    const packagePath = path8.join(snapshotDir, "package.json");
+    const packagePath = path9.join(snapshotDir, "package.json");
     const document = JSON.parse(
-      await fs5.readFile(packagePath, "utf8")
+      await fs6.readFile(packagePath, "utf8")
     );
     const pkg = loadSkillPackageDocument(document, snapshotDir, packagePath);
     const errors = validateSkillPackage(pkg);
@@ -7549,21 +7587,21 @@ async function readSkillSnapshot(changeDir, hash4) {
 }
 
 // src/engine/run-store.ts
-import path11 from "path";
+import path12 from "path";
 
 // src/workflow-runtime/finalization.ts
-import { promises as fs8 } from "node:fs";
-import path10 from "node:path";
+import { promises as fs9 } from "node:fs";
+import path11 from "node:path";
 
 // src/workflow-runtime/revision-claim.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
-import { promises as fs7 } from "node:fs";
+import { promises as fs8 } from "node:fs";
 import os from "node:os";
 
 // src/workflow-runtime/host-identity.ts
 import { execFile } from "node:child_process";
-import { promises as fs6 } from "node:fs";
-import path9 from "node:path";
+import { promises as fs7 } from "node:fs";
+import path10 from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
 var cachedHostIdentity;
@@ -7572,8 +7610,8 @@ async function readHostIdentity() {
     let parts;
     if (process.platform === "linux") {
       parts = await Promise.all([
-        fs6.readFile("/proc/sys/kernel/random/boot_id", "utf8"),
-        fs6.readlink("/proc/self/ns/pid")
+        fs7.readFile("/proc/sys/kernel/random/boot_id", "utf8"),
+        fs7.readlink("/proc/self/ns/pid")
       ]);
     } else if (process.platform === "darwin") {
       const result = await execFileAsync(
@@ -7583,7 +7621,7 @@ async function readHostIdentity() {
       );
       parts = result.stdout.trim().split("\n");
     } else if (process.platform === "win32") {
-      const executable = path9.join(
+      const executable = path10.join(
         process.env.SystemRoot ?? "C:\\Windows",
         "System32",
         "WindowsPowerShell",
@@ -7866,7 +7904,7 @@ async function clearAbandonedLegacyRevisionClaims(runRoot) {
       { label: "Workflow revision claims", expected: "directory" }
     );
     if (!inspected.exists) return;
-    files = await fs7.readdir(inspected.target);
+    files = await fs8.readdir(inspected.target);
   } catch (error) {
     if (error.code === "ENOENT") return;
     throw error;
@@ -8172,7 +8210,7 @@ function normalizePath(value, label, allowDot = false) {
   if (typeof value !== "string") throw new Error(`${label} must be a string`);
   const normalized = value.trim().replaceAll("\\", "/");
   if (allowDot && (normalized === "." || normalized === "")) return "";
-  if (normalized.length === 0 || path10.posix.isAbsolute(normalized) || path10.win32.isAbsolute(normalized) || /^(?:~|[\\/]|[A-Za-z]:)/u.test(normalized)) {
+  if (normalized.length === 0 || path11.posix.isAbsolute(normalized) || path11.win32.isAbsolute(normalized) || /^(?:~|[\\/]|[A-Za-z]:)/u.test(normalized)) {
     throw new Error(`${label} must be relative`);
   }
   const segments = normalized.split("/");
@@ -8681,8 +8719,8 @@ function parseWorkflowFinalizationState(value, profile) {
   return state;
 }
 function isInside4(root, target) {
-  const relative = path10.relative(path10.resolve(root), path10.resolve(target));
-  return relative === "" || !path10.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path10.sep}`);
+  const relative = path11.relative(path11.resolve(root), path11.resolve(target));
+  return relative === "" || !path11.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path11.sep}`);
 }
 function joinRelative(root, child) {
   return root.length > 0 ? `${root}/${child}` : child;
@@ -8734,7 +8772,7 @@ async function readMaterial(root, relative, maxBytes) {
 }
 async function assertRoot(root, relative) {
   if (relative === "") {
-    const stat = await fs8.lstat(root);
+    const stat = await fs9.lstat(root);
     if (!stat.isDirectory() || stat.isSymbolicLink()) {
       throw new Error(
         "Workflow finalization approved root must be a real directory"
@@ -8944,13 +8982,13 @@ async function buildWorkflowFinalizationPreview(options) {
     );
   }
   for (const operation2 of operations) {
-    const approvedRoot = path10.resolve(
+    const approvedRoot = path11.resolve(
       options.baseRoot,
       ...(roots.get(operation2.rootId) ?? "").split("/")
     );
     if (operation2.stagedPath && !isInside4(
       approvedRoot,
-      path10.resolve(options.baseRoot, operation2.stagedPath)
+      path11.resolve(options.baseRoot, operation2.stagedPath)
     )) {
       throw new Error(
         `Workflow finalization staging path escapes its approved root: ${operation2.id}`
@@ -8958,7 +8996,7 @@ async function buildWorkflowFinalizationPreview(options) {
     }
     if (operation2.backupPath && !isInside4(
       approvedRoot,
-      path10.resolve(options.baseRoot, operation2.backupPath)
+      path11.resolve(options.baseRoot, operation2.backupPath)
     )) {
       throw new Error(
         `Workflow finalization backup path escapes its approved root: ${operation2.id}`
@@ -8966,7 +9004,7 @@ async function buildWorkflowFinalizationPreview(options) {
     }
     if (operation2.quarantinePath && !isInside4(
       approvedRoot,
-      path10.resolve(options.baseRoot, operation2.quarantinePath)
+      path11.resolve(options.baseRoot, operation2.quarantinePath)
     )) {
       throw new Error(
         `Workflow finalization quarantine path escapes its approved root: ${operation2.id}`
@@ -10014,7 +10052,7 @@ async function appendTransactionEvent(runRoot, profile, transaction, type, bound
 }
 function basePath(root, relative, label) {
   const normalized = normalizePath(relative, label);
-  const resolved = path10.resolve(root, ...normalized.split("/"));
+  const resolved = path11.resolve(root, ...normalized.split("/"));
   if (!isInside4(root, resolved))
     throw new Error(`${label} escapes its managed root`);
   return resolved;
@@ -10029,7 +10067,7 @@ async function writeBaseText(root, relative, content, maxBytes, beforeCommit) {
     basePath(root, relative, "Workflow finalization write target"),
     content,
     {
-      containedRoot: path10.resolve(root),
+      containedRoot: path11.resolve(root),
       beforeCommit
     }
   );
@@ -10056,10 +10094,10 @@ async function removeBaseFile(root, relative, beforeRemove) {
   }
 }
 async function moveBaseFile(root, source, destination, beforeMove, beforeSourceUnlink) {
-  const destinationParent = path10.posix.dirname(destination);
+  const destinationParent = path11.posix.dirname(destination);
   if (destinationParent !== ".") {
     await ensureProtectedProjectDirectory(
-      path10.resolve(root),
+      path11.resolve(root),
       destinationParent,
       {
         label: "Workflow finalization move destination parent"
@@ -10071,7 +10109,7 @@ async function moveBaseFile(root, source, destination, beforeMove, beforeSourceU
       basePath(root, source, "Workflow finalization move source"),
       basePath(root, destination, "Workflow finalization move destination"),
       {
-        containedRoot: path10.resolve(root),
+        containedRoot: path11.resolve(root),
         beforeMove,
         beforeSourceUnlink
       }
@@ -11502,13 +11540,13 @@ async function readValidatedOperation(baseRoot, operation2, profile) {
   }
   return actual;
 }
-async function appendOperationEvent(runRoot, profile, transaction, operation2, type, phase, path20) {
+async function appendOperationEvent(runRoot, profile, transaction, operation2, type, phase, path21) {
   await appendTransactionEvent(
     runRoot,
     profile,
     transaction,
     type,
-    { phase, operationId: operation2.id, path: path20 },
+    { phase, operationId: operation2.id, path: path21 },
     operation2.id
   );
 }
@@ -12121,14 +12159,14 @@ var ACTION_KEYS = /* @__PURE__ */ new Set([
 var appendLocks = /* @__PURE__ */ new Map();
 function assertRunPath(changeDir, relativePath2) {
   const normalized = typeof relativePath2 === "string" ? relativePath2.replaceAll("\\", "/") : "";
-  if (typeof relativePath2 !== "string" || normalized.length === 0 || path11.posix.isAbsolute(normalized) || path11.win32.isAbsolute(relativePath2) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(relativePath2) || normalized.split("/").some(
+  if (typeof relativePath2 !== "string" || normalized.length === 0 || path12.posix.isAbsolute(normalized) || path12.win32.isAbsolute(relativePath2) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(relativePath2) || normalized.split("/").some(
     (segment) => segment.length === 0 || segment === "." || segment === ".."
   )) {
     throw new Error("Run path must stay inside the change directory");
   }
-  const root = path11.resolve(changeDir);
-  const target = path11.resolve(root, ...normalized.split("/"));
-  if (target !== root && !target.startsWith(root + path11.sep)) {
+  const root = path12.resolve(changeDir);
+  const target = path12.resolve(root, ...normalized.split("/"));
+  if (target !== root && !target.startsWith(root + path12.sep)) {
     throw new Error("Run path must stay inside the change directory");
   }
   return normalized;
@@ -12586,7 +12624,7 @@ async function withAppendLock(key, operation2) {
 }
 async function appendTrajectory(changeDir, relativePath2, event, options = {}) {
   const normalized = assertRunPath(changeDir, relativePath2);
-  const key = `${path11.resolve(changeDir)}\0${normalized}`;
+  const key = `${path12.resolve(changeDir)}\0${normalized}`;
   await withAppendLock(key, async () => {
     const raw = await readOptionalEngineRunText(
       changeDir,
@@ -12698,7 +12736,7 @@ async function clearPendingAction(changeDir, relativePath2, options = {}) {
 }
 
 // src/engine/state.ts
-import path12 from "path";
+import path13 from "path";
 
 // src/workflow-runtime/verification-receipts.ts
 import { createPublicKey, verify } from "node:crypto";
@@ -12795,7 +12833,8 @@ function validateWorkflowVerificationRequirement(value, label = "Workflow verifi
       "kind",
       "scope",
       "requireContentSnapshot",
-      "verifierPin"
+      "verifierPin",
+      "localChecker"
     ]),
     label
   );
@@ -12815,6 +12854,50 @@ function validateWorkflowVerificationRequirement(value, label = "Workflow verifi
         `${label}.verifierPin requires an automated check, executable SHA-256 and Ed25519 public key`
       );
     }
+  }
+  if (value.localChecker !== void 0) {
+    const checker = value.localChecker;
+    const validPath = (file) => typeof file === "string" && file.length < 400 && /^implementation\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.mjs$/u.test(
+      file
+    );
+    const validName = (name) => typeof name === "string" && /^[A-Za-z_$][A-Za-z0-9_$]{0,99}$/u.test(name) && !["__proto__", "constructor", "prototype"].includes(name);
+    if (!isRecord8(checker) || value.verifierPin || kinds.length !== 1 || kinds[0] !== "automated-check" || Object.keys(checker).some(
+      (key) => ![
+        "path",
+        "sha256",
+        "verify",
+        "beforeNative",
+        "resultArgument",
+        "dispatch",
+        "dependencies",
+        "parameters"
+      ].includes(key)
+    ) || !validPath(checker.path) || !HASH_PATTERN4.test(String(checker.sha256)) || !validName(checker.verify) || checker.beforeNative !== void 0 && !validName(checker.beforeNative) || checker.dispatch !== void 0 && !validName(checker.dispatch) || checker.beforeNative !== void 0 && checker.dispatch !== void 0 || (checker.beforeNative !== void 0 ? !validName(checker.resultArgument) || [
+      "run",
+      "inspectRun",
+      "inspectRunner",
+      "executeNative",
+      "authorizeRepair"
+    ].includes(String(checker.resultArgument)) : checker.resultArgument !== void 0))
+      throw new Error(
+        `${label}.localChecker has an invalid executable binding`
+      );
+    const sources = /* @__PURE__ */ new Set([checker.path]);
+    if (checker.dependencies !== void 0) {
+      if (!Array.isArray(checker.dependencies) || checker.dependencies.length > 32)
+        throw new Error(`${label}.localChecker dependencies are invalid`);
+      for (const dependency of checker.dependencies) {
+        if (!isRecord8(dependency) || Object.keys(dependency).length !== 2 || !validPath(dependency.path) || !HASH_PATTERN4.test(String(dependency.sha256)) || sources.has(dependency.path))
+          throw new Error(
+            `${label}.localChecker requires distinct, fingerprinted dependencies`
+          );
+        sources.add(dependency.path);
+      }
+    }
+    if (checker.parameters !== void 0 && (!isRecord8(checker.parameters) || Object.entries(checker.parameters).some(
+      ([key, parameter]) => !validName(key) || typeof parameter !== "string"
+    )))
+      throw new Error(`${label}.localChecker parameters are invalid`);
   }
   if (value.requireContentSnapshot !== void 0 && typeof value.requireContentSnapshot !== "boolean") {
     throw new Error(`${label}.requireContentSnapshot must be a boolean`);
@@ -13103,7 +13186,12 @@ function workflowVerifierSigningPayload(pin, receipt) {
     )
   );
 }
-function assertWorkflowVerifierSignature(pin, receipt) {
+function assertWorkflowVerifierSignature(pin, receipt, localChecker) {
+  if (localChecker && (receipt.provider !== "package-local" || receipt.verifierSubject !== "sha256:" + localChecker.sha256)) {
+    throw new Error(
+      `${RECEIPT_LABEL} differs from its declared local checker: ${receipt.requirementId}`
+    );
+  }
   if (!pin && !receipt.verifierSignature) return;
   if (pin && receipt.verifierSignature && verify(
     null,
@@ -13557,9 +13645,9 @@ async function stageWorkflowVerificationReceipt(options) {
     options.receipt,
     options.profile
   );
-  const path20 = receiptPath(receipt.receiptHash);
+  const path21 = receiptPath(receipt.receiptHash);
   const existingRaw = await options.transition.read(
-    path20,
+    path21,
     bounds.receiptBytes,
     RECEIPT_LABEL
   );
@@ -13580,7 +13668,7 @@ async function stageWorkflowVerificationReceipt(options) {
     return workflowVerificationReceiptReference(existing);
   }
   await options.transition.write(
-    path20,
+    path21,
     serializedReceipt(receipt),
     bounds.receiptBytes,
     RECEIPT_LABEL
@@ -13591,7 +13679,7 @@ async function stageWorkflowVerificationReceipt(options) {
 // src/engine/state.ts
 function assertSafeRunReference(value, key) {
   const normalized = value.replaceAll("\\", "/");
-  if (path12.posix.isAbsolute(normalized) || path12.win32.isAbsolute(value) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(value) || /[*?]/u.test(value) || normalized.split("/").some(
+  if (path13.posix.isAbsolute(normalized) || path13.win32.isAbsolute(value) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(value) || /[*?]/u.test(value) || normalized.split("/").some(
     (segment) => segment.length === 0 || segment === "." || segment === ".."
   )) {
     throw new Error(
@@ -14210,7 +14298,7 @@ function parseWorkflowArtifactCoordinate(coordinate, label) {
 function parseWorkflowExternalRoots(value) {
   if (value === void 0) return void 0;
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length > 32 || Object.entries(value).some(
-    ([name, directory]) => !name || name.length > 128 || typeof directory !== "string" || !path12.isAbsolute(directory)
+    ([name, directory]) => !name || name.length > 128 || typeof directory !== "string" || !path13.isAbsolute(directory)
   )) {
     throw new Error(
       "Invalid Run state: WorkflowRuntime externalRoots must map root names to absolute directories"
@@ -14234,13 +14322,13 @@ function parseWorkflowArtifactReceipt(value, label) {
   ]);
   const receiptPath2 = requiredJsonString(receipt.path, `${label}.path`);
   const root = receipt.root;
-  if (root !== void 0 && (!root || typeof root !== "object" || Array.isArray(root) || Object.keys(root).some((key) => key !== "name" && key !== "path") || typeof root.name !== "string" || !root.name || typeof root.path !== "string" || !path12.isAbsolute(root.path))) {
+  if (root !== void 0 && (!root || typeof root !== "object" || Array.isArray(root) || Object.keys(root).some((key) => key !== "name" && key !== "path") || typeof root.name !== "string" || !root.name || typeof root.path !== "string" || !path13.isAbsolute(root.path))) {
     throw new Error(
       `Invalid Run state: ${label}.root is an invalid external root`
     );
   }
   const hash4 = requiredJsonString(receipt.sha256, `${label}.sha256`);
-  if (Object.keys(receipt).some((key) => !keys.has(key)) || !path12.isAbsolute(receiptPath2) || !/^[a-f0-9]{64}$/u.test(hash4) || typeof receipt.size !== "number" || !Number.isSafeInteger(receipt.size) || receipt.size < 0 || typeof receipt.mtimeMs !== "number" || !Number.isFinite(receipt.mtimeMs)) {
+  if (Object.keys(receipt).some((key) => !keys.has(key)) || !path13.isAbsolute(receiptPath2) || !/^[a-f0-9]{64}$/u.test(hash4) || typeof receipt.size !== "number" || !Number.isSafeInteger(receipt.size) || receipt.size < 0 || typeof receipt.mtimeMs !== "number" || !Number.isFinite(receipt.mtimeMs)) {
     throw new Error(
       `Invalid Run state: ${label} is an invalid artifact receipt`
     );
@@ -14915,13 +15003,13 @@ async function writeRunState(changeDir, state, options = {}) {
 }
 
 // src/workflow-runtime/artifacts.ts
-import { promises as fs10 } from "node:fs";
-import path14 from "node:path";
+import { promises as fs11 } from "node:fs";
+import path15 from "node:path";
 
 // src/workflow-runtime/artifact-receipts.ts
-import { constants, promises as fs9 } from "node:fs";
+import { constants, promises as fs10 } from "node:fs";
 import { createHash as createHash4 } from "node:crypto";
-import path13 from "node:path";
+import path14 from "node:path";
 var MAX_EXTERNAL_ROOTS = 32;
 function validateArtifactReceiptDeclarations(schema) {
   if (schema.externalRoots !== void 0) {
@@ -14961,7 +15049,7 @@ function validateArtifactReceiptDeclarations(schema) {
     }
     for (const pattern of artifact.paths) {
       const normalized = pattern.trim().replaceAll("\\", "/");
-      if (!normalized || path13.posix.isAbsolute(normalized) || path13.win32.isAbsolute(normalized) || /^(?:~|[\\/])/u.test(normalized) || normalized.includes("?") || normalized.includes("\0") || normalized.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
+      if (!normalized || path14.posix.isAbsolute(normalized) || path14.win32.isAbsolute(normalized) || /^(?:~|[\\/])/u.test(normalized) || normalized.includes("?") || normalized.includes("\0") || normalized.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
         throw new Error(
           `${label} receipt paths must stay relative to the declared root and support only * wildcards`
         );
@@ -15069,15 +15157,15 @@ async function bindWorkflowExternalRoots(schemas, supplied) {
   const bound = {};
   for (const name of [...declared.keys()].sort()) {
     const value = supplied?.[name];
-    if (typeof value !== "string" || !path13.isAbsolute(value) || value.includes("\0")) {
+    if (typeof value !== "string" || !path14.isAbsolute(value) || value.includes("\0")) {
       throw externalRootBindingError(
         `Workflow artifact external root ${name} must be bound to an absolute directory: ${value}`
       );
     }
-    const directory = path13.resolve(value);
+    const directory = path14.resolve(value);
     let stat;
     try {
-      stat = await fs9.lstat(directory);
+      stat = await fs10.lstat(directory);
     } catch {
       throw externalRootBindingError(
         `Workflow artifact external root ${name} directory does not exist: ${directory}`
@@ -15100,7 +15188,7 @@ function artifactStorageRoot(runRoot, externalRoots, schema, artifact) {
     );
   }
   const root = externalRoots?.[artifact.root];
-  if (typeof root !== "string" || !path13.isAbsolute(root)) {
+  if (typeof root !== "string" || !path14.isAbsolute(root)) {
     throw new Error(
       `Workflow artifact external root ${artifact.root} is not bound for this Run`
     );
@@ -15114,7 +15202,7 @@ function receiptRoot(options) {
   return options.rootName === void 0 ? {} : {
     root: {
       name: options.rootName,
-      path: path13.resolve(options.storageRoot)
+      path: path14.resolve(options.storageRoot)
     }
   };
 }
@@ -15141,20 +15229,20 @@ async function captureDirectoryReceipt(options) {
       { label, expected: "any" }
     );
     if (!inspection.exists) throw new Error(`${label} does not exist`);
-    const stat = await fs9.lstat(inspection.target, { bigint: true });
+    const stat = await fs10.lstat(inspection.target, { bigint: true });
     observed.push({ relativePath: relativePath2, stat });
     if (observed.length > 256)
       throw new Error(`${label} exceeds 256 receipt entries`);
-    const manifestPath = path13.posix.relative(
+    const manifestPath = path14.posix.relative(
       options.relativePath,
       relativePath2
     );
     if (stat.isDirectory()) {
       if (manifestPath)
         manifest.push({ path: manifestPath, kind: "directory" });
-      const entries = await fs9.readdir(inspection.target);
+      const entries = await fs10.readdir(inspection.target);
       for (const entry of entries.sort())
-        await walk(path13.posix.join(relativePath2, entry));
+        await walk(path14.posix.join(relativePath2, entry));
     } else {
       const receipt = await captureArtifactReceipt({
         ...options,
@@ -15178,7 +15266,7 @@ async function captureDirectoryReceipt(options) {
       entry.relativePath,
       { label, expected: "any" }
     );
-    if (!inspection.exists || !sameStat2(entry.stat, await fs9.lstat(inspection.target, { bigint: true }))) {
+    if (!inspection.exists || !sameStat2(entry.stat, await fs10.lstat(inspection.target, { bigint: true }))) {
       throw new Error(`${label} changed during receipt verification`);
     }
   }
@@ -15187,7 +15275,7 @@ async function captureDirectoryReceipt(options) {
   return {
     artifactId: options.artifactId,
     ...receiptRoot(options),
-    path: path13.resolve(options.storageRoot, options.relativePath),
+    path: path14.resolve(options.storageRoot, options.relativePath),
     size,
     sha256: createHash4("sha256").update(JSON.stringify({ kind: "directory", manifest })).digest("hex"),
     mtimeMs: mtimeMs(directoryStat),
@@ -15203,19 +15291,19 @@ async function captureArtifactReceipt(options) {
   const inspection = await inspect();
   if (!inspection.exists) throw new Error(`${label} does not exist`);
   if (inspection.kind === "directory") return captureDirectoryReceipt(options);
-  const before = await fs9.lstat(inspection.target, { bigint: true });
+  const before = await fs10.lstat(inspection.target, { bigint: true });
   if (before.size > BigInt(Number.MAX_SAFE_INTEGER))
     throw new Error(`${label} receipt size is not a safe integer`);
   assertFresh(before, options);
-  const realPath = await fs9.realpath(inspection.target);
+  const realPath = await fs10.realpath(inspection.target);
   const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-  const handle = await fs9.open(inspection.target, flags);
+  const handle = await fs10.open(inspection.target, flags);
   try {
     const assertUnchanged = async () => {
       await inspect();
       const opened = await handle.stat({ bigint: true });
-      const current = await fs9.lstat(inspection.target, { bigint: true });
-      if (!opened.isFile() || !current.isFile() || current.isSymbolicLink() || !sameStat2(before, opened) || !sameStat2(before, current) || await fs9.realpath(inspection.target) !== realPath) {
+      const current = await fs10.lstat(inspection.target, { bigint: true });
+      if (!opened.isFile() || !current.isFile() || current.isSymbolicLink() || !sameStat2(before, opened) || !sameStat2(before, current) || await fs10.realpath(inspection.target) !== realPath) {
         throw new Error(`${label} changed during receipt verification`);
       }
     };
@@ -15239,7 +15327,7 @@ async function captureArtifactReceipt(options) {
     return {
       artifactId: options.artifactId,
       ...receiptRoot(options),
-      path: path13.resolve(inspection.target),
+      path: path14.resolve(inspection.target),
       size,
       sha256: hash4.digest("hex"),
       mtimeMs: mtimeMs(before),
@@ -15298,7 +15386,7 @@ function declarationFor(key, candidates) {
 }
 function artifactPatternSegments(value, label) {
   const normalized = value.trim().replaceAll("\\", "/");
-  if (normalized.length === 0 || path14.posix.isAbsolute(normalized) || path14.win32.isAbsolute(normalized) || /^(?:~|[\\/])/u.test(normalized)) {
+  if (normalized.length === 0 || path15.posix.isAbsolute(normalized) || path15.win32.isAbsolute(normalized) || /^(?:~|[\\/])/u.test(normalized)) {
     throw new Error(`${label} must be relative to the Run root`);
   }
   const segments = normalized.split("/");
@@ -15338,11 +15426,11 @@ function workflowArtifactExpectedKind(artifact) {
   return artifact.kind === "directory" ? "directory" : "file";
 }
 async function realRunRoot(runRoot, label) {
-  const stat = await fs10.lstat(runRoot);
+  const stat = await fs11.lstat(runRoot);
   if (!stat.isDirectory() || stat.isSymbolicLink()) {
     throw new Error(`${label} Run root must be a real directory`);
   }
-  return path14.resolve(runRoot);
+  return path15.resolve(runRoot);
 }
 async function matchingWorkflowArtifactPaths(runRoot, artifactPath, expected, label, options = { maxMatches: ARTIFACT_MAX_ENTRIES }) {
   const segments = artifactPatternSegments(artifactPath, label);
@@ -15355,7 +15443,7 @@ async function matchingWorkflowArtifactPaths(runRoot, artifactPath, expected, la
       });
       return inspection.exists ? [inspection.relative] : [];
     }
-    const current = relative.length === 0 ? root : path14.join(root, relative);
+    const current = relative.length === 0 ? root : path15.join(root, relative);
     if (relative.length > 0) {
       const inspection = await inspectProtectedProjectPath(runRoot, relative, {
         label,
@@ -15366,13 +15454,13 @@ async function matchingWorkflowArtifactPaths(runRoot, artifactPath, expected, la
     const segment = segments[index];
     if (!segment.includes("*")) {
       return walk(
-        relative.length === 0 ? segment : path14.posix.join(relative, segment),
+        relative.length === 0 ? segment : path15.posix.join(relative, segment),
         index + 1
       );
     }
     let entries;
     try {
-      entries = await fs10.readdir(current, { withFileTypes: true });
+      entries = await fs11.readdir(current, { withFileTypes: true });
     } catch (error) {
       const code = error.code;
       if (code === "ENOENT" || code === "ENOTDIR") return [];
@@ -15385,7 +15473,7 @@ async function matchingWorkflowArtifactPaths(runRoot, artifactPath, expected, la
     )) {
       if (entry.isSymbolicLink()) {
         throw new Error(
-          `${label} crosses a symbolic link or junction at ${path14.join(current, entry.name)}`
+          `${label} crosses a symbolic link or junction at ${path15.join(current, entry.name)}`
         );
       }
       if (!matcher.test(entry.name)) continue;
@@ -15394,7 +15482,7 @@ async function matchingWorkflowArtifactPaths(runRoot, artifactPath, expected, la
       if (final && (expected === "file" && !entry.isFile() || expected === "directory" && !entry.isDirectory())) {
         continue;
       }
-      const next = relative.length === 0 ? entry.name : path14.posix.join(relative, entry.name);
+      const next = relative.length === 0 ? entry.name : path15.posix.join(relative, entry.name);
       matches.push(...await walk(next, index + 1));
       if (options.maxMatches !== void 0 && matches.length > options.maxMatches) {
         throw new Error(
@@ -15440,9 +15528,9 @@ async function hashDirectoryArtifact(runRoot, relativePath2, label) {
       expected: "directory"
     });
     if (!inspection.exists) throw new Error(`${label} does not exist`);
-    const entries = (await fs10.readdir(inspection.target, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name));
+    const entries = (await fs11.readdir(inspection.target, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name));
     for (const entry of entries) {
-      const relative = path14.posix.join(directory, entry.name);
+      const relative = path15.posix.join(directory, entry.name);
       if (entry.isSymbolicLink()) {
         throw new Error(
           `${label} crosses a symbolic link or junction at ${relative}`
@@ -15801,7 +15889,7 @@ function validateWorkflowExternalRootBinding(protocol, runtime) {
   const declared = [...externalRootDeclarations(protocol.outputSchemas).keys()].sort().join("\n");
   const bound = Object.keys(runtime.externalRoots ?? {}).sort().join("\n");
   if (declared !== bound || Object.values(runtime.externalRoots ?? {}).some(
-    (directory) => !path14.isAbsolute(directory)
+    (directory) => !path15.isAbsolute(directory)
   )) {
     throw new Error(
       "WorkflowRuntime external roots do not match the declared roots"
@@ -15829,7 +15917,7 @@ function validateWorkflowArtifactState(protocol, runId, nodeToStep, runtime) {
     const receipt = version.receipt;
     const rootName = declaration.artifact.root;
     const boundRoot = rootName === void 0 ? void 0 : runtime.externalRoots?.[rootName];
-    const receiptMatches = receipt !== void 0 && receipt.artifactId === version.artifactId && receipt.sha256 === version.contentHash && (rootName === void 0 ? receipt.root === void 0 : boundRoot !== void 0 && receipt.root?.name === rootName && receipt.root.path === boundRoot && receipt.path === path14.resolve(boundRoot, version.path)) && JSON.stringify(stableValue(receipt.producer)) === JSON.stringify(stableValue(version.producer));
+    const receiptMatches = receipt !== void 0 && receipt.artifactId === version.artifactId && receipt.sha256 === version.contentHash && (rootName === void 0 ? receipt.root === void 0 : boundRoot !== void 0 && receipt.root?.name === rootName && receipt.root.path === boundRoot && receipt.path === path15.resolve(boundRoot, version.path)) && JSON.stringify(stableValue(receipt.producer)) === JSON.stringify(stableValue(version.producer));
     if (declaration.artifact.verification === "receipt" ? !receiptMatches : receipt !== void 0) {
       throw new Error(
         `WorkflowRuntime artifact receipt identity is invalid: ${version.id}`
@@ -16946,46 +17034,78 @@ function approvalRequirementProblems(nodes, schemas) {
   const active = nodes.filter((node) => !node.disabled);
   const problems = [];
   for (const node of active) {
-    if (node.approvalRequirements === void 0) continue;
     const report = (message) => problems.push({ nodeId: node.id, message: `${node.id}: ${message}` });
-    const requirements = node.approvalRequirements;
-    if (!Array.isArray(requirements) || !requirements.length || requirements.length > 32) {
-      report("approvalRequirements must list one to 32 scoped decisions");
-      continue;
-    }
-    if (node === active[0])
-      report("the entry Node cannot require a prior approval");
-    const seen = /* @__PURE__ */ new Set();
-    for (const requirement of requirements) {
-      const reviewer = active.find(
-        (candidate) => candidate.kind === "decision" && candidate.decision?.id === requirement?.decisionId
-      );
-      const decision = reviewer?.decision;
-      if (!requirement || typeof requirement !== "object" || Object.keys(requirement).some(
-        (key) => !["decisionId", "choiceId", "artifacts"].includes(key)
-      ) || !decision || reviewer === node || seen.has(requirement.decisionId) || !decision.choices.some((choice) => choice.id === requirement.choiceId)) {
-        report(
-          "an approval must name an active prior Decision and its declared choice once"
-        );
+    const declarations2 = node.approvalRequirements === void 0 ? [] : [node.approvalRequirements];
+    for (const choice of node.decision?.choices ?? []) {
+      const rule = choice.eligibility;
+      if (rule === void 0) continue;
+      if (!rule || typeof rule !== "object" || Object.keys(rule).some(
+        (key) => !["approvals", "outcomes"].includes(key)
+      ) || !Array.isArray(rule.outcomes) || rule.outcomes.length > 32 || !Array.isArray(rule.approvals) || !rule.outcomes.length && !rule.approvals.length) {
+        report(`Invalid eligibility for choice ${choice.id}`);
         continue;
       }
-      seen.add(requirement.decisionId);
-      if (!Array.isArray(requirement.artifacts) || !requirement.artifacts.length || requirement.artifacts.length > 32 || new Set(requirement.artifacts).size !== requirement.artifacts.length || requirement.artifacts.some(
-        (id) => !["run", "cycle"].includes(artifacts.get(id)?.lifetime ?? "") || !decision.scope?.artifacts?.some(
-          (entry) => entry.id === id && entry.required
-        )
-      ))
-        report(
-          `approval ${requirement.decisionId} requires declared Run or Cycle artifacts in the Decision's required scope`
+      if (rule.approvals.length) declarations2.push(rule.approvals);
+      for (const condition of rule.outcomes) {
+        const producer = active.find(
+          (candidate) => candidate.id === condition?.nodeId
         );
+        if (!producer || producer === node || Object.keys(condition).some(
+          (key) => !["nodeId", "routing", "artifacts", "evidence"].includes(key)
+        ) || condition.evidence !== void 0 && (!Array.isArray(condition.evidence) || condition.evidence.length > 32 || condition.evidence.some(
+          (test) => !test || typeof test.key !== "string" || !test.key || !["string", "boolean"].includes(typeof test.equals) || test.whenMissing !== void 0 && typeof test.whenMissing !== "boolean" || !schemas.some(
+            (schema) => producer.outputSchemas?.includes(schema.id) && schema.evidence?.some((field) => field.id === test.field)
+          )
+        )) || condition.routing !== void 0 && (!condition.routing || typeof condition.routing !== "object" || Array.isArray(condition.routing) || Object.values(condition.routing).some(
+          (value) => typeof value !== "string"
+        )) || condition.artifacts !== void 0 && (!Array.isArray(condition.artifacts) || condition.artifacts.length > 32 || condition.artifacts.some(
+          (id) => !producer.outputSchemas?.some(
+            (schema) => typeof id === "string" && id.startsWith(schema + ".") && artifacts.has(id)
+          ) || !["run", "cycle"].includes(artifacts.get(id)?.lifetime ?? "")
+        ))) {
+          report(
+            `Choice ${choice.id} requires an active producer and its versioned artifacts`
+          );
+        }
+      }
+    }
+    for (const requirements of declarations2) {
+      if (!Array.isArray(requirements) || !requirements.length || requirements.length > 32) {
+        report("approvalRequirements must list one to 32 scoped decisions");
+        continue;
+      }
+      if (node === active[0])
+        report("the entry Node cannot require a prior approval");
+      const seen = /* @__PURE__ */ new Set();
+      for (const requirement of requirements) {
+        const reviewer = active.find(
+          (candidate) => candidate.kind === "decision" && candidate.decision?.id === requirement?.decisionId
+        );
+        const decision = reviewer?.decision;
+        if (!requirement || typeof requirement !== "object" || Object.keys(requirement).some(
+          (key) => !["decisionId", "choiceId", "artifacts"].includes(key)
+        ) || !decision || reviewer === node || seen.has(requirement.decisionId) || !decision.choices.some((choice) => choice.id === requirement.choiceId)) {
+          report(
+            "an approval must name an active prior Decision and its declared choice once"
+          );
+          continue;
+        }
+        seen.add(requirement.decisionId);
+        if (!Array.isArray(requirement.artifacts) || !requirement.artifacts.length || requirement.artifacts.length > 32 || new Set(requirement.artifacts).size !== requirement.artifacts.length || requirement.artifacts.some(
+          (id) => !["run", "cycle"].includes(artifacts.get(id)?.lifetime ?? "") || !decision.scope?.artifacts?.some(
+            (entry) => entry.id === id && entry.required
+          )
+        ))
+          report(
+            `approval ${requirement.decisionId} requires declared Run or Cycle artifacts in the Decision's required scope`
+          );
+      }
     }
   }
   return problems;
 }
-async function workflowApprovalBlockers(runRoot, protocol, nodeToStep, nodeId, runtime, outcome) {
-  const requirements = protocol.nodes.find(
-    ({ id }) => id === nodeId
-  )?.approvalRequirements;
+async function workflowApprovalBlockers(runRoot, protocol, nodeToStep, nodeId, runtime, outcome, explicitRequirements) {
+  const requirements = explicitRequirements ?? protocol.nodes.find(({ id }) => id === nodeId)?.approvalRequirements;
   if (!requirements) return [];
   const current = currentWorkflowArtifactVersions(runtime);
   const versions = new Map(
@@ -17024,6 +17144,55 @@ async function workflowApprovalBlockers(runRoot, protocol, nodeToStep, nodeId, r
       } catch (error) {
         blockers.push(
           `Approval required for ${nodeId}: ${artifactId} has changed (${error.message})`
+        );
+      }
+    }
+  }
+  return blockers;
+}
+async function choiceEligibilityBlockers(runRoot, protocol, nodeToStep, nodeId, choice, runtime) {
+  const rule = choice.eligibility;
+  if (!rule) return [];
+  const blockers = await workflowApprovalBlockers(
+    runRoot,
+    protocol,
+    nodeToStep,
+    nodeId,
+    runtime,
+    void 0,
+    rule.approvals
+  );
+  const selected = currentWorkflowArtifactVersions(runtime);
+  for (const condition of rule.outcomes) {
+    const visit = runtime?.visits.slice().reverse().find((entry) => entry.stepId === nodeToStep[condition.nodeId]);
+    const latest = visit?.outcomes.at(-1);
+    const evidenceMatches = (condition.evidence ?? []).every((test) => {
+      const record = latest?.evidence?.[test.field];
+      if (!record || typeof record !== "object" || Array.isArray(record))
+        return false;
+      return (Object.hasOwn(record, test.key) ? record[test.key] : test.whenMissing) === test.equals;
+    });
+    if (!visit || !latest || latest.status !== "succeeded" || !evidenceMatches || Object.entries(condition.routing ?? {}).some(
+      ([key, value]) => latest.routing?.[key] !== value
+    )) {
+      blockers.push(
+        `Choice ${choice.id} requires a current successful outcome from ${condition.nodeId}`
+      );
+      continue;
+    }
+    for (const artifactId of condition.artifacts ?? []) {
+      const version = runtime?.artifactVersions.find(
+        (candidate) => candidate.id === selected[artifactId]
+      );
+      if (!version || version.producer.nodeId !== condition.nodeId || version.producer.attemptId !== visit.attemptId || version.producer.actionId !== latest.actionId || latest.artifactVersions?.[artifactId] !== version.id) {
+        blockers.push(`Choice ${choice.id} requires the current ${artifactId}`);
+        continue;
+      }
+      try {
+        await validateWorkflowArtifactVersion(runRoot, protocol, version);
+      } catch {
+        blockers.push(
+          `Choice ${choice.id} requires unchanged bytes for ${artifactId}`
         );
       }
     }
@@ -17202,7 +17371,8 @@ function decisionErrors(decision, nodeId) {
         "target",
         "transition",
         "inputs",
-        "routing"
+        "routing",
+        "eligibility"
       ]);
       const unknownChoice = Object.keys(choice).find(
         (key) => !choiceKeys.has(key)
@@ -18719,7 +18889,7 @@ function boundWorkflowRunSnapshot(projection, continuation2) {
 
 // src/workflow-runtime/transition-journal.ts
 import { randomUUID as randomUUID5 } from "node:crypto";
-import path15 from "node:path";
+import path16 from "node:path";
 var WORKFLOW_TRANSITION_JOURNAL_PATH = ".badger/transition-journal.json";
 var WORKFLOW_TRANSITION_JOURNAL_SCHEMA_VERSION = 1;
 var WORKFLOW_TRANSITION_JOURNAL_MAX_RECORDS = 16;
@@ -18763,9 +18933,9 @@ var WorkflowTransitionJournalPendingError = class extends Error {
   journal;
 };
 var WorkflowTransitionRecordConflictError = class extends Error {
-  constructor(path20) {
-    super(`Workflow transition record changed before journaling: ${path20}`);
-    this.path = path20;
+  constructor(path21) {
+    super(`Workflow transition record changed before journaling: ${path21}`);
+    this.path = path21;
     this.name = "WorkflowTransitionRecordConflictError";
   }
   path;
@@ -18888,7 +19058,7 @@ function orderOf(record) {
 }
 function assertSafeRecordPath(value, label) {
   const normalized = typeof value === "string" ? value.replaceAll("\\", "/") : "";
-  if (normalized.length === 0 || normalized.length > MAX_IDENTIFIER_LENGTH2 || path15.posix.isAbsolute(normalized) || path15.win32.isAbsolute(String(value)) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(String(value)) || normalized.split("/").some(
+  if (normalized.length === 0 || normalized.length > MAX_IDENTIFIER_LENGTH2 || path16.posix.isAbsolute(normalized) || path16.win32.isAbsolute(String(value)) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(String(value)) || normalized.split("/").some(
     (segment) => segment.length === 0 || segment === "." || segment === ".."
   )) {
     throw new Error(`Invalid ${label}: path must stay inside the Run root`);
@@ -19926,9 +20096,9 @@ async function recoverWorkflowTransition(runRoot, profile) {
 
 // src/workflow-runtime/run-lock.ts
 import { randomUUID as randomUUID6 } from "node:crypto";
-import { promises as fs11 } from "node:fs";
+import { promises as fs12 } from "node:fs";
 import os2 from "node:os";
-import path16 from "node:path";
+import path17 from "node:path";
 var WORKFLOW_RUN_LOCK_PATH = ".badger/run-lock.json";
 var WORKFLOW_RUN_LOCK_RECOVERY_PATH = ".badger/run-lock-recovery.jsonl";
 var WORKFLOW_RUN_LOCK_QUARANTINE_DIRECTORY = ".badger/run-lock-quarantine";
@@ -20360,7 +20530,7 @@ async function takeOverStaleLock(runRoot, expected, maxBytes) {
     return { status: "changed", diagnosis: verifiedDiagnosis };
   }
   try {
-    await fs11.rename(verified.file, quarantine.target);
+    await fs12.rename(verified.file, quarantine.target);
   } catch (error) {
     if (error.code === "ENOENT") {
       return { status: "missing" };
@@ -20386,7 +20556,7 @@ async function takeOverStaleLock(runRoot, expected, maxBytes) {
         { label: "Workflow Run lock quarantine", expected: "file" }
       );
       if (!source.exists && quarantined.exists) {
-        await fs11.rename(quarantined.target, source.target);
+        await fs12.rename(quarantined.target, source.target);
       }
     } catch {
       return {
@@ -20448,7 +20618,7 @@ async function releaseLock(runRoot, handle) {
   }
   try {
     await removeContainedFile(current.file, {
-      containedRoot: path16.resolve(runRoot),
+      containedRoot: path17.resolve(runRoot),
       beforeRemove: async () => {
         const latest = await readSnapshot2(runRoot, WORKFLOW_RUN_LOCK_PATH);
         if (!latest || latest.owner.ownerToken !== handle.owner.ownerToken || !sameLockVersion(latest.identity, handle.identity)) {
@@ -20631,8 +20801,8 @@ async function recordWorkflowRunLockTakeover(runRoot, evidence, maxBytes = WORKF
 
 // src/workflow-runtime/checkpoints.ts
 import { randomUUID as randomUUID7 } from "node:crypto";
-import { promises as fs12 } from "node:fs";
-import path17 from "node:path";
+import { promises as fs13 } from "node:fs";
+import path18 from "node:path";
 var WORKFLOW_CHECKPOINT_DIRECTORY = ".badger/checkpoints";
 var WORKFLOW_CHECKPOINT_INDEX_PATH = ".badger/checkpoints/index.json";
 var WORKFLOW_CHECKPOINT_MANIFEST_DIRECTORY = ".badger/checkpoints/manifests";
@@ -21426,8 +21596,8 @@ async function physicalArtifactBytes(runRoot, protocol, version, maxBytes) {
       label: `Workflow checkpoint artifact ${version.id}`,
       expected: "directory"
     });
-    for (const entry of (await fs12.readdir(current.target, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name))) {
-      const child = path17.posix.join(relativePath2, entry.name);
+    for (const entry of (await fs13.readdir(current.target, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name))) {
+      const child = path18.posix.join(relativePath2, entry.name);
       if (entry.isSymbolicLink()) {
         throw new Error(
           `Workflow checkpoint artifact crosses a symbolic link: ${child}`
@@ -22377,7 +22547,7 @@ async function restoreWorkflowCheckpoint(runRoot, profile, candidate) {
 }
 
 // src/workflow-runtime/location.ts
-import { promises as fs14 } from "node:fs";
+import { promises as fs15 } from "node:fs";
 import { randomUUID as randomUUID9 } from "node:crypto";
 
 // src/engine/manual-run.ts
@@ -23563,8 +23733,8 @@ async function resumeManualWorkflowRun(changeDir, options, artifactMutation) {
 }
 
 // src/engine/standalone-run.ts
-import { promises as fs13 } from "node:fs";
-import path18 from "path";
+import { promises as fs14 } from "node:fs";
+import path19 from "path";
 function validateRunId(runId) {
   if (typeof runId !== "string" || runId.length > 255 || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(runId) || runId.endsWith(".") || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(runId)) {
     throw new Error(`Invalid standalone Run id: ${String(runId)}`);
@@ -23578,16 +23748,16 @@ function validateProjectRoot(projectRoot) {
 function standaloneRunDir(projectRoot, runId) {
   validateRunId(runId);
   validateProjectRoot(projectRoot);
-  return path18.resolve(projectRoot, ".badger", "runs", runId);
+  return path19.resolve(projectRoot, ".badger", "runs", runId);
 }
 function pathSegments(projectRoot) {
-  const lexicalRoot = path18.resolve(projectRoot);
-  const root = path18.parse(lexicalRoot).root;
-  const relative = path18.relative(root, lexicalRoot);
-  return relative.length === 0 ? [] : relative.split(path18.sep);
+  const lexicalRoot = path19.resolve(projectRoot);
+  const root = path19.parse(lexicalRoot).root;
+  const relative = path19.relative(root, lexicalRoot);
+  return relative.length === 0 ? [] : relative.split(path19.sep);
 }
 function runRootRelativePath(projectRoot, runRoot) {
-  return path18.relative(projectRoot, runRoot).replaceAll("\\", "/");
+  return path19.relative(projectRoot, runRoot).replaceAll("\\", "/");
 }
 function isMissing2(error) {
   const code = error.code;
@@ -23595,24 +23765,24 @@ function isMissing2(error) {
 }
 async function resolveStandaloneProjectRoot(projectRoot, createMissing) {
   validateProjectRoot(projectRoot);
-  const lexicalRoot = path18.resolve(projectRoot);
-  let cursor = path18.parse(lexicalRoot).root;
+  const lexicalRoot = path19.resolve(projectRoot);
+  let cursor = path19.parse(lexicalRoot).root;
   for (const segment of pathSegments(lexicalRoot)) {
-    cursor = path18.join(cursor, segment);
+    cursor = path19.join(cursor, segment);
     let stat;
     try {
-      stat = await fs13.lstat(cursor);
+      stat = await fs14.lstat(cursor);
     } catch (error) {
       if (!isMissing2(error)) throw error;
       if (!createMissing) return lexicalRoot;
       try {
-        await fs13.mkdir(cursor);
+        await fs14.mkdir(cursor);
       } catch (mkdirError) {
         if (mkdirError.code !== "EEXIST") {
           throw mkdirError;
         }
       }
-      stat = await fs13.lstat(cursor);
+      stat = await fs14.lstat(cursor);
     }
     if (stat.isSymbolicLink()) {
       throw new Error("Standalone project root cannot cross a symbolic link");
@@ -23719,8 +23889,8 @@ function manualLocation(runRoot) {
       return readRunState(validatedRoot);
     },
     async prepareStart() {
-      await fs14.mkdir(validatedRoot, { recursive: true });
-      const stat = await fs14.lstat(validatedRoot);
+      await fs15.mkdir(validatedRoot, { recursive: true });
+      const stat = await fs15.lstat(validatedRoot);
       if (stat.isSymbolicLink() || !stat.isDirectory()) {
         throw new Error(
           "WorkflowRuntime manual Run root must be a real directory"
@@ -24001,7 +24171,8 @@ function verificationRequirements(node) {
         }))
       },
       requireContentSnapshot: requirement.requireContentSnapshot === true,
-      verifierPin: requirement.verifierPin
+      verifierPin: requirement.verifierPin,
+      localChecker: requirement.localChecker
     });
   }
   return result;
@@ -25028,8 +25199,45 @@ function completionPlan(protocol, nodeId) {
     )
   };
 }
-function continuation(result, identity, context) {
+async function eligibleDecisionAction(runRoot, protocol, state, identity, action) {
+  if (action?.type !== "ask_user" || action.repair || action.finalization)
+    return action;
+  const node = protocol.nodes.find(
+    (candidate) => candidate.id === currentNode(state, identity, action)
+  );
+  if (!node?.decision || node.decision.id !== action.decisionId || !node.decision.choices.some((choice) => choice.eligibility))
+    return action;
+  const visible = /* @__PURE__ */ new Set();
+  for (const choice of node.decision.choices) {
+    const reasons = await choiceEligibilityBlockers(
+      runRoot,
+      protocol,
+      identity.nodeToStep,
+      node.id,
+      choice,
+      state.workflowRuntime
+    );
+    if (!reasons.length) visible.add(choice.id);
+  }
+  const choices = action.choices?.filter((choice) => visible.has(choice.id));
+  return choices?.length ? { ...action, choices } : null;
+}
+async function continuation(result, identity, context) {
   const runtimeState = result.state.workflowRuntime;
+  if (result.action?.type === "ask_user") {
+    const action = await eligibleDecisionAction(
+      context.runRoot,
+      context.package.runtime.protocol,
+      result.state,
+      identity,
+      result.action
+    );
+    result = action ? { ...result, action } : {
+      ...result,
+      action: null,
+      reason: "No current decision choices satisfy their eligibility requirements"
+    };
+  }
   const currentAttempt = runtimeState?.currentAttempt ?? null;
   const disposition = result.action ? result.action.type === "ask_user" ? "await-user" : "continue" : result.state.status === "completed" ? "done" : "blocked";
   const projected = findingsForContinuation(
@@ -25144,7 +25352,7 @@ async function checkpointRecoveryRequiredContinuation(location, journal) {
       profile,
       entry
     );
-    base = continuation(
+    base = await continuation(
       { state: candidate.state, action: candidate.pending, evals: [] },
       candidate.identity,
       { package: candidate.package, runRoot: location.runRoot }
@@ -25272,6 +25480,13 @@ async function projectWorkflowState(target) {
   const verified = await verifyStoredRun(location);
   const { trajectory, completedNodes, evidence, history, historySummary } = await projectedOutcomes(location, state, verified.identity);
   const protocol = verified.package.runtime.protocol;
+  verified.pending = await eligibleDecisionAction(
+    location.runRoot,
+    protocol,
+    state,
+    verified.identity,
+    verified.pending
+  );
   const runtimeState = state.workflowRuntime;
   const currentAttempt = runtimeState?.currentAttempt ?? null;
   const status = projectionStatus(
@@ -25380,13 +25595,13 @@ async function listWorkflowRuns(projectRoot) {
       "Workflow Run registry project root must be a non-empty string"
     );
   }
-  const root = path19.resolve(projectRoot);
+  const root = path20.resolve(projectRoot);
   const registry = await inspectProtectedProjectPath(root, ".badger/runs", {
     label: "Workflow Run registry",
     expected: "directory"
   });
   if (!registry.exists) return [];
-  const entries = await fs15.readdir(registry.target, { withFileTypes: true });
+  const entries = await fs16.readdir(registry.target, { withFileTypes: true });
   entries.sort(
     (left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   );
@@ -25450,7 +25665,7 @@ async function writeWorkflowStateProjection(target, projection) {
         continue;
       }
     }
-    const parent = path19.posix.dirname(relativePath2);
+    const parent = path20.posix.dirname(relativePath2);
     if (parent !== ".") {
       await ensureProtectedProjectDirectory(projectRoot, parent, { label });
       inspection = await inspectProtectedProjectPath(
@@ -25584,7 +25799,11 @@ async function verifyStoredVerificationReceipts(runRoot, state, identity, pkg) {
         `WorkflowRuntime verification receipt context is invalid: ${reference.receiptId}`
       );
     }
-    assertWorkflowVerifierSignature(requirement.verifierPin, receipt);
+    assertWorkflowVerifierSignature(
+      requirement.verifierPin,
+      receipt,
+      requirement.localChecker
+    );
   }
 }
 async function verifyStoredPackage(runRoot, state) {
@@ -26086,7 +26305,7 @@ async function continuationFromVerifiedRun(verified, runRoot) {
     verified.state.trajectoryRef,
     durabilityReadOptions(verified.state, "trajectoryBytes")
   );
-  const base = continuation(
+  const base = await continuation(
     {
       state: verified.state,
       action: verified.pending,
@@ -26943,6 +27162,20 @@ async function routeBlockers(prepared, submission, artifactMutation) {
     prepared.verified.identity.nodeToStep
   ];
   const state = prepared.verified.state;
+  if (isDecisionSubmission(submission)) {
+    const choice = protocol.nodes.find((node) => node.id === prepared.node)?.decision?.choices.find(
+      (candidate) => candidate.id === submission.choiceId
+    );
+    if (choice?.eligibility) {
+      const blockers = await choiceEligibilityBlockers(
+        ...approvalArguments,
+        prepared.node,
+        choice,
+        state.workflowRuntime
+      );
+      if (blockers.length) return blockers;
+    }
+  }
   const current = await workflowApprovalBlockers(
     ...approvalArguments,
     prepared.node,
@@ -27115,7 +27348,11 @@ async function validateCurrentVerificationReceipt(prepared, requirement, receipt
   )) {
     throw new Error(verificationFailure(`is stale: ${receipt.receiptId}`));
   }
-  assertWorkflowVerifierSignature(requirement.verifierPin, receipt);
+  assertWorkflowVerifierSignature(
+    requirement.verifierPin,
+    receipt,
+    requirement.localChecker
+  );
   for (const artifact of scope.artifacts) {
     const version = runtime?.artifactVersions.find(
       (candidate) => candidate.id === artifact.versionId
@@ -27277,6 +27514,40 @@ async function verificationMutationForSubmission(prepared, submission, artifactM
     if (matchingProposals.length > 0) {
       const { proposal, index } = matchingProposals[0];
       usedProposalIndexes.add(index);
+      if (requirement.localChecker) {
+        if (isDecisionSubmission(submission)) {
+          blockers.push(
+            verificationFailure(
+              "a packaged local check requires a machine Completion"
+            )
+          );
+          continue;
+        }
+        const issued = localCheckerResults.get(
+          input.proposals[index]
+        );
+        const bound = localCheckBinding(
+          prepared.verified.state.runId,
+          prepared.pending.id,
+          prepared.pending.attemptId,
+          prepared.verified.state.workflowRuntime?.revision,
+          prepared.verified.identity.snapshotHash,
+          {
+            verification: input.proposals[index],
+            evidence: submission.evidence,
+            artifacts: submission.artifacts,
+            routing: submission.routing
+          }
+        );
+        if (issued !== bound) {
+          blockers.push(
+            verificationFailure(
+              "run the bound local checker for the current action and submit its exact result"
+            )
+          );
+          continue;
+        }
+      }
       if (proposal.requirementId !== void 0 && proposal.requirementId !== requirement.id) {
         blockers.push(
           verificationFailure(
@@ -27340,7 +27611,11 @@ async function verificationMutationForSubmission(prepared, submission, artifactM
           },
           profile
         );
-        assertWorkflowVerifierSignature(requirement.verifierPin, receipt2);
+        assertWorkflowVerifierSignature(
+          requirement.verifierPin,
+          receipt2,
+          requirement.localChecker
+        );
         const reference2 = workflowVerificationReceiptReference(receipt2);
         mutation.verificationReceipts.push(reference2);
         mutation.verificationReceiptRecords.push(receipt2);
@@ -27438,7 +27713,7 @@ async function verificationMutationForSubmission(prepared, submission, artifactM
     blockers
   };
 }
-function blockedContinuation(prepared, blockers) {
+async function blockedContinuation(prepared, blockers) {
   const projected = boundWorkflowFindings([
     ...blockers.map(
       (blocker) => findingFromBlocker(blocker, {
@@ -27457,7 +27732,13 @@ function blockedContinuation(prepared, blockers) {
     attemptId: prepared.verified.state.workflowRuntime?.currentAttempt?.id ?? null,
     visitOrdinal: prepared.verified.state.workflowRuntime?.currentAttempt?.visitOrdinal ?? null,
     retryOrdinal: prepared.verified.state.workflowRuntime?.currentAttempt?.retryOrdinal ?? null,
-    pendingAction: prepared.pending,
+    pendingAction: await eligibleDecisionAction(
+      prepared.location.runRoot,
+      prepared.verified.package.runtime.protocol,
+      prepared.verified.state,
+      prepared.verified.identity,
+      prepared.pending
+    ),
     completion: completionPlan(
       prepared.verified.package.runtime.protocol,
       prepared.node
@@ -27511,8 +27792,8 @@ function blockedContinuation(prepared, blockers) {
     } : {}
   };
 }
-function conflictContinuation(verified, finding) {
-  const base = continuation(
+async function conflictContinuation(verified, finding) {
+  const base = await continuation(
     {
       state: verified.state,
       action: verified.pending,
@@ -27583,10 +27864,14 @@ async function recoveryRequiredContinuation(location, journal) {
     location.runRoot,
     journal.execution.snapshotHash
   );
-  const base = continuation({ state, action, evals: [] }, journal.execution, {
-    package: pkg,
-    runRoot: location.runRoot
-  });
+  const base = await continuation(
+    { state, action, evals: [] },
+    journal.execution,
+    {
+      package: pkg,
+      runRoot: location.runRoot
+    }
+  );
   const projected = boundWorkflowFindings([
     recoveryRequiredFinding(
       state.workflowRuntime?.revision ?? journal.previous.revision,
@@ -27780,6 +28065,77 @@ async function validateWorkflowSubmission(target, submission) {
       prepared.location.runRoot
     );
   });
+}
+var localCheckerResults = /* @__PURE__ */ new WeakMap();
+function localCheckBinding(runId, actionId2, attemptId2, revision, snapshotHash, result) {
+  return sha256(
+    JSON.stringify(
+      stableValue({
+        runId,
+        actionId: actionId2,
+        attemptId: attemptId2,
+        revision,
+        snapshotHash,
+        ...result
+      })
+    )
+  );
+}
+async function verifyLocalCheckerResult(target, packageRoot, requirementId, input) {
+  const location = resolveWorkflowRunLocation(target);
+  const verified = await verifyStoredRun(location);
+  const current = await continuationFromVerifiedRun(verified, location.runRoot);
+  const node = verified.package.runtime.protocol.nodes.find(
+    (item) => item.id === current.currentNode
+  );
+  const requirement = node?.guardrails.find(
+    (guard) => (guard.verification?.id ?? guard.id) === requirementId
+  )?.verification;
+  const checker = requirement?.localChecker;
+  if (!checker || current.disposition !== "continue" || current.pendingAction?.type !== "invoke_skill")
+    throw new Error("No current action for this packaged local checker");
+  const roots = Object.fromEntries(
+    current.receiptOutputs.filter((output) => output.root.name).map((output) => [output.root.name, output.root.path])
+  );
+  const result = await withCheckedLocalModule(
+    packageRoot,
+    checker,
+    async (helpers) => helpers[checker.verify]({
+      ...input,
+      ...checker.parameters,
+      ...roots,
+      run: current
+    })
+  );
+  const proposal = result.verification;
+  if (!isRecord15(proposal) || proposal.kind !== "automated-check" || proposal.role !== requirement.role)
+    throw new Error(
+      "Local checker returned a different verification requirement"
+    );
+  const verification = {
+    ...proposal,
+    requirementId,
+    provider: "package-local",
+    verifierSubject: "sha256:" + checker.sha256
+  };
+  const boundResult = {
+    verification,
+    evidence: result.evidence,
+    artifacts: result.artifacts,
+    routing: result.routing
+  };
+  localCheckerResults.set(
+    verification,
+    localCheckBinding(
+      current.runId,
+      current.pendingAction.id,
+      current.attemptId,
+      current.revision,
+      current.execution.snapshotHash,
+      boundResult
+    )
+  );
+  return { ...result, verification };
 }
 async function verifyWorkflowProtocol(protocol) {
   const compiled = await compileWorkflow(protocol);
@@ -28372,7 +28728,7 @@ async function checkpointBlockedContinuation(location, findings, fallback) {
   } catch (error) {
     if (!fallback) throw error;
     return withAdditionalFindings(
-      continuation(
+      await continuation(
         { state: fallback.state, action: fallback.pending, evals: [] },
         fallback.identity,
         { package: fallback.package, runRoot: location.runRoot }
@@ -28654,7 +29010,7 @@ function createWorkflowRuntime() {
                 "WorkflowRuntime snapshot identity was not persisted"
               );
             }
-            const next = continuation(
+            const next = await continuation(
               result,
               {
                 ...compiled.identity,
@@ -29097,7 +29453,9 @@ export {
   submitWorkflowRun,
   validateWorkflowMachineVerification,
   validateWorkflowSubmission,
+  verifyLocalCheckerResult,
   verifyWorkflowProtocol,
+  withCheckedLocalModule,
   workflowGateBinding,
   workflowGatePolicy,
   writeWorkflowStateProjection

@@ -300,6 +300,15 @@ async function boundedBundle(
     ]),
   );
   const implementationHashes = new Map<string, string>();
+  if (handoff.reviewMaterials) {
+    for (const entry of [
+      ...handoff.reviewMaterials.fragments,
+      handoff.reviewMaterials.hook,
+      handoff.reviewMaterials.hookImplementation,
+    ]) {
+      implementationHashes.set(aliases.get(entry.path)!, entry.sha256);
+    }
+  }
   for (const file of loaded.saved.implementation_files) {
     const absolute = path.join(loaded.state.generated!.packageRoot, file.path);
     const inputPath = "inputs/package/" + file.path;
@@ -333,7 +342,7 @@ async function boundedBundle(
     if (reviewed !== undefined && reviewed !== hash)
       throw new RequestError(
         409,
-        "A generated implementation file differs from the reviewed package source",
+        "A dispatched file differs from the reviewed package source or inventory",
       );
     files.push({ path: inputPath, text, hash });
   }

@@ -1,4 +1,6 @@
 import { promises as fs } from "node:fs";
+import { withCheckedLocalModule } from "./local-checker.js";
+export { withCheckedLocalModule } from "./local-checker.js";
 import path from "node:path";
 import { atomicWriteContainedText } from "../engine/contained-atomic-write.js";
 import {
@@ -344,7 +346,10 @@ import type {
   Submission,
   WorkflowSubmission,
 } from "./types.js";
-import { workflowApprovalBlockers } from "./approval-requirements.js";
+import {
+  choiceEligibilityBlockers,
+  workflowApprovalBlockers,
+} from "./approval-requirements.js";
 
 export type {
   ManualWorkflowRunLocation,
@@ -543,6 +548,7 @@ interface ResolvedWorkflowVerificationRequirement {
   };
   requireContentSnapshot: boolean;
   verifierPin?: import("../types.js").WorkflowVerifierPin;
+  localChecker?: import("../types.js").WorkflowLocalChecker;
 }
 
 interface NormalizedVerificationSubmission {
@@ -584,6 +590,7 @@ function verificationRequirements(
       },
       requireContentSnapshot: requirement.requireContentSnapshot === true,
       verifierPin: requirement.verifierPin,
+      localChecker: requirement.localChecker,
     });
   }
   return result;
@@ -1912,15 +1919,66 @@ function completionPlan(protocol: WorkflowProtocol, nodeId: string | null) {
   };
 }
 
-function continuation(
+async function eligibleDecisionAction(
+  runRoot: string,
+  protocol: WorkflowProtocol,
+  state: RunState,
+  identity: WorkflowExecutionIdentity,
+  action: EngineAction | null,
+) {
+  if (action?.type !== "ask_user" || action.repair || action.finalization)
+    return action;
+  const node = protocol.nodes.find(
+    (candidate) => candidate.id === currentNode(state, identity, action),
+  );
+  if (
+    !node?.decision ||
+    node.decision.id !== action.decisionId ||
+    !node.decision.choices.some((choice) => choice.eligibility)
+  )
+    return action;
+  const visible = new Set<string>();
+  for (const choice of node.decision.choices) {
+    const reasons = await choiceEligibilityBlockers(
+      runRoot,
+      protocol,
+      identity.nodeToStep,
+      node.id,
+      choice,
+      state.workflowRuntime,
+    );
+    if (!reasons.length) visible.add(choice.id);
+  }
+  const choices = action.choices?.filter((choice) => visible.has(choice.id));
+  return choices?.length ? { ...action, choices } : null;
+}
+
+async function continuation(
   result: ManualRunResult,
   identity: WorkflowExecutionIdentity,
   context: {
     package: Awaited<ReturnType<typeof readSkillSnapshot>>;
     runRoot: string;
   },
-): WorkflowContinuation {
+): Promise<WorkflowContinuation> {
   const runtimeState = result.state.workflowRuntime;
+  if (result.action?.type === "ask_user") {
+    const action = await eligibleDecisionAction(
+      context.runRoot,
+      context.package.runtime!.protocol,
+      result.state,
+      identity,
+      result.action,
+    );
+    result = action
+      ? { ...result, action }
+      : {
+          ...result,
+          action: null,
+          reason:
+            "No current decision choices satisfy their eligibility requirements",
+        };
+  }
   const currentAttempt = runtimeState?.currentAttempt ?? null;
   const disposition = result.action
     ? result.action.type === "ask_user"
@@ -2077,7 +2135,7 @@ async function checkpointRecoveryRequiredContinuation(
       profile,
       entry,
     );
-    base = continuation(
+    base = await continuation(
       { state: candidate.state, action: candidate.pending, evals: [] },
       candidate.identity,
       { package: candidate.package, runRoot: location.runRoot },
@@ -2258,6 +2316,13 @@ export async function projectWorkflowState(
   const { trajectory, completedNodes, evidence, history, historySummary } =
     await projectedOutcomes(location, state, verified.identity);
   const protocol = verified.package.runtime!.protocol;
+  verified.pending = await eligibleDecisionAction(
+    location.runRoot,
+    protocol,
+    state,
+    verified.identity,
+    verified.pending,
+  );
   const runtimeState = state.workflowRuntime;
   const currentAttempt = runtimeState?.currentAttempt ?? null;
   const status = projectionStatus(
@@ -2653,7 +2718,11 @@ async function verifyStoredVerificationReceipts(
         `WorkflowRuntime verification receipt context is invalid: ${reference.receiptId}`,
       );
     }
-    assertWorkflowVerifierSignature(requirement.verifierPin, receipt);
+    assertWorkflowVerifierSignature(
+      requirement.verifierPin,
+      receipt,
+      requirement.localChecker,
+    );
   }
 }
 
@@ -3368,7 +3437,7 @@ async function continuationFromVerifiedRun(
     verified.state.trajectoryRef,
     durabilityReadOptions(verified.state, "trajectoryBytes"),
   );
-  const base = continuation(
+  const base = await continuation(
     {
       state: verified.state,
       action: verified.pending,
@@ -4560,6 +4629,22 @@ async function routeBlockers(
     prepared.verified.identity.nodeToStep,
   ] as const;
   const state = prepared.verified.state;
+  if (isDecisionSubmission(submission)) {
+    const choice = protocol.nodes
+      .find((node) => node.id === prepared.node)
+      ?.decision?.choices.find(
+        (candidate) => candidate.id === submission.choiceId,
+      );
+    if (choice?.eligibility) {
+      const blockers = await choiceEligibilityBlockers(
+        ...approvalArguments,
+        prepared.node,
+        choice,
+        state.workflowRuntime,
+      );
+      if (blockers.length) return blockers;
+    }
+  }
   const current = await workflowApprovalBlockers(
     ...approvalArguments,
     prepared.node,
@@ -4793,7 +4878,11 @@ async function validateCurrentVerificationReceipt(
   ) {
     throw new Error(verificationFailure(`is stale: ${receipt.receiptId}`));
   }
-  assertWorkflowVerifierSignature(requirement.verifierPin, receipt);
+  assertWorkflowVerifierSignature(
+    requirement.verifierPin,
+    receipt,
+    requirement.localChecker,
+  );
   for (const artifact of scope.artifacts) {
     const version = runtime?.artifactVersions.find(
       (candidate) => candidate.id === artifact.versionId,
@@ -4981,6 +5070,40 @@ async function verificationMutationForSubmission(
     if (matchingProposals.length > 0) {
       const { proposal, index } = matchingProposals[0];
       usedProposalIndexes.add(index);
+      if (requirement.localChecker) {
+        if (isDecisionSubmission(submission)) {
+          blockers.push(
+            verificationFailure(
+              "a packaged local check requires a machine Completion",
+            ),
+          );
+          continue;
+        }
+        const issued = localCheckerResults.get(
+          input.proposals[index] as object,
+        );
+        const bound = localCheckBinding(
+          prepared.verified.state.runId,
+          prepared.pending.id,
+          prepared.pending.attemptId,
+          prepared.verified.state.workflowRuntime?.revision,
+          prepared.verified.identity.snapshotHash,
+          {
+            verification: input.proposals[index],
+            evidence: submission.evidence,
+            artifacts: submission.artifacts,
+            routing: submission.routing,
+          },
+        );
+        if (issued !== bound) {
+          blockers.push(
+            verificationFailure(
+              "run the bound local checker for the current action and submit its exact result",
+            ),
+          );
+          continue;
+        }
+      }
       if (
         proposal.requirementId !== undefined &&
         proposal.requirementId !== requirement.id
@@ -5053,7 +5176,11 @@ async function verificationMutationForSubmission(
           },
           profile,
         );
-        assertWorkflowVerifierSignature(requirement.verifierPin, receipt);
+        assertWorkflowVerifierSignature(
+          requirement.verifierPin,
+          receipt,
+          requirement.localChecker,
+        );
         const reference = workflowVerificationReceiptReference(receipt);
         mutation.verificationReceipts!.push(reference);
         mutation.verificationReceiptRecords!.push(receipt);
@@ -5166,10 +5293,10 @@ async function verificationMutationForSubmission(
   };
 }
 
-function blockedContinuation(
+async function blockedContinuation(
   prepared: PreparedWorkflowSubmission,
   blockers: readonly string[],
-): WorkflowContinuation {
+): Promise<WorkflowContinuation> {
   const projected = boundWorkflowFindings([
     ...blockers.map((blocker) =>
       findingFromBlocker(blocker, {
@@ -5196,7 +5323,13 @@ function blockedContinuation(
     retryOrdinal:
       prepared.verified.state.workflowRuntime?.currentAttempt?.retryOrdinal ??
       null,
-    pendingAction: prepared.pending,
+    pendingAction: await eligibleDecisionAction(
+      prepared.location.runRoot,
+      prepared.verified.package.runtime!.protocol,
+      prepared.verified.state,
+      prepared.verified.identity,
+      prepared.pending,
+    ),
     completion: completionPlan(
       prepared.verified.package.runtime!.protocol,
       prepared.node,
@@ -5255,11 +5388,11 @@ function blockedContinuation(
   };
 }
 
-function conflictContinuation(
+async function conflictContinuation(
   verified: VerifiedWorkflowRun,
   finding: WorkflowFinding,
-): WorkflowContinuation {
-  const base = continuation(
+): Promise<WorkflowContinuation> {
+  const base = await continuation(
     {
       state: verified.state,
       action: verified.pending,
@@ -5358,10 +5491,14 @@ async function recoveryRequiredContinuation(
     location.runRoot,
     journal.execution.snapshotHash,
   );
-  const base = continuation({ state, action, evals: [] }, journal.execution, {
-    package: pkg,
-    runRoot: location.runRoot,
-  });
+  const base = await continuation(
+    { state, action, evals: [] },
+    journal.execution,
+    {
+      package: pkg,
+      runRoot: location.runRoot,
+    },
+  );
   const projected = boundWorkflowFindings([
     recoveryRequiredFinding(
       state.workflowRuntime?.revision ?? journal.previous.revision,
@@ -5589,6 +5726,108 @@ export async function validateWorkflowSubmission(
       prepared.location.runRoot,
     );
   });
+}
+
+const localCheckerResults = new WeakMap<object, string>();
+
+function localCheckBinding(
+  runId: string,
+  actionId: string,
+  attemptId: string | null | undefined,
+  revision: number | undefined,
+  snapshotHash: string,
+  result: {
+    verification: unknown;
+    evidence?: unknown;
+    artifacts?: unknown;
+    routing?: unknown;
+  },
+) {
+  return sha256(
+    JSON.stringify(
+      stableValue({
+        runId,
+        actionId,
+        attemptId,
+        revision,
+        snapshotHash,
+        ...result,
+      }),
+    ),
+  );
+}
+
+export async function verifyLocalCheckerResult(
+  target: WorkflowRunTarget,
+  packageRoot: string,
+  requirementId: string,
+  input: Record<string, unknown>,
+) {
+  const location = resolveWorkflowRunLocation(target);
+  const verified = await verifyStoredRun(location);
+  const current = await continuationFromVerifiedRun(verified, location.runRoot);
+  const node = verified.package.runtime!.protocol.nodes.find(
+    (item) => item.id === current.currentNode,
+  );
+  const requirement = node?.guardrails.find(
+    (guard) => (guard.verification?.id ?? guard.id) === requirementId,
+  )?.verification;
+  const checker = requirement?.localChecker;
+  if (
+    !checker ||
+    current.disposition !== "continue" ||
+    current.pendingAction?.type !== "invoke_skill"
+  )
+    throw new Error("No current action for this packaged local checker");
+  const roots = Object.fromEntries(
+    current.receiptOutputs
+      .filter((output) => output.root.name)
+      .map((output) => [output.root.name, output.root.path]),
+  );
+  const result = await withCheckedLocalModule<Record<string, unknown>>(
+    packageRoot,
+    checker,
+    async (helpers) =>
+      helpers[checker.verify]({
+        ...input,
+        ...checker.parameters,
+        ...roots,
+        run: current,
+      }),
+  );
+  const proposal = result.verification;
+  if (
+    !isRecord(proposal) ||
+    proposal.kind !== "automated-check" ||
+    proposal.role !== requirement.role
+  )
+    throw new Error(
+      "Local checker returned a different verification requirement",
+    );
+  const verification = {
+    ...proposal,
+    requirementId,
+    provider: "package-local",
+    verifierSubject: "sha256:" + checker.sha256,
+  };
+  const boundResult = {
+    verification,
+    evidence: result.evidence,
+    artifacts: result.artifacts,
+    routing: result.routing,
+  };
+  localCheckerResults.set(
+    verification,
+    localCheckBinding(
+      current.runId,
+      current.pendingAction.id,
+      current.attemptId,
+      current.revision,
+      current.execution.snapshotHash,
+      boundResult,
+    ),
+  );
+  return { ...result, verification };
 }
 
 export async function verifyWorkflowProtocol(
@@ -6360,7 +6599,7 @@ async function checkpointBlockedContinuation(
   } catch (error) {
     if (!fallback) throw error;
     return withAdditionalFindings(
-      continuation(
+      await continuation(
         { state: fallback.state, action: fallback.pending, evals: [] },
         fallback.identity,
         { package: fallback.package, runRoot: location.runRoot },
@@ -6700,7 +6939,7 @@ export function createWorkflowRuntime(): WorkflowRuntime {
                 "WorkflowRuntime snapshot identity was not persisted",
               );
             }
-            const next = continuation(
+            const next = await continuation(
               result,
               {
                 ...compiled.identity,

@@ -382,6 +382,16 @@ async function main() {
     return;
   }
 
+  if (command === "verify-and-record") {
+    const request = parseEvidence(evidenceRaw);
+    const { submitLocalChecker } = await import("./workflow-local-checker.mjs");
+    const continuation = await submitLocalChecker({ target, requirementId: nodeArgument, input: request.input, summary: request.summary });
+    await syncProjection(target, await readProjection(target));
+    if (options.json) printJson(continuation);
+    else printNext(continuation);
+    return;
+  }
+
   if (command === "record") {
     const projection = await readProjection(target);
     if (!projection) {

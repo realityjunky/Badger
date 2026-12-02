@@ -149,6 +149,9 @@ export async function respondToFinding(
         version,
         {
           findingIds: [item.findingId],
+          ...(body.action === "implement" && {
+            observationId: item.observationId,
+          }),
           ...(body.action === "verify" && { kind: "verify-finding" }),
         },
         view,

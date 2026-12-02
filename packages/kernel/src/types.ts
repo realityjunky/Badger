@@ -123,6 +123,20 @@ export interface WorkflowDecisionChoice {
   transition?: string | null;
   inputs?: WorkflowDecisionInputSchema;
   routing?: Record<string, string>;
+  eligibility?: {
+    approvals: WorkflowApprovalRequirement[];
+    outcomes: {
+      nodeId: string;
+      routing?: Record<string, string>;
+      artifacts?: string[];
+      evidence?: {
+        field: string;
+        key: string;
+        equals: string | boolean;
+        whenMissing?: boolean;
+      }[];
+    }[];
+  };
 }
 
 export interface WorkflowDecisionDefinition {
@@ -196,6 +210,18 @@ export interface WorkflowVerificationRequirement {
   scope?: WorkflowDecisionScope;
   requireContentSnapshot?: boolean;
   verifierPin?: WorkflowVerifierPin;
+  localChecker?: WorkflowLocalChecker;
+}
+
+export interface WorkflowLocalChecker {
+  path: string;
+  sha256: string;
+  verify: string;
+  beforeNative?: string;
+  resultArgument?: string;
+  dispatch?: string;
+  dependencies?: { path: string; sha256: string }[];
+  parameters?: Record<string, string>;
 }
 
 export interface WorkflowVerifierPin {

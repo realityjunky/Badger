@@ -184,6 +184,20 @@ export function authoringSessionPath(state: CreatorState): string {
   return sessionRoot(state);
 }
 
+export function authoringFragmentPath(
+  state: CreatorState,
+  lane: AuthoringLaneId,
+  leaf: string,
+  contentHash: string,
+) {
+  return path.join(
+    sessionRoot(state),
+    "artifacts",
+    lane,
+    sha256(leaf + ":" + contentHash) + ".md",
+  );
+}
+
 function sessionPlanPath(state: CreatorState): string {
   return (
     (state.authoring
@@ -2841,12 +2855,7 @@ async function materializeArtifact(
       );
     content = input.content;
     contentHash = sha256(input.content);
-    contentPath = path.join(
-      sessionRoot(state),
-      "artifacts",
-      lane,
-      `${sha256(`${input.path}:${contentHash}`)}.md`,
-    );
+    contentPath = authoringFragmentPath(state, lane, input.path, contentHash);
   } else if (input.contentPath !== undefined) {
     const suppliedPath = path.resolve(state.projectRoot, input.contentPath);
     if (!isWithin(state.projectRoot, suppliedPath))
@@ -2888,12 +2897,7 @@ async function materializeArtifact(
         `Authoring artifact cannot replace package frontmatter: ${input.path}`,
       );
     contentHash = sha256(suppliedContent);
-    contentPath = path.join(
-      sessionRoot(state),
-      "artifacts",
-      lane,
-      `${sha256(`${input.path}:${contentHash}`)}.md`,
-    );
+    contentPath = authoringFragmentPath(state, lane, input.path, contentHash);
     content = suppliedContent;
   }
   if (content !== undefined) {

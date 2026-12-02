@@ -4,7 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CreatorState, NodeProtocol } from "../types.js";
 import { atomicWrite, isWithin, sha256, slug, stableValue } from "../util.js";
-import { inspectProtectedProjectPath } from "../engine/protected-project-path.js";
+import {
+  inspectProtectedProjectPath,
+  readProtectedProjectFile,
+} from "../engine/protected-project-path.js";
 import { atomicWriteContainedText } from "../engine/contained-atomic-write.js";
 import { deriveAuthoringPlan } from "./plan.js";
 import { packageImplementationPath } from "./findings.js";
@@ -12,6 +15,7 @@ import { localFindingHandoff } from "./finding-history.js";
 import { readState } from "../factory/state.js";
 import {
   AUTHORING_INPUT_LIMIT_BYTES,
+  authoringFragmentPath,
   authoringPlanPath,
   authoringSessionPath,
   authoringSessionGateway,
@@ -22,6 +26,7 @@ import type {
   AuthoringLaneId,
   AuthoringLaneOutput,
   AuthoringPlan,
+  AuthoringRecord,
 } from "./types.js";
 
 export const AUTHORING_OUTPUT_LIMIT_BYTES = 256 * 1024;
@@ -49,6 +54,17 @@ export interface AuthoringHandoff {
   outputPath: string;
   outputLimitBytes: number;
   dependencies: AuthoringLaneId[];
+  reviewMaterials?: {
+    phase: "pre-assembly" | "assembled";
+    fragments: {
+      lane: AuthoringLaneId;
+      leaf: string;
+      path: string;
+      sha256: string;
+    }[];
+    hook: { leaf: string; path: string; sha256: string };
+    hookImplementation: { leaf: string; path: string; sha256: string };
+  };
   upstreamRecords: Array<{
     lane: AuthoringLaneId;
     path: string;
@@ -560,6 +576,9 @@ export async function buildAuthoringHandoff(
         hash: plan.semanticDossierHash,
       }
     : undefined;
+  const fragments: NonNullable<
+    AuthoringHandoff["reviewMaterials"]
+  >["fragments"] = [];
   const upstreamRecords = await Promise.all(
     lane.dependencies.map(async (dependency) => {
       const recordPath = path.join(
@@ -567,11 +586,37 @@ export async function buildAuthoringHandoff(
         "records",
         `${dependency}.json`,
       );
-      const record = JSON.parse(await fs.readFile(recordPath, "utf8")) as {
-        status: string;
-        authoringInputHash: string;
-        semanticDossierHash?: string;
-      };
+      const record = JSON.parse(
+        await fs.readFile(recordPath, "utf8"),
+      ) as AuthoringRecord;
+      if (options.lane === "skill-review") {
+        const owner = plan.lanes.find((item) => item.id === dependency)!;
+        for (const leaf of owner.contentLeaves) {
+          const hash = record.artifacts.find(
+            (artifact) => artifact.path === leaf && artifact.present,
+          )?.contentHash;
+          if (!hash || !/^[a-f0-9]{64}$/u.test(hash))
+            throw new Error(`Missing accepted review fragment: ${leaf}`);
+          const file = authoringFragmentPath(
+            options.state,
+            dependency,
+            leaf,
+            hash,
+          );
+          const { bytes } = await readProtectedProjectFile(
+            options.state.projectRoot,
+            path
+              .relative(options.state.projectRoot, file)
+              .split(path.sep)
+              .join("/"),
+            64 * 1024,
+            { label: "Accepted authoring fragment" },
+          );
+          if (sha256(bytes) !== hash)
+            throw new Error(`Accepted review fragment has changed: ${leaf}`);
+          fragments.push({ lane: dependency, leaf, path: file, sha256: hash });
+        }
+      }
       return {
         lane: dependency,
         path: recordPath,
@@ -590,7 +635,48 @@ export async function buildAuthoringHandoff(
           responsibility: node.responsibility,
         }))
       : undefined;
-  const handoffInputPaths = [commonPath, proposalPath, ...inputPaths];
+  let reviewMaterials: AuthoringHandoff["reviewMaterials"];
+  if (options.lane === "skill-review") {
+    inputPaths.push(
+      path.join(packageRoot, "reference", "package-inventory.json"),
+    );
+    const [hook, hookImplementation] = await Promise.all(
+      ["scripts/badger-hook-guard.mjs", "scripts/workflow-guard.mjs"].map(
+        async (leaf) => {
+          const inventory = options.state.generated!.inventory?.find(
+            (file) => file.path === leaf,
+          );
+          const { bytes } = await readProtectedProjectFile(
+            packageRoot,
+            leaf,
+            AUTHORING_INPUT_LIMIT_BYTES,
+            { label: "Generated review hook" },
+          );
+          const hash = sha256(bytes);
+          if (!inventory || inventory.sha256 !== hash)
+            throw new Error(
+              "Generated review hook differs from its inventory: " + leaf,
+            );
+          return { leaf, path: path.join(packageRoot, leaf), sha256: hash };
+        },
+      ),
+    );
+    fragments.sort((left, right) => left.path.localeCompare(right.path));
+    reviewMaterials = {
+      phase: options.state.generated.assembledPackageHash
+        ? "assembled"
+        : "pre-assembly",
+      fragments,
+      hook,
+      hookImplementation,
+    };
+    inputPaths.push(
+      ...fragments.map((item) => item.path),
+      hook.path,
+      hookImplementation.path,
+    );
+  }
+  const handoffInputPaths = [commonPath, proposalPath, ...new Set(inputPaths)];
   const findingHistory = await localFindingHandoff(options.state, options.lane);
   const commonContent =
     JSON.stringify(
@@ -607,6 +693,7 @@ export async function buildAuthoringHandoff(
         goal: options.state.confirmedProposal?.goal ?? "",
         confirmedProposal,
         upstreamRecords,
+        ...(reviewMaterials && { reviewMaterials }),
         ...(nodeContext ? { nodeContext } : {}),
         hashes: {
           protocolHash: plan.protocolHash,
@@ -650,6 +737,7 @@ export async function buildAuthoringHandoff(
     outputLimitBytes: AUTHORING_OUTPUT_LIMIT_BYTES,
     dependencies: [...lane.dependencies],
     upstreamRecords,
+    ...(reviewMaterials && { reviewMaterials }),
     ...(nodeContext ? { nodeContext } : {}),
     hashes: {
       protocolHash: plan.protocolHash,

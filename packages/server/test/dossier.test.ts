@@ -892,6 +892,29 @@ async function runMappedBuild(
       },
     };
     if (!writer) {
+      const materials = bundle.authoring.handoff.reviewMaterials;
+      expect(materials.phase).toBe("pre-assembly");
+      expect(
+        materials.fragments.map((entry: { leaf: string }) => entry.leaf),
+      ).toEqual(
+        expect.arrayContaining([
+          "reference/decision-points.md",
+          "reference/recovery.md",
+          "SKILL.md",
+        ]),
+      );
+      for (const entry of [...materials.fragments, materials.hook]) {
+        const source = bundle.authoring.files.find(
+          (file: { path: string }) => file.path === entry.path,
+        );
+        expect(createHash("sha256").update(source.text).digest("hex")).toBe(
+          entry.sha256,
+        );
+      }
+      const hook = bundle.authoring.files.find(
+        (file: { path: string }) => file.path === materials.hook.path,
+      );
+      expect(hook.text).toContain("workflow-guard.mjs");
       const refusedVote = await api(
         path + "/submit",
         "POST",

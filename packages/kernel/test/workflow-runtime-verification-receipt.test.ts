@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { pathToFileURL } from "node:url";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -1074,5 +1075,140 @@ describe("Workflow Verification Receipt contract", () => {
         }),
       ]);
     });
+
+    it.each(["beforeNative", "dispatch"])(
+      "runs the packaged %s handler on checked bytes before native effects",
+      async (mode) => {
+        const value = protocol();
+        const content = [
+          'export function authorize({ allowed }) { if (!allowed) throw new Error("unapproved"); return "work"; }',
+          'export async function guarded(args) { authorize(args); return args.executeNative("work"); }',
+          'export function verify() { return {verification:{kind:"automated-check",role:"workflow-check",status:"passed",evidence:{summary:"checked",outputHash:"a".repeat(64),durationMs:0,truncated:false}}}; }',
+        ].join("\n");
+        const source = {
+          path: "implementation/check.mjs",
+          sha256: createHash("sha256").update(content).digest("hex"),
+          verify: "verify",
+        };
+        value.nodes[0].guardrails[0].verification!.localChecker =
+          mode === "dispatch"
+            ? { ...source, dispatch: "guarded" }
+            : {
+                ...source,
+                beforeNative: "authorize",
+                resultArgument: "record",
+              };
+        const options = {
+          destination: path.join(root, "package-" + mode),
+          projectRoot: root,
+          plan: {
+            schemaVersion: 1,
+            goal: value.goal,
+            skillCreatorIntent: "new-skill",
+            skillSources: [],
+            workflow: value as unknown as WorkflowInput,
+            defaultLocale: "en",
+          } satisfies FactoryPlan,
+          proposal: {
+            schemaVersion: 1,
+            name: value.name,
+            goal: value.goal,
+            intent: "new-skill",
+            planHash: hash,
+            proposalHash: hash + "-proposal",
+            workflow: value,
+            candidates: [],
+            blockers: [],
+            warnings: [],
+            canInitialize: true,
+          } satisfies FactoryProposal,
+        };
+        await expect(
+          generatePackage({
+            ...options,
+            implementationFiles: [{ path: source.path, content: "changed" }],
+          }),
+        ).rejects.toThrow(/differs from approved/);
+        const generated = await generatePackage({
+          ...options,
+          implementationFiles: [{ path: source.path, content }],
+        });
+        const runtime = createWorkflowRuntime();
+        const opened = await runtime.start({
+          protocol: value,
+          runRoot,
+          runId: "portable",
+        });
+        const { runLocalChecker, submitLocalChecker } = await import(
+          pathToFileURL(
+            path.join(
+              generated.packageRoot,
+              "scripts/workflow-local-checker.mjs",
+            ),
+          ).href
+        );
+        let calls = 0;
+        const host = {
+          executeNative: () => {
+            calls++;
+            return "recorded";
+          },
+        };
+        const args = {
+          target: runRoot,
+          requirementId: "verified",
+          phase: "dispatch",
+          host,
+          input: { allowed: true },
+        };
+        await expect(
+          runLocalChecker({ ...args, input: { allowed: false } }),
+        ).rejects.toThrow(/unapproved/);
+        expect(calls).toBe(0);
+        await runLocalChecker(args);
+        expect(calls).toBe(1);
+        await fs.writeFile(
+          path.join(generated.packageRoot, source.path),
+          content + "\n",
+        );
+        await expect(runLocalChecker(args)).rejects.toThrow(/bytes changed/);
+        expect(calls).toBe(1);
+        await fs.writeFile(
+          path.join(generated.packageRoot, source.path),
+          content,
+        );
+        const mismatched = await runtime.submit(runRoot, {
+          actionId: opened.pendingAction!.id,
+          nodeId: "check",
+          runId: opened.runId,
+          revision: opened.revision,
+          execution: opened.execution,
+          status: "succeeded",
+          summary: "A caller copied the declared checker identity",
+          verification: {
+            kind: "automated-check",
+            status: "passed",
+            role: "workflow-check",
+            provider: "package-local",
+            verifierSubject: "sha256:" + source.sha256,
+            evidence: {
+              summary: "checked",
+              outputHash: hash,
+              durationMs: 0,
+              truncated: false,
+            },
+          },
+        });
+        expect(mismatched.disposition).toBe("blocked");
+        const next = await submitLocalChecker({
+          ...args,
+          summary: "Verified locally",
+        });
+        expect(next.currentNode).toBe("finish");
+        expect(
+          (await runtime.inspect(runRoot))?.verificationReceipts,
+        ).toHaveLength(1);
+      },
+    );
   });
 });

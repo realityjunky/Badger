@@ -440,6 +440,19 @@ function nodeMarkdown(
       const kinds = Array.isArray(requirement.kind)
         ? requirement.kind.join(", ")
         : requirement.kind;
+      if (requirement.localChecker) {
+        const id = requirement.id ?? guardrail.id;
+        return [
+          `- Local checker \`${id}\` uses \`${requirement.localChecker.path}\` at SHA-256 \`${requirement.localChecker.sha256}\`.`,
+          ...(requirement.localChecker.beforeNative ||
+          requirement.localChecker.dispatch
+            ? [
+                `  The native host calls \`runLocalChecker({ target, requirementId: "${id}", phase: "dispatch", input, host })\` from \`scripts/workflow-local-checker.mjs\`. Supply the installed native interaction in \`host.executeNative\`. An offline dispatcher receives the host measurements and scoped repair interaction through \`host.inspectRunner\` and \`host.authorizeRepair\`.`,
+              ]
+            : []),
+          `  At completion, run \`node scripts/workflow-state.mjs verify-and-record ${id} '<json>'\` with the helper's input and a summary. A retry verifies the retained native result against the current action before recording it.`,
+        ].join("\n");
+      }
       return `- Verification Receipt: \`${requirement.id ?? guardrail.id}\` (${kinds}; role \`${requirement.role}\`)`;
     })
     .join("\n");
@@ -718,7 +731,8 @@ function badgerHookGuardScript(): string {
 import { guardWorkflowHook } from "./workflow-guard.mjs";
 
 try {
-  await guardWorkflowHook(process.argv[2] ?? "before_tool");
+  const scope = process.argv[3] ?? process.env.BADGER_HOOK_SCOPE;
+  await guardWorkflowHook(process.argv[2] ?? "before_tool", scope === undefined ? undefined : JSON.parse(scope));
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
@@ -1062,6 +1076,33 @@ async function writeScaffold(options: {
     badgerHookGuardScript(),
   );
   validatePackageImplementationFiles(options.implementationFiles ?? []);
+  const implementation = new Map(
+    (options.implementationFiles ?? []).map((file) => [
+      file.path,
+      file.content,
+    ]),
+  );
+  const checkers = proposal.workflow.nodes.flatMap((node) =>
+    node.guardrails.flatMap((guard) =>
+      guard.verification?.localChecker ? [guard.verification.localChecker] : [],
+    ),
+  );
+  if (checkers.length) {
+    for (const checker of checkers) {
+      for (const source of [checker, ...(checker.dependencies ?? [])]) {
+        const content = implementation.get(source.path);
+        if (content === undefined || sha256(content) !== source.sha256)
+          throw new Error(
+            "Bound local checker differs from approved package bytes: " +
+              source.path,
+          );
+      }
+    }
+    await atomicWrite(
+      path.join(root, "scripts", "workflow-local-checker.mjs"),
+      await runtimeAsset("workflow-local-checker.mjs"),
+    );
+  }
   for (const file of options.implementationFiles ?? []) {
     const relative = packageImplementationPath(file.path);
     await atomicWrite(path.join(root, relative), file.content);

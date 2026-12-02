@@ -283,7 +283,7 @@ async function currentRun(protocol, target) {
   return { continuation, verification };
 }
 
-export async function guardWorkflowHook(event) {
+export async function guardWorkflowHook(event, expected) {
   const { continuation } = await currentRun(
     await readProtocol(),
     resolveTarget({}),
@@ -295,6 +295,12 @@ export async function guardWorkflowHook(event) {
   if (continuation.disposition === "blocked" && continuation.blockers?.length)
     throw blockedError(continuation);
   const { disposition, currentNode, pendingAction } = continuation;
+  if (expected !== undefined) {
+    if (!expected || expected.runId !== continuation.runId || expected.revision !== continuation.revision ||
+      expected.attemptId !== continuation.attemptId || expected.actionId !== pendingAction?.id) {
+      throw new Error("The host event belongs to a different Run, revision, Attempt or pending action.");
+    }
+  }
   if (
     disposition !== "continue" ||
     pendingAction?.type !== "invoke_skill" ||

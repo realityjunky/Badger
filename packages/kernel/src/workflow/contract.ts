@@ -229,6 +229,7 @@ function decisionErrors(decision: unknown, nodeId: string): string[] {
         "transition",
         "inputs",
         "routing",
+        "eligibility",
       ]);
       const unknownChoice = Object.keys(choice).find(
         (key) => !choiceKeys.has(key),
@@ -1014,7 +1015,11 @@ export function normalizeWorkflow(input: WorkflowInput): NormalizedWorkflow {
   );
   for (const node of nodes.filter((entry) => !entry.disabled)) {
     for (const guardrail of node.guardrails) {
-      if (guardrail.verification?.verifierPin === undefined) continue;
+      if (
+        !guardrail.verification?.verifierPin &&
+        !guardrail.verification?.localChecker
+      )
+        continue;
       validateWorkflowVerificationRequirement(
         guardrail.verification,
         `${node.id}.${guardrail.id}`,

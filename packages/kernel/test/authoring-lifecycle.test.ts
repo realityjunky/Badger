@@ -729,6 +729,30 @@ describe("Badger authoring lifecycle", () => {
     const active = await hook();
     expect(active.stdout).toContain("NODE: prepare");
     expect(active.stdout).toContain("ACTION:");
+    const current = JSON.parse(
+      (await run("workflow-state.mjs", "status", "--json")).stdout,
+    );
+    const scope = {
+      runId: current.runId,
+      revision: current.revision,
+      attemptId: current.attemptId,
+      actionId: current.pendingAction.id,
+    };
+    await run("badger-hook-guard.mjs", "before_tool", JSON.stringify(scope));
+    for (const changed of [
+      { runId: "other" },
+      { revision: scope.revision + 1 },
+      { attemptId: "old" },
+      { actionId: "stale" },
+    ]) {
+      await expect(
+        run(
+          "badger-hook-guard.mjs",
+          "before_tool",
+          JSON.stringify({ ...scope, ...changed }),
+        ),
+      ).rejects.toThrow(/host event belongs/u);
+    }
     await fs.writeFile(
       protocolPath,
       JSON.stringify({ ...protocol, goal: "Use a different report contract." }),

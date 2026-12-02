@@ -169,6 +169,7 @@ export interface WorkflowVerificationRequirementLike {
   };
   requireContentSnapshot?: boolean;
   verifierPin?: WorkflowVerifierPin;
+  localChecker?: import("../types.js").WorkflowLocalChecker;
 }
 
 export function validateWorkflowVerificationRequirement(
@@ -185,6 +186,7 @@ export function validateWorkflowVerificationRequirement(
       "scope",
       "requireContentSnapshot",
       "verifierPin",
+      "localChecker",
     ]),
     label,
   );
@@ -224,6 +226,88 @@ export function validateWorkflowVerificationRequirement(
         `${label}.verifierPin requires an automated check, executable SHA-256 and Ed25519 public key`,
       );
     }
+  }
+  if (value.localChecker !== undefined) {
+    const checker = value.localChecker;
+    const validPath = (file: unknown): file is string =>
+      typeof file === "string" &&
+      file.length < 400 &&
+      /^implementation\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.mjs$/u.test(
+        file,
+      );
+    const validName = (name: unknown) =>
+      typeof name === "string" &&
+      /^[A-Za-z_$][A-Za-z0-9_$]{0,99}$/u.test(name) &&
+      !["__proto__", "constructor", "prototype"].includes(name);
+    if (
+      !isRecord(checker) ||
+      value.verifierPin ||
+      kinds.length !== 1 ||
+      kinds[0] !== "automated-check" ||
+      Object.keys(checker).some(
+        (key) =>
+          ![
+            "path",
+            "sha256",
+            "verify",
+            "beforeNative",
+            "resultArgument",
+            "dispatch",
+            "dependencies",
+            "parameters",
+          ].includes(key),
+      ) ||
+      !validPath(checker.path) ||
+      !HASH_PATTERN.test(String(checker.sha256)) ||
+      !validName(checker.verify) ||
+      (checker.beforeNative !== undefined &&
+        !validName(checker.beforeNative)) ||
+      (checker.dispatch !== undefined && !validName(checker.dispatch)) ||
+      (checker.beforeNative !== undefined && checker.dispatch !== undefined) ||
+      (checker.beforeNative !== undefined
+        ? !validName(checker.resultArgument) ||
+          [
+            "run",
+            "inspectRun",
+            "inspectRunner",
+            "executeNative",
+            "authorizeRepair",
+          ].includes(String(checker.resultArgument))
+        : checker.resultArgument !== undefined)
+    )
+      throw new Error(
+        `${label}.localChecker has an invalid executable binding`,
+      );
+    const sources = new Set([checker.path]);
+    if (checker.dependencies !== undefined) {
+      if (
+        !Array.isArray(checker.dependencies) ||
+        checker.dependencies.length > 32
+      )
+        throw new Error(`${label}.localChecker dependencies are invalid`);
+      for (const dependency of checker.dependencies) {
+        if (
+          !isRecord(dependency) ||
+          Object.keys(dependency).length !== 2 ||
+          !validPath(dependency.path) ||
+          !HASH_PATTERN.test(String(dependency.sha256)) ||
+          sources.has(dependency.path)
+        )
+          throw new Error(
+            `${label}.localChecker requires distinct, fingerprinted dependencies`,
+          );
+        sources.add(dependency.path);
+      }
+    }
+    if (
+      checker.parameters !== undefined &&
+      (!isRecord(checker.parameters) ||
+        Object.entries(checker.parameters).some(
+          ([key, parameter]) =>
+            !validName(key) || typeof parameter !== "string",
+        ))
+    )
+      throw new Error(`${label}.localChecker parameters are invalid`);
   }
   if (
     value.requireContentSnapshot !== undefined &&
@@ -630,7 +714,17 @@ export function workflowVerifierSigningPayload(
 export function assertWorkflowVerifierSignature(
   pin: WorkflowVerifierPin | undefined,
   receipt: WorkflowVerificationReceipt,
+  localChecker?: import("../types.js").WorkflowLocalChecker,
 ): void {
+  if (
+    localChecker &&
+    (receipt.provider !== "package-local" ||
+      receipt.verifierSubject !== "sha256:" + localChecker.sha256)
+  ) {
+    throw new Error(
+      `${RECEIPT_LABEL} differs from its declared local checker: ${receipt.requirementId}`,
+    );
+  }
   if (!pin && !receipt.verifierSignature) return;
   if (
     pin &&

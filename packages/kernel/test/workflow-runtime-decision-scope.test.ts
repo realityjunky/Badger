@@ -335,6 +335,89 @@ describe("WorkflowRuntime decision evidence scope", () => {
     });
   });
 
+  it.each([true, false])(
+    "offers and rechecks a decision against the producer's executed receipt (%s)",
+    async (skipped) => {
+      const runtime = createWorkflowRuntime();
+      const protocol = scopedDecisionProtocol();
+      const decision = protocol.nodes.find(
+        (node) => node.id === "review",
+      )!.decision!;
+      delete decision.scope;
+      decision.choices[0].eligibility = {
+        approvals: [],
+        outcomes: [
+          {
+            nodeId: "produce",
+            artifacts: ["review-output.report"],
+            evidence: [
+              { field: "basis", key: "stage", equals: "produce" },
+              {
+                field: "basis",
+                key: "skipped",
+                equals: false,
+                whenMissing: false,
+              },
+            ],
+          },
+        ],
+      };
+      decision.choices.push({
+        id: "portable",
+        label: "Continue without audit",
+        to: null,
+      });
+      const report = path.join(runRoot, "artifacts/report.txt");
+      await fs.mkdir(path.dirname(report), { recursive: true });
+      await fs.writeFile(report, "original");
+      const start = await runtime.start({
+        runRoot,
+        protocol,
+        runId: "eligibility",
+      });
+      const pending = await runtime.submit(runRoot, {
+        actionId: start.pendingAction!.id,
+        nodeId: "produce",
+        status: "succeeded",
+        summary: "Produced",
+        artifacts: { report: "artifacts/report.txt" },
+        evidence: {
+          basis: { stage: "produce", ...(skipped && { skipped: true }) },
+        },
+      });
+      const expected = skipped ? ["portable"] : ["accept", "portable"];
+      expect(
+        pending.pendingAction?.choices?.map((choice) => choice.id),
+      ).toEqual(expected);
+      expect(
+        (await runtime.resume(runRoot)).pendingAction?.choices?.map(
+          (choice) => choice.id,
+        ),
+      ).toEqual(expected);
+      await fs.writeFile(report, "changed");
+      expect(
+        (await projectWorkflowState(runRoot))?.pendingAction?.choices?.map(
+          (choice) => choice.id,
+        ),
+      ).toEqual(["portable"]);
+      const result = await runtime.submit(runRoot, {
+        kind: "decision",
+        runId: pending.runId,
+        nodeId: "review",
+        actionId: pending.pendingAction!.id,
+        revision: pending.revision,
+        cycleId: pending.cycleId,
+        attemptId: pending.attemptId!,
+        execution: pending.execution,
+        decisionId: decision.id,
+        choiceId: "accept",
+        reviewer: { subject: "operator", authorities: ["evidence:review"] },
+      });
+      expect(result.disposition).toBe("blocked");
+      expect(result.revision).toBe(pending.revision);
+    },
+  );
+
   it.each([
     [
       "scope hash",

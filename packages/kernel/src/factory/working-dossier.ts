@@ -319,6 +319,48 @@ const mappedDecision = object(
           to: transitionTarget,
           target: transitionTarget,
           transition: transitionTarget,
+          eligibility: object(
+            {
+              approvals: array(
+                object(
+                  {
+                    decisionId: shortText,
+                    choiceId: shortText,
+                    artifacts: array(shortText, 32),
+                  },
+                  ["decisionId", "choiceId", "artifacts"],
+                ),
+                32,
+              ),
+              outcomes: array(
+                object(
+                  {
+                    nodeId: shortText,
+                    routing: {
+                      type: "object",
+                      additionalProperties: shortText,
+                    },
+                    artifacts: array(shortText, 32),
+                    evidence: array(
+                      object(
+                        {
+                          field: shortText,
+                          key: shortText,
+                          equals: { anyOf: [shortText, { type: "boolean" }] },
+                          whenMissing: { type: "boolean" },
+                        },
+                        ["field", "key", "equals"],
+                      ),
+                      32,
+                    ),
+                  },
+                  ["nodeId"],
+                ),
+                32,
+              ),
+            },
+            ["approvals", "outcomes"],
+          ),
           inputs: { type: "object" },
           routing: { type: "object", additionalProperties: shortText },
         },
