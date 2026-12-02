@@ -25,6 +25,13 @@ publish or distribute packages, access credentials, or invent WorkflowProtocol
 routes. A `BLOCKED` or `NEEDS_CONTEXT` report stops dependent lanes while its
 evidence remains available for repair.
 
+The Package writer and reviewer verify that each required guard, checker and
+runner operation is present and bound to its declared action. Keep evidence
+that the installed runner produces during a Run on its finding with
+`route: verification` and `due: run`. Carry its finding ID, severity and
+applicable earlier evidence through handoff. A missing binding or guard is a
+package defect with its own finding. Ask the Engineer about open decisions.
+
 ## Common dossier and coordinator actions
 
 Read the confirmed proposal from `confirmedProposal.path` in the handoff or common input. Check its byte length against `confirmedProposal.limitBytes` and its SHA-256 content hash against `confirmedProposal.hash` before using it. The coordinator writes a separate bounded proposal snapshot whose derived authoring-plan identity matches the current session; all Wave 1 lenses receive the same proposal content hash. Proposal content stays outside the common-input envelope. Dispatch rejects symbolic links in output and companion-file paths, including existing ancestors above directories that have not been created yet.

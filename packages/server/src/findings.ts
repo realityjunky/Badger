@@ -532,9 +532,10 @@ export async function readFindings(tx: Queryable, versionId: string) {
 export async function findingHandoff(
   tx: Queryable,
   versionId: string,
-  lane: AuthoringLaneId,
+  lanes: readonly AuthoringLaneId[],
 ) {
   const view = await readFindings(tx, versionId);
+  const selectedLanes = new Set<string>(lanes);
   const items = view.findings.filter((item) => {
     const linked = view.observations.filter((o) =>
       o.finding_ids.includes(item.id),
@@ -542,12 +543,12 @@ export async function findingHandoff(
     if (item.dismissal || (!linked.some((o) => o.current) && !item.reviewed))
       return false;
     return (
-      lane === "skill-review" ||
-      linked.some((o) => o.lane === lane) ||
+      selectedLanes.has("skill-review") ||
+      linked.some((observation) => selectedLanes.has(observation.lane)) ||
       (item.disposition?.route === "lane" &&
         view.laneTargets.some(
           (def) =>
-            def.id === lane &&
+            selectedLanes.has(def.id) &&
             (def.id === item.disposition?.target ||
               def.targets.includes(item.disposition!.target)),
         ))

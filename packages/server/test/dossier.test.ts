@@ -641,6 +641,32 @@ async function runMappedBuild(
             sha256: createHash("sha256").update(text).digest("hex"),
           }),
         );
+        const nextWriter = (await call(base + "/package/authoring")).jobs.find(
+          (item: { laneId: string; status: string }) =>
+            item.laneId === "workflow-entry" && item.status === "queued",
+        );
+        const nextClaim = await api(
+          base + "/drafting-jobs/" + nextWriter.id + "/claim",
+          "POST",
+          { revision: nextWriter.revision },
+          engineer,
+          200,
+          secret,
+        );
+        expect(nextClaim.contextBundle.authoring.findingHistory).toContainEqual(
+          expect.objectContaining({
+            id: ref.findingId,
+            observations: expect.arrayContaining([
+              expect.objectContaining({ lane: "skill-core" }),
+            ]),
+            work: expect.arrayContaining([
+              expect.objectContaining({
+                jobId: child.id,
+                kind: "implement-finding",
+              }),
+            ]),
+          }),
+        );
         return;
       }
       if (action === "ask a question" || action === "use chat answer") {
@@ -891,6 +917,16 @@ async function runMappedBuild(
         findings: [operatorProof],
       },
     };
+    const writerResult = {
+      ...result,
+      nodeGuidance: {
+        ...result.nodeGuidance,
+        status: "DONE_WITH_CONCERNS",
+        summary: operatorProof.problem,
+        schemaVersion: 2,
+        findings: [operatorProof],
+      },
+    };
     if (!writer) {
       const materials = bundle.authoring.handoff.reviewMaterials;
       expect(materials.phase).toBe("pre-assembly");
@@ -939,12 +975,23 @@ async function runMappedBuild(
     const saved = await api(
       path + "/submit",
       "POST",
-      { ...lease, result: writer ? result : reviewResult, keepClaim: writer },
+      {
+        ...lease,
+        result: writer ? writerResult : reviewResult,
+        keepClaim: writer,
+      },
       engineer,
       200,
       secret,
     );
     if (writer) {
+      expect(saved.assessment).toMatchObject({
+        state: "ready-for-handoff",
+        blockers: [],
+        findings: [
+          { evidenceDue: "run", interaction: "verify-during-run", choices: [] },
+        ],
+      });
       const released = await api(
         path + "/release",
         "POST",

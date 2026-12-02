@@ -506,7 +506,11 @@ export async function requestLaneJobs(
             "inputs/nodes/",
           )
         : undefined;
-    const { history, files } = await findingHandoff(tx, versionId, lane);
+    const { history, files } = await findingHandoff(
+      tx,
+      versionId,
+      companion ? [lane, "skill-core"] : [lane],
+    );
     const authoring = {
       ...bundleInputs,
       findingHistory: history,

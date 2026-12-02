@@ -158,6 +158,14 @@ export function isRunVerification(disposition?: FindingDisposition | null) {
   return disposition?.route === "verification" && disposition.due === "run";
 }
 
+export function isPackageWritingOrReview(lane?: string) {
+  return (
+    lane === "workflow-entry" ||
+    lane === "skill-core" ||
+    lane === "skill-review"
+  );
+}
+
 export function blocksPackageReview(finding: AuthoringLaneFinding) {
   return (
     finding.severity !== "minor" && !isRunVerification(finding.disposition)
@@ -215,6 +223,7 @@ export function reviewTimingIssues(
       (problem) => !runProblems.has(problem),
     ) &&
     (input.status === "BLOCKED" ||
+      input.status === "NEEDS_CONTEXT" ||
       input.review?.decision === "rejected" ||
       input.review?.passed === false)
   ) {

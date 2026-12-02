@@ -154,6 +154,12 @@ export function draftingJobPrompt(
               "If submit_job returns validation findings, correct the named artifacts and retry in this claim before finishing. For a repair job, read the requirement in context.json before repeating the earlier work.",
               "Read both the roleBriefPath and sharedBriefPath in the Authoring handoff. Address priorFindings when revising a result.",
               "Use authoring.findingHistory for relevant earlier findings, reviewed work and verification evidence. Resolve historical citations through each observation’s evidenceFiles. Reference a continuing finding by ID. With the legacy report envelope, a BLOCKED result can use action.kind repair and an action.target of plan, sources, dossier or proposal.",
+              ...(authoring.lane === "workflow-entry" ||
+              authoring.lane === "skill-core"
+                ? [
+                    "For the Package writer, keep an operation's implementation, binding, and enforcement in scope for writing. Carry proof produced by the installed runner at execution as route verification, due run. Reuse the earlier finding ID and applicable evidence, and identify any changed inputs. A missing future receipt is a Run obligation. Complete the writer handoff with those obligations intact. Report an actual missing package guard or runner entry point separately with its evidence.",
+                  ]
+                : []),
               ...(job.kind === "review-vote"
                 ? [
                     "Preserve each continuing verification finding's evidence deadline. For evidence due at a Run, use route verification and due run, retain the finding and list it under warnings. When these are the only obligations, return DONE with an approved package review. Give any missing package implementation or binding its own finding. Apply the workflow's recorded operator policy.",

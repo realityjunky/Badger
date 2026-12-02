@@ -1,4 +1,4 @@
-import { canonicalHash } from "@realityjunky/badger";
+import { canonicalHash, isRunVerification } from "@realityjunky/badger";
 import type { Queryable } from "../database/database.js";
 import {
   findingQuestion,
@@ -95,6 +95,7 @@ export async function assessDraft(
       ? record.disposition
       : finding.disposition;
     const route = disposition?.route;
+    const dueDuringRun = isRunVerification(disposition);
     const sourcePin =
       route === "sources" && disposition
         ? view?.pins.find(
@@ -114,7 +115,9 @@ export async function assessDraft(
           record &&
           entry.findingId === record.id &&
           entry.workRevision === record.work_revision &&
-          (entry.observationId === observationId || entry.question === text),
+          (entry.action === "instruct" ||
+            entry.observationId === observationId ||
+            entry.question === text),
       ) ?? [];
     const reply = conversation
       .filter((entry) => entry.action === "answer" || entry.action === "defer")
@@ -152,10 +155,12 @@ export async function assessDraft(
       expected: disposition?.acceptance,
       evidence: finding.evidence,
       question,
-      choices: directions[route ?? ""] ?? [
-        "revise the draft",
-        "give an instruction",
-      ],
+      choices: dueDuringRun
+        ? []
+        : (directions[route ?? ""] ?? [
+            "revise the draft",
+            "give an instruction",
+          ]),
       interaction: question
         ? formal
           ? "questionnaire"
@@ -164,7 +169,9 @@ export async function assessDraft(
             : reply?.action === "answer"
               ? "answered"
               : "ask-in-chat"
-        : "discuss-in-chat",
+        : dueDuringRun
+          ? "verify-during-run"
+          : "discuss-in-chat",
       ...(formal && {
         questionId: formal.questionId,
         questionState: formal.state,

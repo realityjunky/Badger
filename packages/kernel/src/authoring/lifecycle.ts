@@ -44,9 +44,10 @@ import {
   buildAuthoringReview,
   validateAuthoringReviewInput,
 } from "./review.js";
-import { concernsDeferredToEvaluation } from "./concerns.js";
+import { concernsDeferredAfterAuthoring } from "./concerns.js";
 import {
   blocksPackageReview,
+  isPackageWritingOrReview,
   parseFindingDisposition,
   reviewTimingIssues,
   type PriorFindingDisposition,
@@ -158,12 +159,15 @@ function isAuthoringLane(value: unknown): value is AuthoringLaneId {
 }
 
 function isCompleteRecord(
-  record?: Pick<AuthoringRecordInput, "status" | "findings" | "action">,
+  record?: Pick<
+    AuthoringRecordInput,
+    "lane" | "status" | "findings" | "action"
+  >,
 ): boolean {
   return (
     record !== undefined &&
     (COMPLETE_STATUSES.includes(record.status) ||
-      concernsDeferredToEvaluation(record))
+      concernsDeferredAfterAuthoring(record, record.lane))
   );
 }
 
@@ -1390,6 +1394,7 @@ export function validateAuthoringRecord(
     findings.push("authoring record summary is missing or too large");
   const status = record.status as AuthoringStatus;
   const complete = isCompleteRecord({
+    lane: laneValue,
     status,
     findings: Array.isArray(record.findings)
       ? (record.findings.filter(isRecord) as unknown as AuthoringLaneFinding[])
@@ -2137,6 +2142,7 @@ function normalizeLaneOutput(
       : normalizeLaneAction(value.action, status, plan, expectedLane);
   return {
     ...(value.schemaVersion === 2 && { schemaVersion: 2 }),
+    lane: expectedLane,
     status: status as AuthoringStatus,
     claims,
     artifacts,
@@ -2259,7 +2265,7 @@ export function validateAuthoringLaneOutput(
       plan,
       expectedLane,
     );
-    if (expectedLane === "skill-review")
+    if (isPackageWritingOrReview(expectedLane))
       findings.push(...reviewTimingIssues(normalized, findingHistory));
     for (const [field, expected] of [
       ["protocolHash", plan.protocolHash],
@@ -2988,7 +2994,7 @@ export async function recordAuthoring(options: {
       options.lane,
     );
     if (
-      options.lane === "skill-review" &&
+      isPackageWritingOrReview(options.lane) &&
       (input.findings?.length ||
         input.review?.findings?.length ||
         input.review?.voterEvidence?.some((vote) => vote.findings.length))
