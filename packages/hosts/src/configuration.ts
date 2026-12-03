@@ -179,7 +179,7 @@ export function localInstallPrompt(input: {
   return [
     "Install this exact published Badger workflow on this computer. I authorize the local installation with the selected Agent host and scope when I submit my Operator token in Badger's private form.",
     "Use the project open in this Agent as the project root. Check that your execution environment is on the selected platform and can open a browser on this computer.",
-    "Prepare Node.js 22+ and npm if needed. Use the current Badger tools from https://github.com/realityjunky/Badger. Find an existing checkout with agent-install, or clone Badger into a durable per-user tools directory. Build its local tools with npm ci and npm run build -w packages/kernel -w packages/hosts -w packages/mcp if needed. Keep the tools there for the installed MCP.",
+    "Prepare Node.js 22+ and npm if needed. Use the current Badger tools from https://github.com/realityjunky/Badger. Find an existing checkout with agent-install, or clone Badger into a durable per-user tools directory. Build its local tools with npm ci and npm run build -w packages/kernel -w packages/hosts -w packages/mcp if needed. Keep the tools there if Badger sets up the MCP.",
     "Resolve the two placeholders to literal absolute paths. Use packages/hosts/dist/src/cli.js from the built Badger checkout. Run this command yourself, preserving the publication and its hash:",
     "",
     command,

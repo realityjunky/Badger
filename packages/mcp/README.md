@@ -358,8 +358,10 @@ Engineer, or Administrator role on a visible Workflow. The service capability
   `uninstall_workflow({workflowId,previewId,digest,confirmed:true})`.
 
 Preview plans use private temporary directories/files (`0700`/`0600`) and are
-removed on commit or connection closure. Unknown or modified files and MCP
-entries are refused. Badger MCP configuration reads `BADGER_TOKEN` from the
+removed on commit or connection closure. Unknown or modified package files and
+incompatible MCP entries are refused. A compatible unmanaged MCP entry for the
+same deployment is reused with its current settings and credentials. New
+Badger MCP configuration from these tools reads `BADGER_TOKEN` from the
 Agent host's environment: Codex forwards `env_vars = ["BADGER_TOKEN"]`; Claude
 Code and WorkBuddy expand `${BADGER_TOKEN}`. Codex's environment table never
 contains a token placeholder or value. Project/user paths, local CLI setup and

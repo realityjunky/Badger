@@ -115,7 +115,7 @@ export function hostTools(api: BadgerApi, previews: LocalHostPreviews) {
     ),
     tool(
       "install_workflow",
-      "Preview a published package and Badger MCP installation on this computer. Show every operation and digest to the person. Only after they confirm, repeat with previewId, digest, and confirmed:true. Never signs off service gates.",
+      "Preview a published package installation and any required Badger MCP setup on this computer. Show every operation and digest to the person. Only after they confirm, repeat with previewId, digest, and confirmed:true. Never signs off service gates.",
       {
         workflowId: id,
         publicationId: id.optional(),
@@ -162,11 +162,13 @@ export function hostTools(api: BadgerApi, previews: LocalHostPreviews) {
               ? [fileURLToPath(new URL("./cli.js", import.meta.url))]
               : undefined),
         });
+        const credentialInstructions = plan.preview.reusesExistingMcp
+          ? "Your existing Badger MCP credentials determine Run access."
+          : "Set BADGER_TOKEN in the environment that starts the Agent host.";
         return {
           ...(await previews.save(plan)),
           requiresLocalConfirmation: true,
-          message:
-            "Review every operation and digest. Confirm only after the person asks to install this exact preview. Set BADGER_TOKEN in the environment that starts the Agent host.",
+          message: `Review every operation and digest. Confirm only after the person asks to install this exact preview. ${credentialInstructions}`,
         };
       },
       "installPublished",

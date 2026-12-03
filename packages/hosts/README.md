@@ -16,11 +16,16 @@ and installation location. The installer verifies the published hash and applies
 the ordinary host preview and digest checks. The result includes the installed
 directory, its verified hash and the applied preview digest.
 
-The installed Operator MCP reads its token from the Run computer’s system
-credential store. Linux uses the desktop Secret Service. All Agent-assisted
-installs for the same Badger deployment and local user share this credential.
-Reinstall with a new token to update it. The installer prints a loopback URL if
-you need to open its token form on the Run computer yourself.
+When Badger sets up the Operator MCP, it saves the token in the Run computer’s
+system credential store. Linux uses the desktop Secret Service. Agent-assisted
+installs that use this credential share it for the same Badger deployment and
+local user. Reinstall with a new token to update an installer-managed credential.
+The installer prints a loopback URL if you need to open its token form yourself.
+
+If the selected host and scope already contain an unmanaged, enabled local
+Badger MCP entry with a matching `BADGER_URL`, installation reuses that entry.
+The token submitted in the form authorizes the package download. The existing
+MCP command, profile, and credentials determine Run access.
 
 ## Manual CLI setup
 
@@ -72,7 +77,8 @@ Preview downloads through the publication API, refuses redirects, verifies the
 selected publication identity and bytes using the kernel's snapshot verifier,
 then reads local ownership and every destination. It prints all persistent file
 writes/deletes and directory creations/removals, expected current hashes, new
-content hashes and sizes, the new MCP entry, the package hash, and one digest.
+content hashes and sizes, any new MCP entry, the package hash, and one digest.
+A preview with `reusesExistingMcp: true` preserves the existing entry.
 Existing unrelated configuration values never appear in the preview.
 
 The private preview plan uses a `0700` temporary directory and a `0600` file. It
@@ -106,11 +112,11 @@ badger-hosts preview-uninstall --workflow WORKFLOW_ID --host codex --scope proje
 
 Uninstall verifies the entire owned package first. It removes the MCP entry only
 after the final managed workflow for this host/scope is removed, retaining every
-unrelated setting and other server. Empty parent directories may remain. Modified
-packages, extra files, unowned destinations, malformed configurations and
-unowned same-name MCP entries are conflicts; review and repair them yourself,
-then preview again. There is no force/overwrite switch. JSON is edited without
-reformatting unrelated properties; Codex's managed TOML block is appended and
+unrelated setting and other server. A reused entry remains in place after the
+last package is removed. Empty parent directories may remain. Modified packages,
+extra files, unowned destinations, malformed configurations, and incompatible
+same-name MCP entries are conflicts. Review them before previewing again. JSON
+keeps its unrelated formatting. Codex's managed TOML block is appended and
 removed while retaining unrelated text, and text added after the block keeps its
 own line. A removal whose result does not parse, or still has a Badger entry, is
 refused. Unsafe inline TOML layouts are refused.

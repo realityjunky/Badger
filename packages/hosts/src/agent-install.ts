@@ -109,12 +109,6 @@ export async function installWithAgent(options: AgentInstall) {
     target.scope === "project" ? target.projectRoot : target.homeRoot;
   if (!(await fs.stat(root).catch(() => null))?.isDirectory())
     throw new Error("The selected host root must already exist");
-  if (!(await fs.stat(options.mcpCliPath).catch(() => null))?.isFile())
-    throw new Error("Build the Badger MCP before starting the installer");
-
-  const credential = await operatorCredential(url).catch(() => {
-    throw new Error("Open the system credential store on the Run computer");
-  });
   const destination = path.join(
     root,
     paths.skills,
@@ -126,7 +120,7 @@ export async function installWithAgent(options: AgentInstall) {
 <dt>Install location</dt><dd>${escapeHtml(destination)}</dd>
 <dt>Published package SHA-256</dt><dd><code>${publication.packageHash}</code></dd>
 </dl>
-<p>Submitting your Operator token confirms this installation. Badger saves the token in this computer’s credential store for the Operator MCP.</p>
+<p>Submitting your Operator token confirms this installation. An existing compatible Badger MCP keeps its current credentials. If Badger sets up the MCP, it saves the token in this computer’s credential store.</p>
 <form method="post" autocomplete="off">
 <label for="token">Badger Operator token</label>
 <input type="password" id="token" name="token" autocomplete="off" spellcheck="false" required autofocus>
@@ -218,8 +212,20 @@ export async function installWithAgent(options: AgentInstall) {
           args: [options.mcpCliPath],
           tokenSource: "keyring",
         });
-        const previous = await credential.getPassword();
-        await credential.setPassword(token);
+        let credential;
+        if (!plan.preview.reusesExistingMcp) {
+          if (!(await fs.stat(options.mcpCliPath).catch(() => null))?.isFile())
+            throw new Error(
+              "Build the Badger MCP before installing its configuration",
+            );
+          credential = await operatorCredential(url).catch(() => {
+            throw new Error(
+              "Open the system credential store on the Run computer",
+            );
+          });
+        }
+        const previous = await credential?.getPassword();
+        await credential?.setPassword(token);
         let result;
         try {
           result = await commitHostPlan(plan, {
@@ -228,6 +234,7 @@ export async function installWithAgent(options: AgentInstall) {
           });
         } catch (error) {
           if (
+            credential &&
             previous !== token &&
             (await credential.getPassword()) === token
           ) {
@@ -236,10 +243,13 @@ export async function installWithAgent(options: AgentInstall) {
           }
           throw error;
         }
+        const connection = result.reusesExistingMcp
+          ? "<p>Your existing Badger MCP credentials determine Run access.</p>"
+          : "";
         page(
           response,
           200,
-          `<h1>Workflow installed</h1><p>${escapeHtml(result.packageDirectory)}</p><p>You can close this tab.</p>`,
+          `<h1>Workflow installed</h1><p>${escapeHtml(result.packageDirectory)}</p>${connection}<p>You can close this tab.</p>`,
         );
         resolve({ ...result, previewDigest: plan.preview.digest });
       } catch (error) {

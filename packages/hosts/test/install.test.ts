@@ -26,6 +26,7 @@ vi.mock("../src/operator-credential.js", () => ({
 
 const folders: string[] = [];
 afterEach(async () => {
+  vi.clearAllMocks();
   for (const folder of folders.splice(0))
     await fs.rm(folder, { recursive: true, force: true });
 });
@@ -59,92 +60,190 @@ async function fixture() {
   };
 }
 
-it("installs the selected publication after private same-origin token submission", async () => {
-  const sample = await fixture();
-  const token = "synthetic-badger-operator-token";
-  const mcpCliPath = path.join(sample.homeRoot, "cli.js");
-  await fs.writeFile(mcpCliPath, "");
-  let downloads = 0;
-  const service = createServer((request, response) => {
-    if (request.headers.authorization !== `Bearer ${token}`) {
-      response.writeHead(401).end();
-      return;
-    }
-    downloads++;
-    response.end(
-      JSON.stringify({
-        publication: {
-          id: sample.publication.publicationId,
-          packageHash: sample.publication.packageHash,
-        },
-        snapshot: sample.snapshot,
-      }),
+it.each([false, true])(
+  "installs the selected publication after private same-origin token submission (reuse existing MCP: %s)",
+  async (reuse) => {
+    const sample = await fixture();
+    const token = "synthetic-badger-operator-token";
+    const mcpCliPath = path.join(sample.homeRoot, "cli.js");
+    if (!reuse) await fs.writeFile(mcpCliPath, "");
+    let downloads = 0;
+    const service = createServer((request, response) => {
+      if (request.headers.authorization !== `Bearer ${token}`) {
+        response.writeHead(401).end();
+        return;
+      }
+      downloads++;
+      response.end(
+        JSON.stringify({
+          publication: {
+            id: sample.publication.publicationId,
+            packageHash: sample.publication.packageHash,
+          },
+          snapshot: sample.snapshot,
+        }),
+      );
+    });
+    await new Promise<void>((resolve) =>
+      service.listen(0, "127.0.0.1", resolve),
     );
-  });
-  await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
-  try {
-    let showForm!: (url: string) => void;
-    let failBeforeForm!: (error: unknown) => void;
-    const form = new Promise<string>((resolve, reject) => {
-      showForm = resolve;
-      failBeforeForm = reject;
-    });
-    const installed = installWithAgent({
-      target: {
-        host: "codex",
-        scope: "project",
-        projectRoot: sample.projectRoot,
-        homeRoot: sample.homeRoot,
-      },
-      publication: sample.publication,
-      url: `http://127.0.0.1:${(service.address() as AddressInfo).port}`,
-      platform: process.platform === "win32" ? "windows" : "posix",
-      mcpCliPath,
-      openBrowser: false,
-      onTokenForm: showForm,
-    });
-    void installed.catch(failBeforeForm);
-    const url = new URL(await form);
-    const prompt = await (await fetch(url)).text();
-    const submit = (origin: string) =>
-      fetch(url, {
-        method: "POST",
-        headers: {
-          origin,
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({ token }),
+    try {
+      const deployment = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
+      const configPath = path.join(sample.projectRoot, ".codex/config.toml");
+      const existing = `[mcp_servers.badger]\ncommand = "personal-badger-mcp"\n[mcp_servers.badger.env]\nBADGER_URL = "${deployment}"\nBADGER_MCP_PROFILE = "engineer"\n`;
+      if (reuse) {
+        await fs.mkdir(path.dirname(configPath));
+        await fs.writeFile(configPath, existing);
+      }
+      let showForm!: (url: string) => void;
+      let failBeforeForm!: (error: unknown) => void;
+      const form = new Promise<string>((resolve, reject) => {
+        showForm = resolve;
+        failBeforeForm = reject;
       });
-    const refused = await submit("https://example.invalid");
-    const filesBefore = await fs.readdir(sample.projectRoot);
-    const downloadsBefore = downloads;
-    const completed = await submit(url.origin);
-    const receipt = await installed;
-    expect(prompt).toContain('type="password"');
-    expect(prompt).toContain(sample.publication.packageHash);
-    expect(refused.status).toBe(403);
-    expect(filesBefore).toEqual([]);
-    expect(downloadsBefore).toBe(0);
-    expect(completed.status).toBe(200);
-    expect(await completed.text()).not.toContain(token);
-    expect(receipt).toMatchObject({
-      packageHash: sample.publication.packageHash,
-      previewDigest: expect.stringMatching(/^[a-f0-9]{64}$/u),
-    });
-    expect(credential.setPassword).toHaveBeenCalledWith(token);
+      const installed = installWithAgent({
+        target: {
+          host: "codex",
+          scope: "project",
+          projectRoot: sample.projectRoot,
+          homeRoot: sample.homeRoot,
+        },
+        publication: sample.publication,
+        url: deployment,
+        platform: process.platform === "win32" ? "windows" : "posix",
+        mcpCliPath,
+        openBrowser: false,
+        onTokenForm: showForm,
+      });
+      void installed.catch(failBeforeForm);
+      const url = new URL(await form);
+      const prompt = await (await fetch(url)).text();
+      const submit = (origin: string) =>
+        fetch(url, {
+          method: "POST",
+          headers: {
+            origin,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({ token }),
+        });
+      const refused = await submit("https://example.invalid");
+      const filesBefore = await fs.readdir(sample.projectRoot);
+      const downloadsBefore = downloads;
+      const completed = await submit(url.origin);
+      const receipt = await installed;
+      expect(prompt).toContain('type="password"');
+      expect(prompt).toContain(sample.publication.packageHash);
+      expect(refused.status).toBe(403);
+      expect(filesBefore).toEqual(reuse ? [".codex"] : []);
+      expect(downloadsBefore).toBe(0);
+      expect(completed.status).toBe(200);
+      expect(await completed.text()).not.toContain(token);
+      expect(receipt).toMatchObject({
+        packageHash: sample.publication.packageHash,
+        previewDigest: expect.stringMatching(/^[a-f0-9]{64}$/u),
+      });
+      expect(await hashDirectory(receipt.packageDirectory)).toBe(
+        receipt.packageHash,
+      );
+      const config = await fs.readFile(configPath, "utf8");
+      if (reuse) {
+        expect(receipt).toMatchObject({ reusesExistingMcp: true });
+        expect(credential.getPassword).not.toHaveBeenCalled();
+        expect(credential.setPassword).not.toHaveBeenCalled();
+        expect(config).toBe(existing);
+      } else {
+        expect(credential.setPassword).toHaveBeenCalledWith(token);
+        expect(config).toContain('BADGER_TOKEN_SOURCE = "keyring"');
+      }
+      expect(config).not.toContain(token);
+    } finally {
+      await new Promise<void>((resolve) => service.close(() => resolve()));
+    }
+  },
+);
+
+it.each([
+  ["codex", "user", ".codex/config.toml"],
+  ["claude", "project", ".mcp.json"],
+  ["workbuddy", "project", ".mcp.json"],
+] as const)(
+  "reuses an existing %s MCP in %s scope and uninstalls only the workflow",
+  async (host, scope, configuration) => {
+    const sample = await fixture();
+    const target = {
+      host,
+      scope,
+      projectRoot: sample.projectRoot,
+      homeRoot: sample.homeRoot,
+    };
+    const root = scope === "user" ? target.homeRoot : target.projectRoot;
+    const configFile = path.join(root, configuration);
+    const registryFile = path.join(root, ".badger", "hosts", `${host}.json`);
+    const deploymentUrl = "https://badger.example/team";
+    const token = "synthetic-existing-credential";
+    const env = { BADGER_URL: deploymentUrl + "/", BADGER_TOKEN: token };
+    const config =
+      host === "codex"
+        ? `[mcp_servers.badger]\ncommand = "existing-badger"\n[mcp_servers.badger.env]\nBADGER_URL = "${env.BADGER_URL}"\nBADGER_TOKEN = "${token}"\n`
+        : JSON.stringify({
+            mcpServers: { badger: { command: "existing-badger", env } },
+          });
+    await fs.mkdir(path.dirname(configFile), { recursive: true });
+    await fs.writeFile(configFile, config);
+    const commit = (plan: HostPlan) =>
+      commitHostPlan(plan, { digest: plan.preview.digest, confirmed: true });
+    const first = {
+      target,
+      publication: sample.publication,
+      snapshot: sample.snapshot,
+      deploymentUrl,
+    };
+    const plan = await previewInstall(first);
+    expect(plan.preview.reusesExistingMcp).toBe(true);
+    expect(
+      plan.preview.operations.some(
+        (operation) => operation.path === configFile,
+      ),
+    ).toBe(false);
+    expect(JSON.stringify(plan)).not.toContain(token);
+    const receipt = await commit(plan);
     expect(await hashDirectory(receipt.packageDirectory)).toBe(
-      receipt.packageHash,
+      sample.publication.packageHash,
     );
-    const config = await fs.readFile(
-      path.join(sample.projectRoot, ".codex/config.toml"),
-      "utf8",
+    expect(await fs.readFile(configFile, "utf8")).toBe(config);
+    expect(await fs.readFile(registryFile, "utf8")).not.toContain(token);
+    const second = {
+      ...first,
+      publication: { ...first.publication, workflowId: "workflow-2" },
+    };
+    const next = await previewInstall(second);
+    await fs.writeFile(
+      configFile,
+      config.replace("badger.example", "other.example"),
     );
-    expect(config).toContain('BADGER_TOKEN_SOURCE = "keyring"');
-    expect(config).not.toContain(token);
-  } finally {
-    await new Promise<void>((resolve) => service.close(() => resolve()));
-  }
-});
+    await expect(commit(next)).rejects.toThrow(/conflict/iu);
+    await fs.writeFile(configFile, config);
+    await commit(next);
+
+    await fs.writeFile(configFile, "edited configuration\n");
+    for (const workflowId of [
+      first.publication.workflowId,
+      second.publication.workflowId,
+    ]) {
+      await commit(await previewUninstall({ target, workflowId }));
+    }
+    expect(await fs.readFile(configFile, "utf8")).toBe(
+      "edited configuration\n",
+    );
+    await expect(fs.stat(registryFile)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(fs.stat(receipt.packageDirectory)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  },
+);
 
 it("previews and confirms exact published bytes and environment-based MCP configuration, then uninstalls only its own files", async () => {
   const f = await fixture();
