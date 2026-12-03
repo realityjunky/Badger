@@ -248,10 +248,9 @@ export const documentationSections = [
     title: "documentation.install.title",
     ordered: true,
     actions: [
+      "documentation.install.choose",
       "documentation.install.tools",
       "documentation.install.access",
-      "documentation.install.choose",
-      "documentation.install.preview",
       "documentation.install.commit",
       "documentation.install.verify",
       "documentation.install.update",
@@ -372,8 +371,6 @@ export const documentationCommands: Partial<Record<MessageId, string>> = {
   "documentation.mcp.step.prepare": "node --version\nnpm --version",
   "documentation.mcp.step.install":
     "npm ci\nnpm run build\nnpm link -w packages/mcp",
-  "documentation.install.tools":
-    "npm ci\nnpm run build\nnpm link -w packages/hosts -w packages/mcp",
   "documentation.mcp.step.posix":
     "read -r -s BADGER_TOKEN\nexport BADGER_TOKEN",
   "documentation.mcp.step.windows":

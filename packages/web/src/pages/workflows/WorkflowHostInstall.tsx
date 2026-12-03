@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   hostPaths,
-  localInstallCommand,
+  localInstallPrompt,
   localUninstallCommand,
   type AgentHost,
   type InstallScope,
@@ -14,7 +14,6 @@ import { documentationSearch } from "../../documentation/sections.js";
 import { useI18n } from "../../i18n/I18nContext.js";
 import { hostSetupText } from "../../util/hostSetup.js";
 
-/** The browser prepares a local command; only the local adapter reads/writes a host. */
 export function WorkflowHostInstall({
   workflowId,
   publication,
@@ -31,13 +30,13 @@ export function WorkflowHostInstall({
   const [host, setHost] = useState<AgentHost>("claude");
   const [scope, setScope] = useState<InstallScope>("project");
   const [shell, setShell] = useState<CommandShell>("posix");
-  const [mcpCliPath, setMcpCliPath] = useState("");
   const [action, setAction] = useState<"install" | "uninstall">("install");
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
-  const { text: command, failure } = publication
+  const installing = action === "install";
+  const { text, failure } = publication
     ? hostSetupText(() =>
-        action === "install"
-          ? localInstallCommand({
+        installing
+          ? localInstallPrompt({
               deploymentUrl,
               workflowId,
               publicationId: publication.id,
@@ -45,7 +44,6 @@ export function WorkflowHostInstall({
               host,
               scope,
               shell,
-              mcpCliPath,
             })
           : localUninstallCommand({ workflowId, host, scope, shell }),
       )
@@ -145,12 +143,6 @@ export function WorkflowHostInstall({
             {paths.configuration}
           </code>
         </p>
-        <Alert
-          type="info"
-          showIcon
-          title={t("hosts.prepare")}
-          description={t("hosts.steps")}
-        />
         <div className="field">
           <span className="field-label" id="install-shell-label">
             {t("hosts.shell")}
@@ -168,49 +160,37 @@ export function WorkflowHostInstall({
             ]}
           />
         </div>
-        {shell === "powershell" && action === "install" && (
-          <div className="field">
-            <label className="field-label" htmlFor="install-mcp-cli">
-              {t("hosts.mcpCliPath")}
-            </label>
-            <Input
-              id="install-mcp-cli"
-              value={mcpCliPath}
-              onChange={(event) => {
-                setMcpCliPath(event.target.value);
-                setCopy("idle");
-              }}
-            />
-          </div>
-        )}
+        <p>{t(installing ? "hosts.installInstructions" : "hosts.confirm")}</p>
         {failure === null ? (
           <Input.TextArea
             readOnly
             rows={6}
             className="mcp-configuration"
-            aria-label={t("hosts.command")}
-            value={command}
+            aria-label={t(installing ? "hosts.installPrompt" : "hosts.command")}
+            value={text}
           />
         ) : (
           <Alert type="error" showIcon title={failure} />
         )}
         <Button
-          disabled={!command}
+          type="primary"
+          disabled={!text}
           onClick={async () => {
             try {
-              await navigator.clipboard.writeText(command);
+              await navigator.clipboard.writeText(text);
               setCopy("copied");
             } catch {
               setCopy("failed");
             }
           }}
         >
-          {t("hosts.copy")}
+          {t(installing ? "hosts.copyInstall" : "hosts.copy")}
         </Button>
         <p role="status">
-          {copy === "idle"
-            ? t("hosts.confirm")
-            : t(copy === "copied" ? "hosts.copied" : "hosts.copyFailed")}
+          {copy === "copied" &&
+            t(installing ? "hosts.installCopied" : "hosts.copied")}
+          {copy === "failed" &&
+            t(installing ? "hosts.installCopyFailed" : "hosts.copyFailed")}
         </p>
       </Space>
     </Modal>

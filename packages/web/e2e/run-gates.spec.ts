@@ -144,15 +144,16 @@ test("an Operator reviews and answers a Run gate in the dashboard, then the Agen
     const install = page.getByRole("dialog", {
       name: "Install on your computer",
     });
-    const command = install.getByRole("textbox", {
-      name: "Local preview command",
+    const prompt = install.getByRole("textbox", {
+      name: "Installation prompt",
     });
-    expect(await command.inputValue()).toContain(
-      "'badger-hosts' 'preview-install'",
-    );
+    expect(await prompt.inputValue()).toContain("'agent-install'");
     await install
       .getByRole("radio", { name: "Uninstall", exact: true })
       .check();
+    const command = install.getByRole("textbox", {
+      name: "Local preview command",
+    });
     expect(await command.inputValue()).toContain("'preview-uninstall'");
     await install
       .getByRole("radio", { name: "PowerShell (Windows)", exact: true })
@@ -161,16 +162,27 @@ test("an Operator reviews and answers a Run gate in the dashboard, then the Agen
       "& 'badger-hosts' 'preview-uninstall'",
     );
     await install.getByRole("radio", { name: "Install", exact: true }).check();
+    await install.getByRole("radio", { name: "Codex", exact: true }).check();
     await install
-      .getByRole("textbox", { name: "Installed Badger MCP cli.js path" })
-      .fill("C:\\Badger MCP\\cli.js");
-    expect(await command.inputValue()).toContain(
-      "& 'badger-hosts' 'preview-install'",
+      .getByRole("radio", { name: "Your user account", exact: true })
+      .check();
+    const selectedPrompt = await prompt.inputValue();
+    expect(selectedPrompt).toContain(
+      "'--host' 'codex' '--scope' 'user' '--platform' 'windows'",
     );
-    expect(await command.inputValue()).toContain(
-      "'--command' 'node' '--arg' 'C:\\Badger MCP\\cli.js'",
+    expect(selectedPrompt).toContain("private browser form");
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    await install
+      .getByRole("button", { name: "Copy installation prompt" })
+      .click();
+    await expect(install.getByRole("status")).toHaveText(
+      "Installation prompt copied.",
     );
-    const selectedCommand = await command.inputValue();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      selectedPrompt,
+    );
     await install
       .getByRole("link", { name: "Install a published workflow" })
       .click();
@@ -186,7 +198,7 @@ test("an Operator reviews and answers a Run gate in the dashboard, then the Agen
     await installGuide
       .getByRole("button", { name: "Return to dashboard" })
       .click();
-    await expect(command).toHaveValue(selectedCommand);
+    await expect(prompt).toHaveValue(selectedPrompt);
   } finally {
     await client?.close();
     await mcp?.close();

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { expect, it } from "vitest";
 import {
   localInstallCommand,
+  localInstallPrompt,
   localUninstallCommand,
   renderMcpConfiguration,
 } from "../src/configuration.js";
@@ -46,6 +47,24 @@ it("renders executable PowerShell commands with literal arguments and node for W
       }),
     ).mcpServers.badger,
   ).toMatchObject({ command: "node", args: [input.mcpCliPath] });
+});
+
+it("hands the Agent the exact publication and scope without a local MCP path or token", () => {
+  const prompt = localInstallPrompt({
+    ...input,
+    workflowId: "workflow-1",
+    shell: "powershell",
+    scope: "user",
+  });
+  expect(prompt).toContain("'agent-install'");
+  expect(prompt).toContain("'--publication' 'publication'");
+  expect(prompt).toContain(`'--package-hash' '${input.packageHash}'`);
+  expect(prompt).toContain(
+    "'--host' 'codex' '--scope' 'user' '--platform' 'windows'",
+  );
+  expect(prompt).toContain("private browser form");
+  expect(prompt).not.toContain(input.mcpCliPath);
+  expect(prompt).not.toContain("BADGER_TOKEN");
 });
 
 it.skipIf(!pwsh)(

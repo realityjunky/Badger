@@ -124,12 +124,10 @@ test("Documentation is in the sidebar, opens the current section, and links to e
       }
     }
     if (name === "Install a published workflow") {
-      await expect(guide.locator("code")).toContainText(
-        "npm link -w packages/hosts -w packages/mcp",
-      );
-      await expect(guide).toContainText("Copy preview command");
-      await expect(guide).toContainText("commitCommands.powershell");
-      await expect(guide).toContainText("packageDirectory and packageHash");
+      await expect(guide).toContainText("Copy installation prompt");
+      await expect(guide).toContainText("private browser form");
+      await expect(guide).toContainText("system credential store");
+      await expect(guide).toContainText("verified package hash");
     }
     if (name === "Skills") {
       await sections

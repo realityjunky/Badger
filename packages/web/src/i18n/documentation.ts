@@ -218,7 +218,7 @@ export const documentationEn = {
   "documentation.workflows.publication":
     "When Authoring and Runtime show Ready, the Workflow owner opens Build and release → Review & publication. Choose Preview review approval, verify the package hash and evaluation, then Confirm approval. Choose Preview publication and Confirm publication to release those exact files.",
   "documentation.workflows.publication.install":
-    "Under Published versions, choose Install locally on the release you want. The Install a published workflow guide walks through local tools, host and scope, preview, confirmation and the first Run.",
+    "Under Published versions, choose Install locally on the release you want. Use the installation prompt to install it with your Agent on the Run computer.",
   "documentation.workflows.next":
     "Continue from the latest saved revision or queued job in the selected version. After publication, open Install a published workflow on the computer where you will run it.",
   "documentation.questionnaire.purpose":
@@ -274,23 +274,21 @@ export const documentationEn = {
     "Versions with scripts offer an optional Script effect review tab in the Skill Library.",
   "documentation.install.title": "Install a published workflow",
   "documentation.install.purpose":
-    "Install an exact published package on the computer where your Agent will run it. The dashboard gives you a command for that publication. The local installer shows the files it will write before you confirm.",
+    "Install an exact published package on the computer where your Agent will run it. Paste the installation prompt into the Agent and enter your token in the private local form it opens.",
   "documentation.install.roles":
     "The person downloading the publication needs Operator, Engineer or Administrator access to the workflow and a personal token with operator scope. The person using an installed package in script adapter mode can run it locally without a Badger account.",
   "documentation.install.tools":
-    "On the target computer, install Node.js 22 or newer and npm. From the root of your Badger repository checkout run these commands once to build and link the local installer and MCP. Keep the checkout available to the linked commands.",
+    "Paste the prompt into an Agent open in the target project on the Run computer. The Agent prepares Node.js 22 or newer, npm, the local installer and Badger MCP as needed.",
   "documentation.install.access":
-    "In Personal settings → Personal access tokens, create a token with operator scope or use your existing one. Set BADGER_TOKEN in the terminal that will run the preview. The Badger MCP setup guide has masked input commands for Bash and PowerShell. Start a connected Agent from an environment that receives the same variable.",
+    "Use a personal access token with operator scope. If you need a token, create one in Personal settings → Personal access tokens.",
   "documentation.install.choose":
-    "Open the workflow’s Build and release → Review & publication → Published versions. On the release you want, select Install locally. Choose Codex, Claude Code or WorkBuddy, then This project or Your user account. Check the displayed Skill location and package hash.",
-  "documentation.install.preview":
-    "Choose POSIX (macOS / Linux) or PowerShell (Windows). For a Windows installation, enter the absolute path to packages/mcp/dist/src/cli.js in your checkout. Select Copy preview command, switch to the target project directory on the Run computer and run it. The command already contains the deployment URL, workflow ID, publication ID and SHA-256.",
+    "Open Build and release → Review & publication → Published versions and select Install locally on the release you want. Choose the Agent host, scope and platform, then select Copy installation prompt.",
   "documentation.install.commit":
-    "Review the verified package hash, destination files and MCP configuration changes in the preview. If they match your intent, run the printed commitCommands.posix or commitCommands.powershell command in that shell. It uses the plan file and exact preview digest with --confirm. If a file changed or has a different owner, inspect the reported path and make a fresh preview.",
+    "Enter the token in the private browser form on the Run computer. Submitting the form confirms installation at the displayed location. Badger verifies the package SHA-256, saves the token in the system credential store and installs the verified Skill and Operator MCP configuration.",
   "documentation.install.verify":
-    "The commit reports packageDirectory and packageHash. Match the hash to Published versions. Reopen the host on the selected project so it discovers the entry Skill. For a connected Run, ask the Agent to check whoami and show the selected publication and the inputs it needs before starting.",
+    "The Agent reports the installed location and verified package hash. The host loads the installed Skill and Operator MCP when it opens the project. For a connected Run, ask the Agent to check whoami and show the required inputs before starting.",
   "documentation.install.update":
-    "For a newer release, select Install locally on that publication and preview the update for the same host and scope. For removal, choose Uninstall in the dialog and review its separate preview and commit. An Operator MCP session also offers install_workflow and uninstall_workflow with a preview and a separate digest confirmation.",
+    "To upgrade, use the installation prompt from the newer publication with the same host and scope. To remove a workflow, choose Uninstall and review its preview before committing. An Operator MCP session also offers install_workflow and uninstall_workflow.",
   "documentation.install.next":
     "Open the installed entry Skill. Run status first, choose the intended publication and working directories, then start when you are ready. See Runs for connected and local decisions and recovery.",
   "documentation.runs.purpose":
@@ -590,7 +588,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.workflows.publication":
     "“编写”和“运行时”均显示就绪后，工作流所有者打开“构建与发布 → 评审与发布”。选择“预览审核批准”，核对包哈希和评估，再确认批准。随后选择“预览发布”并确认发布，即可发布这组文件。",
   "documentation.workflows.publication.install":
-    "在“已发布版本”中找到所需版本，选择“本地安装”。参阅“安装已发布的工作流”了解本地工具、宿主与范围、预览、确认和首次运行。",
+    "在“已发布版本”中找到所需版本，选择“本地安装”。使用安装提示词，让 Agent 在运行计算机上安装此工作流。",
   "documentation.workflows.next":
     "从所选版本的最新修订或已排队任务继续。发布后，在将要运行工作流的计算机上参阅“安装已发布的工作流”。",
   "documentation.questionnaire.purpose":
@@ -646,23 +644,21 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
     "包含脚本的版本在 Skill 库中提供可选的“脚本影响审阅”选项卡。",
   "documentation.install.title": "安装已发布的工作流",
   "documentation.install.purpose":
-    "在 Agent 将要运行工作流的计算机上安装确切的发布版本。控制台提供与此发布版本绑定的命令。本地安装器先列出要写入的文件，再由您确认。",
+    "在 Agent 将要运行工作流的计算机上安装确切的发布版本。将安装提示词粘贴给 Agent，在它打开的本机私密表单中输入令牌。",
   "documentation.install.roles":
     "下载者须对该工作流具有操作员、工程师或管理员权限，并使用带 operator 范围的个人令牌。安装后的包可用脚本适配器在本地运行，实际使用者无需 Badger 账号。",
   "documentation.install.tools":
-    "在目标计算机上准备 Node.js 22 或更高版本及 npm。在 Badger 仓库根目录依次运行以下命令，构建并链接本地安装器和 MCP。保留该仓库目录，供已链接的命令使用。",
+    "在运行计算机的目标项目中打开 Agent 并粘贴提示词。Agent 会按需准备 Node.js 22 或更高版本、npm、本地安装器和 Badger MCP。",
   "documentation.install.access":
-    "在“个人设置 → 个人访问令牌”中创建带 operator 范围的令牌，或使用已有令牌。在将要执行预览的终端中设置 BADGER_TOKEN。“Badger MCP 设置”提供 Bash 和 PowerShell 的隐藏输入命令。使用已连接的 Agent 时，应从能继承该变量的环境启动宿主。",
+    "使用带 operator 范围的个人访问令牌。如果您还没有令牌，可以在“个人设置 → 个人访问令牌”中创建。",
   "documentation.install.choose":
-    "进入工作流的“构建与发布 → 评审与发布 → 已发布版本”。在所需版本上选择“本地安装”，选择 Codex、Claude Code 或 WorkBuddy，再选择“当前项目”或“当前用户”。核对显示的技能位置和包哈希。",
-  "documentation.install.preview":
-    "选择 POSIX（macOS / Linux）或 PowerShell（Windows）。在 Windows 上安装时，填写仓库内 packages/mcp/dist/src/cli.js 的绝对路径。点击“复制预览命令”，在运行计算机上切换到目标项目目录后执行。命令已包含部署 URL、工作流 ID、发布 ID 和 SHA-256。",
+    "进入“构建与发布 → 评审与发布 → 已发布版本”，在所需版本上选择“本地安装”。选择 Agent 客户端、安装范围和操作系统，再点击“复制安装提示词”。",
   "documentation.install.commit":
-    "在预览中核对已验证的包哈希、目标文件及 MCP 配置改动。确认无误后，在相应终端执行输出的 commitCommands.posix 或 commitCommands.powershell 命令。命令使用计划文件、确切的预览摘要及 --confirm。若文件已变更或归属不同，请检查报出的路径并重新预览。",
+    "在运行计算机的浏览器私密表单中输入令牌。提交表单即确认在显示的位置安装。Badger 会校验包的 SHA-256，将令牌保存到系统凭据存储，再安装已校验的 Skill 和操作员 MCP 配置。",
   "documentation.install.verify":
-    "提交结果会列出 packageDirectory 和 packageHash。请与“已发布版本”中的哈希核对。在选定项目中重新打开宿主以加载入口技能。使用已连接的运行方式时，请让 Agent 通过 whoami 核对身份，并在启动前展示所选发布版本和所需输入。",
+    "Agent 会报告安装位置和已校验的包哈希。宿主打开项目时会加载已安装的 Skill 和操作员 MCP。使用已连接的运行方式时，请让 Agent 通过 whoami 核对身份，并在启动前展示所需输入。",
   "documentation.install.update":
-    "升级时，在新发布版本上选择本地安装，为同一宿主和范围预览更新。卸载时，在对话框中选择“卸载”，审阅该操作自己的预览并确认提交。操作员 MCP 会话也可通过 install_workflow 和 uninstall_workflow 操作，同样需要先预览再确认其摘要。",
+    "升级时，使用新发布版本的安装提示词，选择相同的宿主和范围。移除工作流时，选择“卸载”，审阅预览后再提交。操作员 MCP 会话也可调用 install_workflow 和 uninstall_workflow。",
   "documentation.install.next":
     "打开已安装的入口技能，先查询运行状态，核对目标发布版本和工作目录，再启动。有关已连接运行与本地运行的决策和恢复，请参阅“运行”。",
   "documentation.runs.purpose":

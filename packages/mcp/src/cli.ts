@@ -2,6 +2,7 @@
 import { hostname } from "node:os";
 import { domainToASCII } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { readOperatorToken } from "@realityjunky/badger-hosts";
 import { ConfigurationError, validAgentHost } from "./api.js";
 import { createBadgerMcp } from "./index.js";
 
@@ -40,10 +41,29 @@ try {
     throw new ConfigurationError(
       "BADGER_MCP_PROFILE must be auto, engineer, expert, or operator",
     );
+  const url = process.env["BADGER_URL"] ?? "";
+  let token = process.env["BADGER_TOKEN"] ?? "";
+  if (process.env["BADGER_TOKEN_SOURCE"] === "keyring") {
+    if (profile !== "operator")
+      throw new ConfigurationError(
+        "Select the Operator profile for this installation",
+      );
+    try {
+      token = await readOperatorToken(url);
+    } catch {
+      throw new ConfigurationError(
+        "Open the system credential store for Badger",
+      );
+    }
+    if (!token)
+      throw new ConfigurationError(
+        "Use Install locally to enter an Operator token",
+      );
+  }
   const server = createBadgerMcp({
     profile,
-    url: process.env["BADGER_URL"] ?? "",
-    token: process.env["BADGER_TOKEN"] ?? "",
+    url,
+    token,
     agentHost: process.env["BADGER_AGENT_HOST"] ?? defaultAgentHost(),
     maxInlineBytes: maxInlineBytes(),
   });

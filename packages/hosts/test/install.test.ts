@@ -1,5 +1,7 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -12,6 +14,15 @@ import {
   type HostPlan,
 } from "../src/index.js";
 import { parse as parseToml } from "smol-toml";
+import { installWithAgent } from "../src/agent-install.js";
+
+const credential = vi.hoisted(() => ({
+  getPassword: vi.fn(async () => null),
+  setPassword: vi.fn(async (_token: string) => {}),
+}));
+vi.mock("../src/operator-credential.js", () => ({
+  operatorCredential: async () => credential,
+}));
 
 const folders: string[] = [];
 afterEach(async () => {
@@ -47,6 +58,93 @@ async function fixture() {
     },
   };
 }
+
+it("installs the selected publication after private same-origin token submission", async () => {
+  const sample = await fixture();
+  const token = "synthetic-badger-operator-token";
+  const mcpCliPath = path.join(sample.homeRoot, "cli.js");
+  await fs.writeFile(mcpCliPath, "");
+  let downloads = 0;
+  const service = createServer((request, response) => {
+    if (request.headers.authorization !== `Bearer ${token}`) {
+      response.writeHead(401).end();
+      return;
+    }
+    downloads++;
+    response.end(
+      JSON.stringify({
+        publication: {
+          id: sample.publication.publicationId,
+          packageHash: sample.publication.packageHash,
+        },
+        snapshot: sample.snapshot,
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+  try {
+    let showForm!: (url: string) => void;
+    let failBeforeForm!: (error: unknown) => void;
+    const form = new Promise<string>((resolve, reject) => {
+      showForm = resolve;
+      failBeforeForm = reject;
+    });
+    const installed = installWithAgent({
+      target: {
+        host: "codex",
+        scope: "project",
+        projectRoot: sample.projectRoot,
+        homeRoot: sample.homeRoot,
+      },
+      publication: sample.publication,
+      url: `http://127.0.0.1:${(service.address() as AddressInfo).port}`,
+      platform: process.platform === "win32" ? "windows" : "posix",
+      mcpCliPath,
+      openBrowser: false,
+      onTokenForm: showForm,
+    });
+    void installed.catch(failBeforeForm);
+    const url = new URL(await form);
+    const prompt = await (await fetch(url)).text();
+    const submit = (origin: string) =>
+      fetch(url, {
+        method: "POST",
+        headers: {
+          origin,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ token }),
+      });
+    const refused = await submit("https://example.invalid");
+    const filesBefore = await fs.readdir(sample.projectRoot);
+    const downloadsBefore = downloads;
+    const completed = await submit(url.origin);
+    const receipt = await installed;
+    expect(prompt).toContain('type="password"');
+    expect(prompt).toContain(sample.publication.packageHash);
+    expect(refused.status).toBe(403);
+    expect(filesBefore).toEqual([]);
+    expect(downloadsBefore).toBe(0);
+    expect(completed.status).toBe(200);
+    expect(await completed.text()).not.toContain(token);
+    expect(receipt).toMatchObject({
+      packageHash: sample.publication.packageHash,
+      previewDigest: expect.stringMatching(/^[a-f0-9]{64}$/u),
+    });
+    expect(credential.setPassword).toHaveBeenCalledWith(token);
+    expect(await hashDirectory(receipt.packageDirectory)).toBe(
+      receipt.packageHash,
+    );
+    const config = await fs.readFile(
+      path.join(sample.projectRoot, ".codex/config.toml"),
+      "utf8",
+    );
+    expect(config).toContain('BADGER_TOKEN_SOURCE = "keyring"');
+    expect(config).not.toContain(token);
+  } finally {
+    await new Promise<void>((resolve) => service.close(() => resolve()));
+  }
+});
 
 it("previews and confirms exact published bytes and environment-based MCP configuration, then uninstalls only its own files", async () => {
   const f = await fixture();

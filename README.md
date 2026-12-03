@@ -223,10 +223,11 @@ publication. The dashboard guide also covers earlier versions with separate
 Plan and lane approvals. [Workflow walkthrough](docs/dashboard-guide.md#build-from-a-workflow-map)
 
 In **Review & publication → Published versions**, **Install locally** supplies
-a preview command for the selected Agent host and scope. Run it on the target
-computer, inspect the paths and digest and confirm the local installation. The
-installed entry Skill explains how to start and recover a Run with Badger MCP
-or the bundled script adapter. [Installation and first Run](docs/dashboard-guide.md#install-and-start-the-published-workflow)
+an installation prompt for the selected Agent host, scope and platform. Paste
+it into an Agent on the Run computer and enter your Operator token in the
+private browser form. The installed entry Skill explains how to start and
+recover a Run with Badger MCP or the bundled script adapter.
+[Installation and first Run](docs/dashboard-guide.md#install-and-start-the-published-workflow)
 
 ## Adding a workspace package
 

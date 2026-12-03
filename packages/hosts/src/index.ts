@@ -26,6 +26,7 @@ import {
   type McpConfiguration,
 } from "./configuration.js";
 export * from "./configuration.js";
+export { readOperatorToken } from "./operator-credential.js";
 export { saveHostPlan, readHostPlan, removeHostPlan } from "./plans.js";
 export {
   downloadPublishedPackage,
@@ -416,11 +417,15 @@ async function compile(
       publicationId: installed!.publicationId,
       packageHash: installed!.packageHash,
     };
+    const entry = registry!.configuration.entry;
     configuration = renderMcpConfiguration(target.host, {
-      deploymentUrl: registry!.configuration.entry.env.BADGER_URL,
-      command: registry!.configuration.entry.command,
-      args: registry!.configuration.entry.args,
-      profile: registry!.configuration.entry.env.BADGER_MCP_PROFILE,
+      deploymentUrl: entry.env.BADGER_URL,
+      command: entry.command,
+      args: entry.args,
+      profile: entry.env.BADGER_MCP_PROFILE,
+      ...("BADGER_TOKEN_SOURCE" in entry.env
+        ? { tokenSource: entry.env.BADGER_TOKEN_SOURCE }
+        : {}),
     });
     for (const old of installed!.inventory)
       await file(path.join(packageDirectory, old.path), null);

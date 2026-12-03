@@ -5,12 +5,12 @@ Claude Code, Codex and WorkBuddy files at project or user scope. The kernel owns
 package verification; the installer never derives packages from mutable current
 Authoring state or reimplements authoring/runtime authority.
 
-The service and browser cannot access the browser person's host filesystem.
-Dashboard actions instead produce local preview commands bound to publication
-ID and package hash. The local CLI/MCP downloads and verifies the immutable
-snapshot, then previews every persistent write/delete with exact expected and
-proposed hashes. Only a separate explicit confirmation quoting that digest may
-commit. The selected root's identity and current file contents are checked again.
+Local installation runs on the host computer. The dashboard binds the
+installation prompt to the publication ID, package hash, host and scope.
+The local CLI/MCP downloads and verifies the immutable snapshot, then previews
+every persistent write/delete with exact expected and proposed hashes. Commit
+requires explicit confirmation and the preview digest. The selected root's
+identity and current file contents are checked again.
 An exclusive local lock serializes commits and the existing contained atomic
 filesystem writer protects each write. This is not a cross-file transaction;
 interrupted installations remain visible conflicts requiring review and repair.
@@ -22,9 +22,16 @@ are never adopted implicitly. Other JSON fields and unrelated TOML text are
 preserved. Symlink ancestors, special files, hard links and unsafe package paths
 are refused.
 
-Token values never enter generated host configuration or private preview files.
-Codex forwards `BADGER_TOKEN` with `env_vars`; Claude Code and WorkBuddy use
-their documented environment-variable expansion. A browser-safe renderer is
-shared with dashboard MCP setup. Local installation confirmation does not grant
-Agents any service sign-off authority; review, publication and all other human
-gates retain their existing signed-in-person checks.
+Manual CLI and MCP installation use the person's separate digest confirmation.
+For the installation prompt, the person submits an Operator token on a local
+browser form displaying the package hash and install location. This is the local
+confirmation for those selections. The installer computes the ordinary preview
+and supplies its digest to the same commit check. The form listens on loopback
+with a temporary random URL and accepts same-origin token submissions.
+
+Assisted installation stores the Operator token in the operating system's
+credential store for the local user and deployment. Its generated MCP entry
+selects that credential source. Environment-based configurations continue to
+forward `BADGER_TOKEN`. Generated host configuration and private previews contain
+only the credential reference. Service review, publication and Run gates still
+require their respective signed-in human decisions.

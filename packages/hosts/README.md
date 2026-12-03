@@ -2,8 +2,27 @@
 
 The local filesystem adapter installs immutable published Badger packages and
 Badger MCP configuration. It never approves, publishes, or changes Authoring or
-WorkflowRuntime state. The dashboard supplies a publication-bound local command;
-the browser and service do not write a person's computer.
+WorkflowRuntime state. The dashboard supplies an installation prompt bound to
+the exact publication, host, scope and platform.
+
+## Install with an Agent
+
+Choose **Copy installation prompt** under **Install locally** and paste it into
+the Agent open in your target project. The Agent prepares Node 22+, npm and the
+Badger checkout on the Run computer, then launches `badger-hosts agent-install`.
+In the local browser form, enter an Operator-scoped personal access token for
+the displayed Badger deployment. Form submission confirms the displayed package
+and installation location. The installer verifies the published hash and applies
+the ordinary host preview and digest checks. The result includes the installed
+directory, its verified hash and the applied preview digest.
+
+The installed Operator MCP reads its token from the Run computer’s system
+credential store. Linux uses the desktop Secret Service. All Agent-assisted
+installs for the same Badger deployment and local user share this credential.
+Reinstall with a new token to update it. The installer prints a loopback URL if
+you need to open its token form on the Run computer yourself.
+
+## Manual CLI setup
 
 Build from the repository root with `npm ci && npm run build`. Make both commands
 available with `npm link -w packages/hosts -w packages/mcp`, or launch each built
@@ -17,8 +36,8 @@ the environment that starts the Agent host. Use an Operator-scoped token whose
 person holds Operator, Engineer, or Administrator access to the workflow.
 Never put the token in a command argument, a preview, a plan, or source control.
 
-Run from the target project. The dashboard's **Install locally** action provides
-the exact Workflow, publication ID and package hash. For example:
+Run from the target project using the workflow ID, publication ID and package
+hash of the published package. For example:
 
 ```sh
 badger-hosts preview-install --url https://badger.example/team \
@@ -36,11 +55,9 @@ npm command shim. Paths with spaces must be one quoted argument. Arguments are
 part of the reviewed digest and preserved in uninstall previews.
 `--profile operator` is the default.
 
-The dashboard offers **POSIX (macOS / Linux)** and **PowerShell (Windows)**
-commands for both install and uninstall. PowerShell uses the call operator `&`
-and doubles embedded single quotes. Select Windows in MCP setup and supply the
-installed MCP's `cli.js` path: Agent hosts start `node` directly, since Windows
-command shims need a shell. For example:
+PowerShell uses the call operator `&` and doubles embedded single quotes. For a
+manual Windows install, supply the built MCP's `cli.js` path so the Agent host
+can launch `node` directly. For example:
 
 ```powershell
 & 'badger-hosts' 'preview-install' '--url' 'https://badger.example/team' '--workflow' 'WORKFLOW_ID' '--publication' 'PUBLICATION_ID' '--package-hash' 'SHA256' '--host' 'codex' '--scope' 'project' '--command' 'node' '--arg' 'C:\Badger\packages\mcp\dist\src\cli.js'
@@ -140,9 +157,8 @@ The publication identity is `{workflowId, publicationId, packageHash}`.
 authority. Ownership is stored under `<selected-root>/.badger/hosts/<host>.json`;
 it is not a service record or an authoring state.
 
-The `./configuration` export is browser-safe: `renderMcpConfiguration`,
-`hostPaths`, `localInstallCommand` and `localUninstallCommand` share the host
-contract without importing Node filesystem or kernel modules.
+The browser-safe `./configuration` export provides `renderMcpConfiguration`,
+`hostPaths`, `localInstallPrompt`, `localInstallCommand` and `localUninstallCommand`.
 
 The Operator MCP profile adds `list_published_workflows`, `install_workflow` and
 `uninstall_workflow`. A preview requires exact publication identity and local

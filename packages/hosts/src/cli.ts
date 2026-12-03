@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import path from "node:path";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
 import {
   previewInstall,
   previewUninstall,
@@ -13,11 +14,15 @@ import {
 } from "./index.js";
 import { saveHostPlan, readHostPlan, removeHostPlan } from "./plans.js";
 import { downloadPublishedPackage } from "./publication.js";
-const help = `badger-hosts preview-install --url URL --workflow ID --publication ID --package-hash SHA256 --host claude|codex|workbuddy --scope project|user [--project DIR] [--home DIR] [--command EXECUTABLE] [--arg VALUE ...] [--profile operator|auto|engineer|expert]
+import { installWithAgent } from "./agent-install.js";
+
+const help = `badger-hosts agent-install --url URL --workflow ID --publication ID --package-hash SHA256 --host claude|codex|workbuddy --scope project|user --platform windows|posix [--project DIR] [--home DIR] [--no-open]
+badger-hosts preview-install --url URL --workflow ID --publication ID --package-hash SHA256 --host claude|codex|workbuddy --scope project|user [--project DIR] [--home DIR] [--command EXECUTABLE] [--arg VALUE ...] [--profile operator|auto|engineer|expert]
 badger-hosts preview-uninstall --workflow ID --host HOST --scope SCOPE [--project DIR] [--home DIR]
 badger-hosts commit --plan FILE --digest SHA256 --confirm
 
-Set BADGER_TOKEN in the local environment. Preview never installs. Review every operation, then confirm the exact digest. The local MCP executable must already be available.\n`;
+agent-install opens a private browser form for the Operator token and installs on submission.
+For manual previews, set BADGER_TOKEN in the local environment. Review every operation, then confirm the exact digest.\n`;
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -33,6 +38,8 @@ try {
       command: { type: "string" },
       arg: { type: "string", multiple: true },
       profile: { type: "string" },
+      platform: { type: "string" },
+      "no-open": { type: "boolean" },
       plan: { type: "string" },
       digest: { type: "string" },
       confirm: { type: "boolean" },
@@ -45,11 +52,40 @@ try {
       throw new Error(`Supply --${name}`);
     return value;
   }
+  function target() {
+    return {
+      host: required("host") as AgentHost,
+      scope: required("scope") as InstallScope,
+      projectRoot: path.resolve(values.project ?? process.cwd()),
+      homeRoot: path.resolve(values.home ?? os.homedir()),
+    };
+  }
+  function publication() {
+    return {
+      workflowId: required("workflow"),
+      publicationId: required("publication"),
+      packageHash: required("package-hash"),
+    };
+  }
   const action = positionals[0];
   if (values.help || action === undefined) process.stdout.write(help);
   else if (positionals.length !== 1)
     throw new Error("Choose one host installer action");
-  else if (action === "commit") {
+  else if (action === "agent-install") {
+    const result = await installWithAgent({
+      target: target(),
+      publication: publication(),
+      url: required("url"),
+      platform: required("platform"),
+      mcpCliPath: fileURLToPath(
+        new URL("../../../mcp/dist/src/cli.js", import.meta.url),
+      ),
+      openBrowser: !values["no-open"],
+      onTokenForm: (tokenFormUrl) =>
+        process.stdout.write(JSON.stringify({ tokenFormUrl }) + "\n"),
+    });
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+  } else if (action === "commit") {
     if (values.confirm !== true)
       throw new Error(
         "Review the preview and pass --confirm to confirm its digest",
@@ -65,28 +101,18 @@ try {
   } else if (action === "preview-install" || action === "preview-uninstall") {
     if (values.confirm)
       throw new Error("Preview first; commit is a separate action");
-    const target = {
-      host: required("host") as AgentHost,
-      scope: required("scope") as InstallScope,
-      projectRoot: path.resolve(values.project ?? process.cwd()),
-      homeRoot: path.resolve(values.home ?? os.homedir()),
-    };
-    const workflowId = required("workflow");
+    const selectedTarget = target();
     let plan;
     if (action === "preview-install") {
-      const publication = {
-        workflowId,
-        publicationId: required("publication"),
-        packageHash: required("package-hash"),
-      };
+      const selectedPublication = publication();
       const url = required("url");
       const snapshot = await downloadPublishedPackage(
         { url, token: process.env["BADGER_TOKEN"] ?? "" },
-        publication,
+        selectedPublication,
       );
       plan = await previewInstall({
-        target,
-        publication,
+        target: selectedTarget,
+        publication: selectedPublication,
         snapshot,
         deploymentUrl: url,
         ...(process.platform === "win32" && !values.command
@@ -96,7 +122,11 @@ try {
         ...(values.arg ? { args: values.arg } : {}),
         ...(values.profile ? { profile: values.profile as McpProfile } : {}),
       });
-    } else plan = await previewUninstall({ target, workflowId });
+    } else
+      plan = await previewUninstall({
+        target: selectedTarget,
+        workflowId: required("workflow"),
+      });
     const planFile = await saveHostPlan(plan);
     const commitArgs = [
       "badger-hosts",
@@ -129,7 +159,9 @@ try {
       ) + "\n",
     );
   } else
-    throw new Error("Choose preview-install, preview-uninstall, or commit");
+    throw new Error(
+      "Choose agent-install, preview-install, preview-uninstall, or commit",
+    );
 } catch (error) {
   const token = process.env["BADGER_TOKEN"];
   const message =
