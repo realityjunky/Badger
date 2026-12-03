@@ -23,6 +23,7 @@ import {
 } from "../factory/project-paths.js";
 import { WORKFLOW_FINALIZATION_BOUNDARY_PHASES } from "../workflow-runtime/finalization.js";
 import { WORKFLOW_TRANSITION_BOUNDARY_PHASES } from "../workflow-runtime/transition-journal.js";
+import { stepId as compiledStepId } from "../workflow-runtime/compiler.js";
 import { validateAuthoringReviewResult } from "../authoring/review.js";
 import { authoringSessionGateway } from "../authoring/lifecycle.js";
 import { authoringEvaluationObligations } from "../authoring/concerns.js";
@@ -395,12 +396,13 @@ function runtimeEvidenceBlockers(state: CreatorState): string[] {
   } else if (runtime.identity.packageHash !== runtime.identity.snapshotHash) {
     blockers.push("WorkflowRuntime package and snapshot identities differ");
   } else if (
-    Object.values(runtime.identity.nodeToStep).some(
-      (stepId) => typeof stepId !== "string" || stepId.length === 0,
-    ) ||
-    !sameStrings(
-      Object.keys(runtime.identity.nodeToStep),
-      runtime.compiledNodeOrder,
+    !Array.isArray(runtime.compiledNodeOrder) ||
+    Object.keys(runtime.identity.nodeToStep).length !==
+      runtime.compiledNodeOrder.length ||
+    runtime.compiledNodeOrder.some(
+      (nodeId, index) =>
+        typeof nodeId !== "string" ||
+        runtime.identity.nodeToStep[nodeId] !== compiledStepId(index, nodeId),
     )
   ) {
     blockers.push("WorkflowRuntime Node-to-step identity is invalid");

@@ -95,9 +95,17 @@ describe("standalone Creator lifecycle", () => {
   afterEach(async () => fs.rm(project, { recursive: true, force: true }));
 
   it("requires confirmation, then binds eval/review/publish to one hash", async () => {
+    const plan = await readPlan(planPath);
+    plan.workflow.customNodes.push({
+      ...plan.workflow.customNodes[0],
+      id: "check",
+      label: "Check",
+      responsibility: "Check the design output.",
+      outputSchemas: [],
+    });
+    await fs.writeFile(planPath, JSON.stringify(plan));
     const proposal = await buildProposal({ projectRoot: project, planPath });
     expect(proposal.canInitialize).toBe(true);
-    const plan = await readPlan(planPath);
     await expect(
       initializeState({
         projectRoot: project,
@@ -139,16 +147,16 @@ describe("standalone Creator lifecycle", () => {
         protocolHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
         packageHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
         snapshotHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
-        nodeToStep: { design: "node-1-design" },
+        nodeToStep: { design: "node-1-design", check: "node-2-check" },
       },
-      declaredNodeOrder: ["design"],
-      compiledNodeOrder: ["design"],
-      observedNodeOrder: ["design"],
+      declaredNodeOrder: ["design", "check"],
+      compiledNodeOrder: ["design", "check"],
+      observedNodeOrder: ["design", "check"],
       runId: expect.stringMatching(/^certification-[a-f0-9]{16}$/u),
       reverseRunId: expect.stringMatching(
         /^certification-[a-f0-9]{16}-reverse$/u,
       ),
-      recoveryCount: 3,
+      recoveryCount: 4,
       recovered: true,
       completed: true,
       identityConsistent: true,
@@ -172,6 +180,20 @@ describe("standalone Creator lifecycle", () => {
     });
     expect((await readState(project, initial.name)).eval?.runtime).toEqual(
       report.runtime,
+    );
+    const stored = await readState(project, initial.name);
+    const storedIdentity = stored.eval!.runtime!.identity;
+    storedIdentity.nodeToStep = {
+      check: "node-2-check",
+      design: "node-1-design",
+    };
+    expect(reviewState(stored).state).toBe("reviewable");
+    storedIdentity.nodeToStep = {
+      design: "node-2-check",
+      check: "node-1-design",
+    };
+    expect(reviewState(stored).runtime.blockers).toContain(
+      "WorkflowRuntime Node-to-step identity is invalid",
     );
     const evaluationPath = initial.eval!.resultPath;
     const evaluationDocument = await fs.readFile(evaluationPath, "utf8");

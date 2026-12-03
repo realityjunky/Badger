@@ -66,7 +66,7 @@ function activeNodes(protocol: WorkflowProtocol): NodeProtocol[] {
   return protocol.nodes.filter((node) => !node.disabled);
 }
 
-function stepId(index: number, nodeId: string): string {
+export function stepId(index: number, nodeId: string): string {
   return `node-${index + 1}-${nodeId}`;
 }
 
