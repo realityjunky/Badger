@@ -445,8 +445,11 @@ export async function requestLaneJobs(
   >(
     `select id, lane_id, status, result_hash, revision,
             coalesce(jsonb_typeof(context_bundle->'findingWork') = 'object', false) as has_finding_work
-       from drafting_jobs where workflow_version_id=$1 and package_id=$2 and lane_id is not null
-       and deleted_at is null and status in ('queued','claimed','submitted') order by created_at,id`,
+       from drafting_jobs j where workflow_version_id=$1 and package_id=$2 and lane_id is not null
+       and deleted_at is null and status in ('queued','claimed','submitted')
+       and not exists (select 1 from mapped_package_outputs o
+         where o.job_id=j.id and o.result_hash=coalesce(j.review_hash,j.result_hash))
+       order by created_at,id`,
     [versionId, loaded.saved.id],
   );
   const created: DraftingJobRow[] = [];
@@ -777,6 +780,8 @@ async function replayAuthoring(
     confirmed: true,
   });
   const { state } = await generateFromApprovedProposal({
+    replayLegacyHandoffs:
+      loaded.state.generated?.mappedHandoffs !== "transitions",
     implementationFiles: loaded.saved.implementation_files,
     projectRoot: loaded.root,
     name: loaded.state.name,
@@ -1203,7 +1208,9 @@ export async function stageMappedDraft(
     job.revision,
     reviewed
       ? "Assembled the reviewed release candidate"
-      : "Staged the package writer's draft for independent review",
+      : job.context_bundle.findingWork
+        ? "Staged the assigned lane revision for independent review"
+        : "Staged the package writer's draft for independent review",
   );
   await finishInbox(tx, deps, job.id);
   if (reviewed)
@@ -1211,7 +1218,16 @@ export async function stageMappedDraft(
       packageHash: loaded.state.generated!.assembledPackageHash!,
       requestId: "map-evaluation-" + job.id,
     });
-  else
+  else {
+    if (job.context_bundle.findingWork)
+      await reconcileAuthoringJobs(
+        tx,
+        config,
+        deps,
+        actor,
+        job.workflow_version_id,
+        await readDraftingJobs(tx, job.workflow_version_id),
+      );
     await requestLaneJobs(
       tx,
       config,
@@ -1220,6 +1236,7 @@ export async function stageMappedDraft(
       job.context_bundle.workflow.id,
       job.workflow_version_id,
     );
+  }
   return true;
 }
 

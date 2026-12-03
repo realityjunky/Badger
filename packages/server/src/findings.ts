@@ -14,6 +14,7 @@ import {
   type FindingVerifierBinding,
   findingSubjectKey,
   findingTargetLane,
+  matchesFindingLane,
   planFindingTargetHash,
   findingVerificationState,
   findingBlocksGate,
@@ -549,8 +550,7 @@ export async function findingHandoff(
         view.laneTargets.some(
           (def) =>
             selectedLanes.has(def.id) &&
-            (def.id === item.disposition?.target ||
-              def.targets.includes(item.disposition!.target)),
+            matchesFindingLane(def.id, def.targets, item.disposition!.target),
         ))
     );
   });
@@ -643,6 +643,11 @@ export function findingAssignmentCurrent(
 ) {
   const work = job.context_bundle.findingWork;
   if (!work) return true;
+  if (
+    (job.kind === "authoring-lane" || job.kind === "review-vote") &&
+    (job.package_id !== view.packageId || !view.protocolHash)
+  )
+    return false;
   if (
     work.prerequisiteEvidence?.some((e) => {
       const item = view.findings.find((f) => f.id === e.id);
@@ -841,10 +846,8 @@ async function group(
     );
   if (
     disposition.route === "lane" &&
-    !view.laneTargets.some(
-      (lane) =>
-        lane.id === disposition.target ||
-        lane.targets.includes(disposition.target),
+    !view.laneTargets.some((lane) =>
+      matchesFindingLane(lane.id, lane.targets, disposition.target),
     )
   )
     throw new RequestError(
@@ -1247,15 +1250,31 @@ export async function dispatchFindingWork(
   config: ServiceConfig,
   draftFromSession = false,
 ) {
-  const selected = ids(value.findingIds, Infinity).map((id) =>
-    view.findings.find((f) => f.id === id),
-  );
-  if (selected.some((f) => !f || f.dismissal))
-    throw new RequestError(
-      400,
-      "Choose active findings from this workflow version",
-    );
-  const items = selected.map((f) => f!);
+  const observation =
+    draftFromSession && typeof value.observationId === "string"
+      ? view.observations.find(
+          (entry) => entry.id === value.observationId && entry.current,
+        )
+      : undefined;
+  const items = ids(value.findingIds, Infinity).map((id) => {
+    const finding = view.findings.find((candidate) => candidate.id === id);
+    if (!finding || finding.dismissal)
+      throw new RequestError(
+        400,
+        "Choose active findings from this workflow version",
+      );
+    if (
+      !finding.reviewed &&
+      observation?.finding.disposition?.route === "lane" &&
+      observation.finding_ids.includes(id)
+    )
+      return {
+        ...finding,
+        problem: observation.finding.problem,
+        disposition: observation.finding.disposition,
+      };
+    return finding;
+  });
   if (
     value.kind === "verify-finding" &&
     items.some((item) => item.disposition?.route === "badger")
@@ -1631,6 +1650,7 @@ export async function dispatchFindingWork(
       kind,
       subjectHash,
       tasks,
+      ...(assignedLane && { packageId: inputs.pkg!.id }),
       ...(draftFromSession &&
         kind === "implement-finding" &&
         typeof value.observationId === "string" && {

@@ -135,11 +135,35 @@ export async function respondToFinding(
         409,
         "Choose a finding in this job's latest saved report.",
       );
-    if (body.action === "implement" || body.action === "verify") {
-      if (body.action === "implement" && item.route !== "implementation")
+    if (
+      body.action === "implement" ||
+      body.action === "revise-lane" ||
+      body.action === "verify"
+    ) {
+      if (body.action === "revise-lane" && item.route !== "lane")
         throw new RequestError(
           400,
-          "Choose an implementation finding for a file change.",
+          "Choose a finding assigned to an authoring lane.",
+        );
+      if (
+        body.action === "implement" &&
+        item.route !== "implementation" &&
+        item.route !== "lane"
+      )
+        throw new RequestError(
+          400,
+          "Choose an implementation or authoring lane finding.",
+        );
+      if (
+        body.action !== "verify" &&
+        item.route === "lane" &&
+        (!view.protocolHash ||
+          !job.package_id ||
+          view.packageId !== job.package_id)
+      )
+        throw new RequestError(
+          409,
+          "The package changed. Read the current candidate's findings before requesting a lane revision.",
         );
       receipt = await dispatchFindingWork(
         tx,
@@ -149,7 +173,7 @@ export async function respondToFinding(
         version,
         {
           findingIds: [item.findingId],
-          ...(body.action === "implement" && {
+          ...(body.action !== "verify" && {
             observationId: item.observationId,
           }),
           ...(body.action === "verify" && { kind: "verify-finding" }),

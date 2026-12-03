@@ -897,7 +897,14 @@ it("offers the engineer profile and hands a claimed job's context and exact pinn
     confirmed: true,
   });
   const client = await connect();
-  expect((await client.listTools()).tools.map((t) => t.name)).toEqual(
+  const inventory = (await client.listTools()).tools;
+  expect(
+    inventory.find((entry) => entry.name === "respond_to_finding")?.inputSchema
+      .properties?.action,
+  ).toMatchObject({
+    enum: expect.arrayContaining(["revise-lane", "implement", "verify"]),
+  });
+  expect(inventory.map((t) => t.name)).toEqual(
     expect.arrayContaining([
       "whoami",
       "inbox",

@@ -34,6 +34,10 @@ const directions: Record<string, string[]> = {
   ],
   plan: mapDirections,
   dossier: mapDirections,
+  lane: [
+    "Use respond_to_finding with revise-lane to queue the owning lane revision here (implement works on older connections)",
+    "give an instruction",
+  ],
   implementation: [
     "prepare a scoped file change",
     "check the implementation",

@@ -1350,6 +1350,7 @@ export interface CreatorState {
   candidates: SkillCandidate[];
   confirmedProposal?: FactoryProposal;
   generated?: {
+    mappedHandoffs?: "transitions";
     findingLineage?: string;
     implementationFiles?: import("./authoring/findings.js").PackageImplementationFile[];
     packageRoot: string;

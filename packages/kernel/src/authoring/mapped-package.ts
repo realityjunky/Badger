@@ -2,11 +2,78 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { CreatorState, WorkflowProtocol } from "../types.js";
 import { sha256 } from "../util.js";
+import {
+  routingFields,
+  routingPredicates,
+  transitionsFrom,
+} from "../workflow-runtime/routing.js";
 import { recordAuthoring } from "./lifecycle.js";
 import { AUTHORING_CONTROL_PLANE_SCRIPTS } from "./protocol.js";
 import type { AuthoringLaneOutput, AuthoringPlan } from "./types.js";
 
-function mapGuides(protocol: WorkflowProtocol, state: CreatorState) {
+export function mappedManualHandoffs(protocol: WorkflowProtocol): string[] {
+  const active = protocol.nodes.filter((node) => !node.disabled);
+  const manual = active.filter(
+    (node) => node.kind === "decision" || node.kind === "handoff",
+  );
+  if (!manual.length)
+    return [
+      "This workflow declares no Decision or handoff Nodes. Follow the current continuation.",
+    ];
+  const activeIds = new Set(active.map((node) => node.id));
+  const manualIds = new Set(manual.map((node) => node.id));
+  const fields = routingFields(protocol);
+  const lines = manual.map(
+    (node) =>
+      `- \`${node.id}\` — ${node.decision?.question ?? node.responsibility}`,
+  );
+  const transitions = new Set<string>();
+  for (const node of active) {
+    const outgoing = transitionsFrom(protocol, node.id);
+    const conditional = outgoing.some((edge) => edge.when !== undefined);
+    for (const edge of outgoing) {
+      if (edge.to !== null && !activeIds.has(edge.to)) continue;
+      if (
+        !manualIds.has(edge.from) &&
+        !(edge.to !== null && manualIds.has(edge.to))
+      )
+        continue;
+      const condition =
+        edge.when === undefined
+          ? conditional
+            ? " (otherwise)"
+            : ""
+          : " (when " +
+            routingPredicates(edge.when, fields)
+              .map(({ field, equals }) => `\`${field}=${equals}\``)
+              .join(" and ") +
+            ")";
+      const limit =
+        edge.maxReturns === undefined
+          ? ""
+          : ` (return limit ${edge.maxReturns} per Run)`;
+      transitions.add(
+        `- \`${edge.from}\` → ${edge.to === null ? "completion" : `\`${edge.to}\``}${condition}${limit}`,
+      );
+    }
+  }
+  return [
+    "Present the manual action and eligible choices in the current WorkflowRuntime continuation.",
+    lines.join("\n"),
+    ...(transitions.size
+      ? [
+          "After a successful action, follow the transition returned by WorkflowRuntime.",
+          [...transitions].join("\n"),
+        ]
+      : []),
+  ];
+}
+
+function mapGuides(
+  protocol: WorkflowProtocol,
+  state: CreatorState,
+  replayLegacyHandoffs: boolean,
+) {
   const mapped =
     state.confirmedProposal!.semanticDossier!.workingDossier!.content;
   const decisions = protocol.nodes
@@ -57,10 +124,14 @@ function mapGuides(protocol: WorkflowProtocol, state: CreatorState) {
     "Keep the action pending when its required evidence or authorization is unavailable.",
     ...guards,
     "## Manual Handoffs",
-    "Return control to the responsible person when the runtime reports a manual handoff.",
-    ...Object.values(mapped.interfaces).map(
-      (edge) => `- ${edge.producer} → ${edge.consumer}`,
-    ),
+    ...(replayLegacyHandoffs
+      ? [
+          "Return control to the responsible person when the runtime reports a manual handoff.",
+          ...Object.values(mapped.interfaces).map(
+            (edge) => `- ${edge.producer} → ${edge.consumer}`,
+          ),
+        ]
+      : mappedManualHandoffs(protocol)),
   ].join("\n\n");
   const recovery = [
     "# Recovery",
@@ -90,6 +161,7 @@ function mapGuides(protocol: WorkflowProtocol, state: CreatorState) {
 export async function recordMappedReferences(
   state: CreatorState,
   plan: AuthoringPlan,
+  replayLegacyHandoffs = false,
 ) {
   const generated = state.generated!,
     protocol = state.confirmedProposal!.workflow;
@@ -104,7 +176,10 @@ export async function recordMappedReferences(
   };
   for (const lane of ["script", "reference", "pause-points"] as const) {
     const definition = plan.lanes.find((candidate) => candidate.id === lane)!;
-    const artifacts = lane === "pause-points" ? mapGuides(protocol, state) : [];
+    const artifacts =
+      lane === "pause-points"
+        ? mapGuides(protocol, state, replayLegacyHandoffs)
+        : [];
     const claims = await Promise.all(
       definition.claims.map(async (id) => {
         if (lane === "pause-points") {

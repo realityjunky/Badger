@@ -290,14 +290,27 @@ export function planFindingTargetHash(plan: unknown, target: string) {
   return canonicalHash({ value: current });
 }
 
+export function matchesFindingLane(
+  laneId: string,
+  targets: readonly string[],
+  target: string,
+): boolean {
+  const prefix = laneId + ":";
+  return (
+    target === laneId ||
+    targets.includes(target) ||
+    (target.startsWith(prefix) && targets.includes(target.slice(prefix.length)))
+  );
+}
+
 /** Resolve a reviewed target using the same generated claims and leaves the lane may author. */
 export function findingTargetLane(plan: AuthoringPlan, target: string) {
-  return plan.lanes.find(
-    (lane) =>
-      lane.id === target ||
-      lane.contentLeaves.includes(target) ||
-      lane.claims.includes(target) ||
-      lane.derivedClaims.includes(target),
+  return plan.lanes.find((lane) =>
+    matchesFindingLane(
+      lane.id,
+      [...lane.contentLeaves, ...lane.claims, ...lane.derivedClaims],
+      target,
+    ),
   )?.id;
 }
 

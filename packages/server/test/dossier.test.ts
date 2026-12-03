@@ -296,7 +296,11 @@ it("keeps one saved partial dossier across retries and refuses stale edits", asy
 
 async function runMappedBuild(
   action:
-    "finish the writer" | "ask a question" | "edit files" | "use chat answer",
+    | "finish the writer"
+    | "ask a question"
+    | "edit files"
+    | "use chat answer"
+    | "revise pause points",
 ) {
   const { base, group, workflow } = await setup();
   const { skill } = await call(
@@ -929,6 +933,163 @@ async function runMappedBuild(
       contextHash: claim.job.contextHash,
     };
     const writer = lane === "workflow-entry";
+    if (!writer && action === "revise pause points") {
+      const problem =
+        "The manual handoff names a data dependency as a next stage.";
+      const target = "pause-points:reference/decision-points.md";
+      const saved = await api(
+        path + "/submit",
+        "POST",
+        {
+          ...lease,
+          keepClaim: true,
+          result: {
+            laneOutput: {
+              ...result.laneOutput,
+              schemaVersion: 2,
+              status: "DONE_WITH_CONCERNS",
+              summary: problem,
+              findings: [
+                {
+                  severity: "important",
+                  problem,
+                  fix: "Refer to the current continuation.",
+                  disposition: {
+                    route: "lane",
+                    subject: "Correct the manual handoff",
+                    target,
+                    authority: "The pause-points lane",
+                    acceptance: "The guide names only executable handoffs.",
+                  },
+                },
+              ],
+            },
+          },
+        },
+        engineer,
+        200,
+        secret,
+      );
+      const finding = saved.assessment.findings[0];
+      expect(finding).toMatchObject({
+        target,
+        route: "lane",
+        trackingStatus: "suggested",
+      });
+      const request = {
+        ...lease,
+        assessmentHash: saved.assessment.assessmentHash,
+        findingId: finding.findingId,
+        observationId: finding.observationId,
+        requestId: "chat-revise-pause",
+        action: "revise-lane",
+      };
+      const { receipt } = await api(
+        path + "/respond",
+        "POST",
+        request,
+        engineer,
+        200,
+        secret,
+      );
+      expect(receipt.jobIds).toHaveLength(1);
+      expect(
+        (await api(path + "/respond", "POST", request, engineer, 200, secret))
+          .receipt,
+      ).toEqual(receipt);
+      const refreshed = await api(
+        path + "/assessment",
+        "GET",
+        undefined,
+        engineer,
+        200,
+        secret,
+      );
+      const alias = await api(
+        path + "/respond",
+        "POST",
+        {
+          ...request,
+          assessmentHash: refreshed.assessment.assessmentHash,
+          requestId: "chat-implement-lane",
+          action: "implement",
+        },
+        engineer,
+        200,
+        secret,
+      );
+      expect(alias.receipt.jobIds).toEqual(receipt.jobIds);
+      const childPath = base + "/drafting-jobs/" + receipt.jobIds[0];
+      const { job: child } = await api(
+        childPath,
+        "GET",
+        undefined,
+        engineer,
+        200,
+        secret,
+      );
+      expect(child).toMatchObject({
+        kind: "authoring-lane",
+        laneId: "pause-points",
+        packageId: job.packageId,
+      });
+      const assigned = await api(
+        childPath + "/claim",
+        "POST",
+        { revision: child.revision },
+        engineer,
+        200,
+        secret,
+      );
+      expect(assigned.contextBundle.findingWork).toMatchObject({
+        findingIds: [finding.findingId],
+        observations: expect.arrayContaining([
+          expect.objectContaining({ id: finding.observationId }),
+        ]),
+        tasks: [
+          expect.objectContaining({
+            disposition: expect.objectContaining({ target }),
+          }),
+        ],
+      });
+      const childLease = {
+        leaseId: assigned.job.lease.id,
+        contextHash: assigned.job.contextHash,
+      };
+      const revised = await api(
+        childPath + "/submit",
+        "POST",
+        {
+          ...childLease,
+          keepClaim: true,
+          result: { laneOutput: reportLaneOutput(assigned.contextBundle) },
+        },
+        engineer,
+        200,
+        secret,
+      );
+      expect(revised.assessment.state).toBe("ready-for-handoff");
+      const handed = await api(
+        childPath + "/finish",
+        "POST",
+        { ...childLease, assessmentHash: revised.assessment.assessmentHash },
+        engineer,
+        200,
+        secret,
+      );
+      expect(handed.job.staged).toBe(true);
+      const following = (await call(base + "/package/authoring")).jobs;
+      expect(
+        following.find((entry: { id: string }) => entry.id === job.id).status,
+      ).toBe("cancelled");
+      expect(
+        following.filter(
+          (entry: { laneId: string; status: string }) =>
+            entry.laneId === "skill-review" && entry.status === "queued",
+        ),
+      ).toHaveLength(1);
+      return;
+    }
     const operatorProof = {
       severity: "important",
       problem: "The operator confirms this Run's report on first use.",
@@ -1206,6 +1367,11 @@ it(
 it(
   "saves an assigned package implementation from the active agent session",
   () => runMappedBuild("edit files"),
+  60000,
+);
+it(
+  "queues, claims and stages a qualified pause-points revision from the Engineer's chat",
+  () => runMappedBuild("revise pause points"),
   60000,
 );
 it(

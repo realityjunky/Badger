@@ -62,6 +62,7 @@ function nodeSkillName(workflow: string, node: string): string {
 const WORKFLOW_RUNTIME_CERTIFICATION_TASK = "workflow-runtime-certification";
 
 export interface GeneratedPackage {
+  mappedHandoffs?: "transitions";
   findingLineage?: string;
   implementationFiles?: PackageImplementationFile[];
   packageRoot: string;

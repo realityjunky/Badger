@@ -11,6 +11,7 @@ import {
   AuthoringPlanValidationError,
   buildAuthoringPlan,
   deriveAuthoringPlan,
+  findingTargetLane,
   validateAuthoringPlan,
   validateAuthoringProtocol,
 } from "../src/authoring/index.js";
@@ -89,6 +90,22 @@ describe("AuthoringPlan preview", () => {
 
     const proposal = await buildProposal({ projectRoot: project, planPath });
     const authoringPlan = deriveAuthoringPlan({ proposal, depth: "full" });
+    for (const target of [
+      "pause-points",
+      "reference/decision-points.md",
+      "pause:decision-points",
+      "pause-points:reference/decision-points.md",
+    ])
+      expect(findingTargetLane(authoringPlan, target)).toBe("pause-points");
+    expect(
+      findingTargetLane(
+        authoringPlan,
+        "reference:reference/decision-points.md",
+      ),
+    ).toBeUndefined();
+    expect(
+      findingTargetLane(authoringPlan, "pause-points:unowned.md"),
+    ).toBeUndefined();
 
     expect(authoringPlan).toMatchObject({
       schemaVersion: 1,

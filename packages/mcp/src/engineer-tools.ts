@@ -156,7 +156,7 @@ export function engineerTools(
     ),
     tool(
       "respond_to_finding",
-      "Act on the Engineer's explicit instruction in this conversation. Quote assessmentHash, observationId and findingId from job_assessment and reuse requestId and the original assessmentHash for retries. Read job_assessment after a change. For answer or instruct send the user's exact words. Use defer only when the Engineer asks for manual handling in Questionnaire. implement and verify request a bounded job that may be claimed in this chat. Supply the claim folder while the job is claimed. For a submitted or superseded report you may continue discussing its current findings by job ID without the old folder. On an implementation job save-working-files saves the exact submitted patch to the server's working package and invalidates the old candidate.",
+      "Act on the Engineer's explicit instruction in this conversation. Quote assessmentHash, observationId and findingId from job_assessment and reuse requestId and the original assessmentHash for retries. Read job_assessment after a change. For answer or instruct send the user's exact words. Use defer only when the Engineer asks for manual handling in Questionnaire. revise-lane queues the owning authoring lane's revision. implement requests the assigned package change, including a lane revision for a lane finding. verify requests a bounded verification. Claim the returned job in this chat. Supply the claim folder while the job is claimed. For a submitted or superseded report you may continue discussing its current findings by job ID without the old folder. On an implementation job save-working-files saves the exact submitted patch to the server's working package and invalidates the old candidate.",
       {
         ...job,
         folder: localFolder.optional(),
@@ -165,6 +165,7 @@ export function engineerTools(
           "defer",
           "instruct",
           "implement",
+          "revise-lane",
           "verify",
           "save-working-files",
         ]),

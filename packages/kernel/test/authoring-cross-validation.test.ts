@@ -11,6 +11,7 @@ import type { WorkflowInput } from "../src/types.js";
 import { createWorkflowRuntime } from "../src/workflow-runtime/index.js";
 import { readRunState } from "../src/engine/state.js";
 import { executableContentFindings } from "../src/authoring/commands.js";
+import { mappedManualHandoffs } from "../src/authoring/mapped-package.js";
 import { nodeContractMarkdown } from "../src/authoring/node-contract.js";
 
 function workflow(): ReturnType<typeof normalizeWorkflow>["protocol"] {
@@ -175,6 +176,56 @@ function linearWorkflow() {
 }
 
 describe("authored guidance cross-validation", () => {
+  it("describes only active manual actions and their executable transitions", () => {
+    const protocol = workflow();
+    const action = protocol.nodes.find((node) => node.id === "finish")!;
+    protocol.nodes.push(
+      { ...action, id: "prepare" },
+      {
+        ...action,
+        id: "contact-owner",
+        kind: "handoff",
+        responsibility: "Obtain the owner's signed report.",
+      },
+      { ...action, id: "retired", kind: "handoff", disabled: true },
+    );
+    protocol.edges = [
+      { from: "prepare", to: "finish", condition: "success" },
+      { from: "prepare", to: "contact-owner", condition: "failure" },
+      {
+        from: "finish",
+        to: "review",
+        condition: "success",
+        when: {
+          all: [
+            { field: "quality", equals: "low" },
+            { field: "scope", equals: "current" },
+          ],
+        },
+      },
+      { from: "finish", to: "contact-owner", condition: "success" },
+      { from: "review", to: "finish", condition: "success" },
+      { from: "review", to: "review", condition: "success", maxReturns: 1 },
+      { from: "contact-owner", to: null, condition: "success" },
+      { from: "contact-owner", to: "retired", condition: "pause" },
+      { from: "retired", to: "review", condition: "success" },
+    ];
+    const guide = mappedManualHandoffs(protocol).join("\n");
+    expect(guide).toContain("Obtain the owner's signed report.");
+    expect(guide).toContain(
+      "`finish` → `review` (when `quality=low` and `scope=current`)",
+    );
+    expect(guide).toContain("`finish` → `contact-owner` (otherwise)");
+    expect(guide).toContain(
+      "`review` → `review` (when `review-decision=reject`) (return limit 1 per Run)",
+    );
+    expect(guide).toContain("`contact-owner` → completion");
+    expect(guide).not.toMatch(/prepare|retired/u);
+    expect(
+      mappedManualHandoffs({ ...protocol, nodes: [action] }).join("\n"),
+    ).not.toContain("→");
+  });
+
   it("accepts guidance that matches declared runtime semantics", () => {
     const result = crossValidateAuthoredGuidance({
       workflow: workflow(),

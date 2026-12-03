@@ -7,6 +7,7 @@ import { generatePackage, type GeneratedPackage } from "./generate.js";
 import { readState, verifyApprovedProposal } from "./state.js";
 
 export interface ApprovedGenerationOptions {
+  replayLegacyHandoffs?: boolean;
   findingLineage?: string;
   implementationFiles?: import("../authoring/findings.js").PackageImplementationFile[];
   projectRoot: string;
@@ -57,6 +58,9 @@ export async function generateFromApprovedProposal(
     proposal,
     depth: options.depth,
   });
+  const mapped = plan.semanticDossier?.workingDossier?.content.contract;
+  if (mapped && !options.replayLegacyHandoffs)
+    generated.mappedHandoffs = "transitions";
   const updated = await initializeAuthoringSession({
     state,
     plan: authoringPlan,
@@ -64,7 +68,11 @@ export async function generateFromApprovedProposal(
       ? { ...generated, findingLineage: options.findingLineage }
       : generated,
   });
-  if (plan.semanticDossier?.workingDossier?.content.contract)
-    await recordMappedReferences(updated, authoringPlan);
+  if (mapped)
+    await recordMappedReferences(
+      updated,
+      authoringPlan,
+      options.replayLegacyHandoffs,
+    );
   return { state: updated, proposal, generated };
 }

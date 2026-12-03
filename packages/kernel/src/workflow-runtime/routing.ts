@@ -242,7 +242,7 @@ function activeNodes(protocol: WorkflowProtocol): Set<string> {
   );
 }
 
-function transitionsFrom(
+export function transitionsFrom(
   protocol: WorkflowProtocol,
   nodeId: string,
 ): WorkflowTransition[] {
