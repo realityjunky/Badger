@@ -1,5 +1,6 @@
 import { Alert, Button, Input, Modal, Radio, Space } from "antd";
 import { useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import {
   hostPaths,
   localInstallCommand,
@@ -9,6 +10,7 @@ import {
   type CommandShell,
 } from "@realityjunky/badger-hosts/configuration";
 import type { PublishedPackage } from "../../api/publications.js";
+import { documentationSearch } from "../../documentation/sections.js";
 import { useI18n } from "../../i18n/I18nContext.js";
 import { hostSetupText } from "../../util/hostSetup.js";
 
@@ -25,6 +27,7 @@ export function WorkflowHostInstall({
   onClose(): void;
 }) {
   const { t } = useI18n();
+  const location = useLocation();
   const [host, setHost] = useState<AgentHost>("claude");
   const [scope, setScope] = useState<InstallScope>("project");
   const [shell, setShell] = useState<CommandShell>("posix");
@@ -61,7 +64,17 @@ export function WorkflowHostInstall({
       }}
       destroyOnHidden
     >
-      <p>{t("hosts.localOnly")}</p>
+      <p>
+        {t("hosts.localOnly")}{" "}
+        <Link
+          to={{
+            ...location,
+            search: documentationSearch(location.search, "install"),
+          }}
+        >
+          {t("documentation.install.title")}
+        </Link>
+      </p>
       <p>
         {t("evaluation.hash")}:{" "}
         <code className="publication-hash">{publication?.packageHash}</code>

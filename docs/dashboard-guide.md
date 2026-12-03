@@ -51,9 +51,27 @@ shared suggestion reviews or perform human sign-offs.
 
 ## Build from a workflow map
 
-After confirming Sources, open **Workflow mapping**. Copy the mapping prompt to study the checked pins. Inspect the typed route symbols on the map. Select **Evidence** to inspect source lines, edit a field or send its question to the Questionnaire. **Executable behavior** shows the editable contract used to compile the Plan. For a previously approved Plan, this view can import its behavior after an exact runtime-protocol comparison.
+1. Confirm **Sources** for the exact Skill versions you want to use. Open **Workflow mapping → Map → Copy prompt**. Paste the prompt into an Engineer Agent session connected to Badger MCP. It identifies the workflow and version and tells the Agent how to fetch the current map and pins. Add the instruction for this session, for example, “Explain these proposed approvals and show the changes before saving.”
+2. Discuss the proposals in the session. Tell the Agent which changes to save together. One save can update several fields, and Badger assigns one map revision number. In **Evidence** you can inspect citations, edit a field or ask a targeted question. **Executable behavior** shows the rules that drive the runner. A dashboard field marked **Proposed** records a recommendation. An operator grants the actual permission during a Run.
+3. Choose **Build and release → Build candidate**, inspect **Plan preview** and confirm. The build freezes that map revision, the checked source pins and the current working implementation. **Build history** retains the Plan used for each build. A map revision identifies an edit. A publication’s SHA-256 identifies its released files.
+4. Under **Package**, copy the queued **Package writer** job’s own prompt. Ask it to draft the entry Skill and guidance for each active Node. It checks the frozen contracts and the generated decision and recovery guides. Resolve package blockers in the session and ask the writer to hand off the finished draft. Badger queues the **Package reviewer**. Use its prompt in a fresh, independent session.
+5. The **Review vote** answers whether the candidate can proceed to assembly and evaluation. Quick review uses one reviewer and one round. The reviewer checks agreement with the map, usability, traceable evidence and consistency. On a successful reviewer handoff, Badger assembles the candidate and automatically queues Evaluation for its hash.
+6. Read the evaluation and readiness for that hash. When Authoring and Runtime are ready, the Workflow owner opens **Review & publication → Preview review approval** and confirms. **Preview publication → Confirm publication** releases those exact files. The reviewed version is available under **Published versions**.
 
-Open **Build and release**, preview the compiled Plan and choose **Build candidate**. The build freezes that map revision. The generated references cover script adapters, sources, decisions and recovery. Give the package writer its dispatch prompt, then dispatch the separate package reviewer. Finished drafts are staged for evaluation. Review the behavior changes, files and evaluation before approving the candidate and publishing it. A hook icon identifies its declared event, handler and evidence.
+### Resolve a finding in the Agent session
+
+Use the saved assessment to identify the owning step, file, requested change and evidence deadline. Finding numbers are local to each report. The finding ID, file hash and build identify a continuing issue.
+
+- For guidance changes, ask the Agent to revise its current draft. A finding owned by another authoring lane can queue a revision in the same chat. For an implementation finding, review the proposed patch and instruct the Agent to save the working package files. For a map correction, save the affected fields and executable rules together. A change to a pinned source, checker or map requires a fresh candidate and independent review. Bind a changed checker to the new file’s hash.
+- A missing checker or runner operation can block package issue. The writer and reviewer verify that the package contains and binds it. Evidence marked **due during a Run** stays with the affected action, including important findings. For example, an optional test step can require an isolation receipt for executed tests and an explicit operator decision and native receipt for a skip. The operator supplies the evidence for the chosen path on that Run.
+- Decision choices and returns come from the current runtime action. A return uses the latest applicable verdict, the exact reviewed file version and the declared destination and limit. Put a required Skill call’s retry instructions in its parent Node’s recovery field so the guide directs the operator to the handoff that invokes it.
+
+### Install and start the published workflow
+
+1. On the Run computer, use Node.js 22 or newer and npm. At the root of a Badger checkout, run `npm ci`, `npm run build`, then `npm link -w packages/hosts -w packages/mcp`. Keep the checkout available. In **Personal settings → Personal access tokens**, obtain a token with `operator` scope for a person with Operator, Engineer or Administrator access to the workflow. Set `BADGER_TOKEN` in the installer’s terminal and in the environment launching a connected Agent.
+2. In **Build and release → Review & publication → Published versions**, select **Install locally** on the desired release. Choose Codex, Claude Code or WorkBuddy, select **This project** or **Your user account**, and select your shell. PowerShell installation requires the absolute path to the built `packages/mcp/dist/src/cli.js`. Use **Copy preview command**. Run it from the target project directory on that computer.
+3. Compare the preview’s package hash with the published hash. Review the Skill destination, MCP configuration changes and file operations. Run the printed commit command for your shell with its plan file, digest and `--confirm`. Check the returned `packageDirectory` and `packageHash`, then reopen the Agent host on the project. To upgrade, preview the newer publication in the same host and scope. To remove it, select **Uninstall** and confirm that preview. [Host locations and CLI reference](../packages/hosts/README.md)
+4. Open the installed entry Skill. With the Operator MCP, inspect `status`, confirm the publication and external directories, then `start` and follow `next`. People answer connected Run gates at the dashboard link. A host without MCP Run tools can use the bundled script adapter and the package’s local approval flow without a Badger sign-in. For either mode, resume the same Run and follow its current action. [Run commands and recovery](../packages/mcp/README.md#operator-runs)
 
 ## Earlier authoring history
 
@@ -77,7 +95,8 @@ inputs, not to later changes.
 
 ## Draft the working dossier
 
-After the source check passes, open **Source study** and copy the prompt for the
+In earlier versions that show separate Source study and Dossier panels, open
+**Source study** after the source check passes and copy the prompt for the
 selected Workflow version. Paste it into an Agent connected to this deployment's
 Engineer MCP. It can use hash-matching workstation files or retrieve the pinned
 bytes. Its saved changes appear in **Workflows → Dossier**. The version selector
@@ -133,6 +152,8 @@ each current Skill version's full hash.
 
 ## Initialize the approved proposal
 
+These controls apply to versions with separate proposal approval and initialization. A mapped build performs initialization from the confirmed Plan preview.
+
 In **Plan and proposal**, the Engineer records implementation choices
 against the approved Dossier. The Workflow owner approves a saved Plan version.
 The **Proposal approval** row shows what that plan would create
@@ -149,6 +170,8 @@ reviews. Use **Start this project over** only for an intentional restart of a
 project that already matches its approval.
 
 ## Author the generated package
+
+The following controls apply to earlier versions that dispatch individual authoring lanes. For current mapped builds, follow the Package writer and Package reviewer handoffs above.
 
 1. Choose **Generate package** and confirm the generation preview. The first
    package is a scaffold with work for the Authoring lanes. **Generation jobs**
@@ -252,11 +275,13 @@ same confirmed request does not duplicate its result.
 ## Review a Skill's script effects
 
 The responsible uploader can record an optional attestation under **Skills →
-Script effect review** for an exact version. To use Agent assistance, the
-Engineer requests **Draft script effects (optional)** in **Questionnaire →
-Drafting jobs and suggestions**. Send the reviewed draft from the job card.
-The uploader opens it in Skills, checks evidence and answers uncertainties,
-then previews and personally confirms the declaration set.
+Script effect review** for an exact version. In the Engineer Agent session, list
+the pending pinned versions, inspect scripts and invoked helpers, and review
+proposed declarations, conditions and citations. Ask the Agent to save the
+selected changes and hand off complete sets. Each uploader receives a link
+to personally confirm their selected versions together. Their declaration
+describes the script’s effects. The Run operator grants any required permission
+for the actual action.
 
 See [Script effect review](script-effect-review.md) for coverage, clarification,
 corrections, and review history.

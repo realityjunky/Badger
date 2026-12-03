@@ -8,7 +8,7 @@ export const documentationEn = {
   "documentation.intro":
     "Use this guide alongside your work. Closing it returns to the same page with your selections and edits retained.",
   "documentation.signOff":
-    "Agents draft; signed-in people sign off. Review the evidence and exact hashes in each confirmation dialog before confirming, acknowledging, approving, publishing, or answering a Run gate. An Agent or personal access token cannot sign off for you.",
+    "Agents can save drafts and recommendations. In Badger, the person responsible reviews the exact revision or package and confirms each sign-off. During a Run, the installed package identifies who must approve the pending action and where to record their decision.",
   "documentation.demo":
     "In demo mode, records and examples are synthetic and read-only. Documentation remains available; appearance and language choices last only for this visit.",
   "documentation.roles": "Who can act",
@@ -64,7 +64,7 @@ export const documentationEn = {
   "documentation.mcp.step.verify":
     "In the Agent, ask: Use Badger whoami to check my identity and scopes, then read my Badger inbox. Confirm the expected person and deployment. If the MCP command is missing, check its absolute path and Node installation. For 401, check the token and deployment URL; for 403, check your workflow role, token scopes, and work profile. A terminal can remain silent when badger-mcp is started directly because it waits for the Agent's stdio protocol.",
   "documentation.mcp.next":
-    "Keep the token available in the environment that launches your Agent on later visits. For an Engineer's drafting job, copy its Agent prompt from Questionnaire; for a Field expert, use the shared suggestions page to review and save edits. Confirming, approving, publishing, and answering Run gates happen in Badger.",
+    "Use Workflow mapping → Map → Copy prompt to work on a workflow map. For package work, copy the prompt on the queued writer or reviewer job. For installation on a Run computer, open Install a published workflow in this guide.",
   "documentation.mcp.workbuddyDocs": "CodeBuddy / WorkBuddy MCP configuration",
   "documentation.mcp.claudeDocs": "Official Claude Code MCP documentation",
   "documentation.mcp.codexDocs": "Official Codex MCP documentation",
@@ -84,7 +84,7 @@ export const documentationEn = {
   "documentation.my-work.next":
     "Follow the item to its evidence, review what changed, and use the action offered for your role. Return to My work to find the next item.",
   "documentation.workflows.purpose":
-    "Choose a workflow from Workflows, then select a version in the Version tab. Open Config to review the workflow frame and role assignments. Use Notifications and reminders to review routing. Visited tabs keep your local edits as you switch between them.",
+    "Select a workflow and version. In Workflow mapping, agree on the steps and their evidence. In Build and release, build a candidate from a saved map revision, hand it to the writer and reviewer, and follow its evaluation. The owner approves and publishes the evaluated package. An Operator can then install that publication.",
   "documentation.workflows.roles":
     "Group leads and Administrators create Workflows. The Workflow owner manages the team and approves and publishes its work. A Workflow can have one Engineer, including a pending invitation. Remove the current assignment before replacing it. The Engineer pins and studies sources and builds and evaluates the package. Administrators can also perform Engineer and Workflow owner actions.",
   "documentation.workflows.sources":
@@ -92,11 +92,13 @@ export const documentationEn = {
   "documentation.workflows.sources.confirm":
     "Review the source check for the current pins and confirm the source set. If a pin changes, review the new check and reconfirm the set.",
   "documentation.workflows.study":
-    "After the source check passes, the Engineer opens Source study and uses Copy prompt with the connected Badger MCP. The Agent saves a working dossier with the Skills’ recorded uses, handoffs, routes, material findings, and exact evidence.",
+    "Open Workflow mapping → Map and choose Copy prompt. Paste it into a Codex or other Engineer Agent session connected to Badger MCP. The prompt identifies this workflow and version and tells the Agent how to fetch the current revision, exact pinned Skill files and map fields. Append your request, such as “Explain the retry rule and propose a correction.”",
   "documentation.workflows.study.suggestions":
-    "Use Executable disclosures to record what the workflow's scripts do and any approval those actions require. In Workflows → Dossier → Readiness by topic, edit fields, ask Questions about unresolved decisions, and apply reviewed Answers. Expand Workflow details below the diagram for fields that apply to the whole workflow.",
+    "Discuss proposed changes in the session and tell the Agent which ones to save. The dashboard shows saved proposals and results. Use Evidence to inspect a field, its citations and status, edit it, or ask a targeted question. Proposed marks a recommendation. Use Executable behavior to inspect the rules the runner will enforce.",
+  "documentation.workflows.study.revisions":
+    "One save can include several agreed corrections. Badger assigns the next map revision automatically. For example, ask the Agent to apply 20 reviewed field changes in one save. The next build uses that saved revision. The publication has its own package hash.",
   "documentation.workflows.study.complete":
-    "The Workflow owner approves the working dossier after Sources are confirmed and readiness checks pass. In earlier workflow versions that use source-derived fact records, the Engineer reviews each pin and chooses Mark version studied.",
+    "Check the map’s readiness before building. Resolve missing fields, conflicts or stale evidence against the current source pins. You can inspect the compiled Plan in Build and release before confirming the candidate.",
   "documentation.workflows.study.diagram":
     "The same left-to-right diagram stays visible across Handoffs, Routes, Material findings, and Pinned Skills. Select a box or arrow in the diagram, or choose an item below it, to highlight the relevant elements and open their details. Dotted lines connect Required Skill calls to their parent Nodes.",
   "documentation.workflows.study.handoffs":
@@ -114,13 +116,13 @@ export const documentationEn = {
   "documentation.skills.effects.source":
     "For an optional Skill attestation, open Skills, select the exact version, and choose Script effect review. The original uploader can choose Start review.",
   "documentation.skills.effects.route":
-    "For Agent assistance, the Engineer requests Draft script effects (optional) in Questionnaire → Drafting jobs and suggestions. After reviewing the result, choose Send effect draft to uploader on the job card. The uploader can open the exact Skill review from the Inbox.",
+    "For an Engineer-led review, ask the Agent to list the current pins needing script declarations. It can read the pinned scripts and helpers, propose changes with citations and conditions, and save the rows you select. It groups complete saved reviews by original uploader and returns each uploader’s personal confirmation link.",
   "documentation.skills.effects.roles":
     "The responsible uploader edits and personally confirms the declarations. Skill library readers can inspect the review. A red ! on a numbered script tab identifies an unanswered uncertainty.",
   "documentation.skills.effects.answer":
     "Check each script's effect labels, rationale, and conditional behavior. Expand Source evidence to inspect or edit citations. Enter the verified response in that script's Answer the uncertainty field and choose Save review draft. Declaration review history keeps the answer with that script for the exact Skill version. The script's red ! clears when Badger saves the answer.",
   "documentation.skills.effects.confirm":
-    "Review complete declaration set first saves the draft, then opens a preview when the required effect labels, rationale, evidence, and answers are complete. The uploader uses Personally confirm declarations to sign off on that exact set.",
+    "The uploader checks the selected versions and declarations and confirms them personally. One handoff can cover several ready versions from the same uploader. An Agent can draft and hand them off. Personal confirmation records the uploader’s decision for those exact versions.",
   "documentation.skills.effects.correct":
     "Use Correct declarations to revise a confirmed set. Each correction adds a revision to Declaration review history for that Skill version.",
   "documentation.skills.clarify.request":
@@ -137,43 +139,51 @@ export const documentationEn = {
   "documentation.workflows.questionnaire":
     "The Engineer drafts and publishes rounds for assigned people to answer. Review their answers and resolve each question. The person who answered can acknowledge or dispute a Fact that restates their answer.",
   "documentation.workflows.questionnaire.readiness":
-    "In Dossier → Readiness by topic, open Workflow structure to edit occurrences, handoffs, and routes. Readiness by topic shows what the Dossier still needs. Questionnaire records contains the ledger and round history. Earlier versions use the five-part ledger to record inferences and assumptions.",
+    "Workflow mapping → Evidence shows the field a question affects. Give an answer in the Agent session when it is yours to give. Choose Questionnaire when an assigned person needs to answer or when you explicitly defer the question. After review, apply the answer to the linked map field and its executable rule if the behavior changes.",
   "documentation.workflows.dossier":
-    "Dossier edits and the Engineer MCP update the same working revision. Select the working copy or a saved version to inspect its fields, diagram, revision details, and JSON. Saved versions include the canonical snapshot and the record revisions it binds. Earlier versions compose the Semantic dossier from the Ledger.",
+    "For earlier workflows with a separate Dossier stage, select the working copy or a saved version to inspect its fields, diagram and bound records. Current mapped workflows expose the working revision under Workflow mapping.",
   "documentation.workflows.dossier.approve":
-    "The Workflow owner approves the exact dossier version used to draft or compose the plan.",
+    "In that earlier flow, the Workflow owner approves the exact dossier version used to draft or compose the Plan.",
   "documentation.workflows.plan":
-    "In Plan and proposal → Plans, choose Request plan draft, then use Copy Agent prompt on the queued draft. When the Agent finishes, choose Review plan suggestion. Resolve the plan findings and confirm Accept as a plan version. Use Edit plan to compose a version directly.",
+    "For versions using separate Plan approval, open Plan and proposal → Plans. Choose Request plan draft and copy the queued job’s Agent prompt. Review the result and accept the selected draft as a plan version, or use Edit plan to compose a version directly.",
   "documentation.workflows.plan.drafts":
     "Open Draft details to see the job ID or delete an unclaimed, unaccepted draft. Expand Earlier drafts to find completed jobs and the lane drafts included in a repair.",
   "documentation.workflows.plan.approve":
     "The Workflow owner selects the saved version and uses Review plan approval to approve its exact plan and dossier hashes. Then review the derived proposal in the Proposal approval row.",
   "documentation.workflows.checks.title": "Workflow approvals and checks",
   "documentation.workflows.checks.approvals":
-    "Use a Decision Node for a signed-in person's approval of specific artifact versions. In the plan, a downstream Node can declare approvalRequirements for the required decision, choice, and artifacts. WorkflowRuntime checks the approval before entering the Node and again during inspection and submission. If the file changes or its producer reruns, obtain a fresh approval.",
+    "Define each Decision’s eligible choices, reviewer and input files in the map. A snapshot records the selected artifact versions, file hashes and producing Attempts at that point in the Run. A downstream step can use approvalRequirements to require a particular choice and artifact version. If the reviewed input changes, obtain a fresh decision.",
   "documentation.workflows.checks.verification":
-    "An automated guardrail can pin a trusted verifier by its executable hash and public key. WorkflowRuntime verifies the signed result against the current action and artifact scope. Declare the check on an earlier Node when a later step needs the result before it can run.",
+    "A completion rule can bind a packaged local checker or a trusted signed verifier to a step. The writer and reviewer check the binding and files. The installed runner supplies the matching result for the current action and inputs. For an optional step, describe both executed and approved-skip paths, including the permission and native receipt each requires.",
   "documentation.workflows.checks.hook":
     "When called, the generated hook checks the current WorkflowRuntime action. An Agent host needs a supported adapter to register it for a host event.",
   "documentation.workflows.proposal.initialize":
-    "In Plan and proposal, the Workflow owner approves the proposal derived from the current approved Plan. For a new project, the Engineer chooses Initialize project and confirms the preview. Follow Initialization jobs, then continue to Package.",
+    "For earlier versions with a separate initialization stage, the Workflow owner approves the proposal derived from the approved Plan. The Engineer then chooses Initialize project and confirms the preview. When initialization finishes, continue to Package.",
   "documentation.workflows.proposal.replace":
     "Choose Continue to Package when the existing project matches the current approval. If it uses an earlier approval, inspect the previous package before choosing Replace Creator state. Earlier lane reports stay with their original package. The new package requires fresh authoring and review.",
+  "documentation.workflows.build.preview":
+    "In Build and release, choose Build candidate. Check the map revision, pinned sources and Plan preview. Resolve any listed map blockers and reopen the preview after an edit.",
+  "documentation.workflows.build.confirm":
+    "Confirm Build candidate to freeze those inputs and the current working package files. Badger records the Plan in Build history, generates the candidate and queues the Package writer. Later map edits belong to a new build.",
   "documentation.workflows.package":
-    "Choose Generate package and confirm the preview for the current proposal and Creator state. Generation jobs shows progress and earlier attempts. Authoring plan lists the lanes, waves, and dependencies.",
+    "Open Build and release → Package. Copy the queued Package writer’s Agent prompt into an Engineer session. This prompt names the job, its workflow version and its required output. The writer uses the frozen map to draft the entry Skill and guidance for every active Node. Badger supplies the script, references, decision points and recovery guide.",
   "documentation.workflows.package.files":
     "Use Filter package files to find a path such as SKILL.md or reference/. Select the path to preview its contents. The file list shows each file's owner and hash.",
   "documentation.workflows.package.dispatch":
-    "In Authoring lanes, choose Request ready lanes, then Copy Agent prompt for each job you want to dispatch. The handoff includes the lane's brief, the shared authoring brief, and the package inputs bound to that job.",
+    "Ask the writer to save its draft, address any package blockers, then hand off the finished job to Badger. Badger checks the guidance against the frozen contract and queues Package reviewer. Copy the reviewer job’s own prompt into a fresh, independent session. Ask it to inspect the candidate files and hand off its finished review.",
+  "documentation.workflows.package.vote":
+    "Review vote records the independent reviewer’s answer to “Can this candidate proceed to assembly and evaluation?” Quick review uses one reviewer in one round. The reviewer checks that the guides match the map, people can follow them, claims have evidence and the instructions agree. An approved vote and its warnings appear with the candidate. The owner decides publication after Evaluation.",
   "documentation.workflows.package.regenerate":
-    "When Package reports a generator update, you can still read the accepted reports. Choose Regenerate package before requesting new drafts. A new scaffold supersedes the authoring, evaluation, and review work for the previous scaffold.",
+    "If a finding changes the map, pinned source or working package files, build a fresh candidate and review its new inputs. A correction to the current writer draft can be saved and checked within the same claim. Earlier build reports remain available in the history.",
   "documentation.workflows.package.assemble":
-    "Once the required authoring evidence is current, choose Assemble package and confirm the preview. Use the assembled package's exact hash for Evaluation.",
+    "For a mapped candidate, a successful reviewer handoff assembles the package and queues Evaluation automatically. Follow the job for that package hash. Earlier workflows with individual authoring lanes offer Assemble package and manual evaluation.",
   "documentation.findings.title": "Working through package findings",
   "documentation.findings.list":
-    "Copy the Package writer’s Agent prompt to work on its findings in chat. Badger returns an assessment after each save. Answer questions in chat or say “Defer to Questionnaire” to create a manual task. To review the same report in the dashboard, open Build and release → Package → Findings or Workflow mapping → Package findings. Filter Where to act to see one destination, such as Questionnaire. Start with one finding. Suggested means the writer has proposed it for review. Where to act shows who or what can change it. What should happen gives the result to check. A report without a destination goes to the agent for a suggestion.",
+    "Work through findings with the active writer or reviewer. Its saved assessment shows the issue, the rule, the evidence and where a fix belongs. In Build and release → Package → Findings or Workflow mapping → Package findings, inspect the same report and its history. Finding numbers restart in each report. Refer to the job or finding ID when comparing builds.",
+  "documentation.findings.chat":
+    "Tell the session which correction to apply. It can revise the current guidance, queue the authoring lane that owns a file, or prepare a package implementation patch. Ask it to save the working files when ready. Changes to a map rule belong in Workflow mapping. If a checker changes, update its pin to the saved file’s SHA-256 before building again. Each job’s handoff uses its latest saved draft.",
   "documentation.findings.lanes":
-    "Expand Source reports to see who raised an issue, the original wording and the evidence. Each report starts numbering its own items at 1. The report, build and version identify the source. Include earlier builds shows older suggestions. The Package writer supplies entry and Skill Core guidance. In a mapped build the generator supplies Script and Reference materials. Reports from older builds keep their original lanes. Any lane can raise an issue about a source Skill, a map rule or missing code.",
+    "Expand Source reports to see the original wording, build and cited files. Include earlier builds shows previous observations. A recurring item may refer to the same Run obligation or to a changed file that needs another check. Compare its target, SHA-256 and evidence deadline before deciding what to change.",
   "documentation.findings.group":
     "Choose Ask agent to group findings (formerly Draft dispositions). With no boxes checked, it covers the new findings shown. Check boxes to narrow the request. The agent reads the attached reports, groups issues that share a fix and proposes a destination and a check. Under Agent jobs, use Copy Agent prompt in your connected agent. Open Review result when the proposal is ready. Accept result → Confirm saves the groups together. Return to agent sends your feedback for another draft.",
   "documentation.findings.jobs":
@@ -185,16 +195,16 @@ export const documentationEn = {
   "documentation.findings.verify":
     "Use Verify adopted changes when the change you accepted is in the candidate. The agent checks the exact files and returns the test input, environment, result and evidence. Review and accept a passing result to mark the finding Verified. File version (SHA-256), formerly Reviewed program fingerprint, is under More options. It identifies the file or set of files used for the check. If the target contains zero files, the page says so. A later change can require a fresh check.",
   "documentation.findings.due":
-    "When proof is needed tells you whether to collect evidence before assembly, release review or the affected Run step. A Run receipt can only come from an actual Run. The map and package must still contain the rule and any required implementation. A writer report marked BLOCKED or containing an important or critical finding holds the writer handoff. Review the rule or ask the writer to revise its draft against the evidence.",
+    "Check When proof is needed. A missing required checker, runner operation or binding can block the package. When the implementation and binding are present, carry verification marked due during a Run into the handoff, even if the finding is important. The operator supplies the actual permission or receipt at the affected Run step. An authorized skip follows the workflow’s declared skip rule.",
   "documentation.questionnaire.findingTarget":
     "On the finding choose Draft question. Read the effect, then choose Save draft and open Questionnaire. Deferring in chat first puts the question in Questionnaire → Questions deferred from chat. The candidate changes when you open a formal round and save its draft. An open question changes readiness and can withdraw the current candidate and cancel its pending authoring jobs. Open in Questionnaire returns to an existing question. In Questionnaire → Questions, choose Revise question before publishing the round. Check the question text, Topic and Assignees. Under Targets set Target type to Dossier field and choose the Target reference. A recognized map field is prefilled. For a decision about continuing, choose Guardrails and Workflow · Workflow guardrails. For send-back rules, choose Recovery policy and Workflow · Workflow recovery. For visit limits, choose Bounded cycles and Workflow · Bounded cycles. The topic and field must match. Save question, then choose Review round and Publish round.",
   "documentation.questionnaire.findingReview":
     "The assignee submits an answer. The Engineer opens that question, chooses the Confirmed resolution, reviews the facts and their answer revisions, then chooses Review resolution → Sign off. The signed-off answer can now be cited in its linked map field. Apply any rule or route changes in Workflow mapping and build one candidate after the edits. When the existing rule already covers the answer, give the writer the citation and revise its saved draft.",
   "documentation.workflows.findings.title": "Lane reports and follow-up work",
   "documentation.workflows.findings.report":
-    "Choose Review result on a submitted job. Read the summary, claims, findings, evidence, and any next action before confirming a decision. After acceptance, use View report. Expand the lane to see reports from Earlier attempts.",
+    "For earlier workflows that review each authoring lane individually, choose Review result to inspect the submitted claims and evidence. After acceptance, use View report. Earlier attempts retains the lane’s previous reports.",
   "documentation.workflows.findings.concerns":
-    "DONE_WITH_CONCERNS means the Agent recorded outstanding findings. Accepting the report saves those findings. The lane can proceed if its authoring evidence is complete and every concern is minor and assigned to a named Evaluation check. Each deferred check must pass on the assembled package before package review.",
+    "DONE_WITH_CONCERNS records outstanding items. Read their target and evidence deadline. An item assigned to an Evaluation check must pass that check on the assembled package. A verification due at a Run step stays with that step.",
   "documentation.workflows.findings.revise":
     "After fixing a lane-local concern, open its accepted report and choose Request revised draft. The new job receives the current inputs and earlier findings. If a repair job is already queued, use Copy Agent prompt on that job.",
   "documentation.workflows.findings.followUp":
@@ -202,15 +212,15 @@ export const documentationEn = {
   "documentation.workflows.findings.badger":
     "A Badger issue names the handoff, generator, WorkflowRuntime, or Agent host area that needs a fix. Package records the issue and waits for the fix. Regenerate when the fix changes the generator or generated package.",
   "documentation.workflows.evaluation":
-    "The Engineer confirms a certification job for the assembled package's exact hash. Certification checks the package and its evidence without executing its domain scripts.",
+    "A successful mapped reviewer handoff starts Evaluation on the assembled package hash. Open the Evaluation link in Build and release to follow the job and retained report. Start evaluation is available when an Engineer needs to request a separate check.",
   "documentation.workflows.evaluation.report":
-    "Open Evaluations to inspect the retained report and results for any deferred lane concerns. If the package changes, evaluate the new hash before approval.",
+    "Check the package checks, guidance cross-validation and WorkflowRuntime certification. Readiness uses a passing report for the exact assembled bytes. Each Node must match its compiled runtime step. The order in which a stored lookup lists those pairs has no effect on readiness.",
   "documentation.workflows.publication":
-    "The Workflow owner reviews the passing evaluation for the current package and confirms its approval. Confirm publication separately to publish those exact bytes. Later revisions need their own evaluation and approval.",
+    "When Authoring and Runtime show Ready, the Workflow owner opens Build and release → Review & publication. Choose Preview review approval, verify the package hash and evaluation, then Confirm approval. Choose Preview publication and Confirm publication to release those exact files.",
   "documentation.workflows.publication.install":
-    "After publication, use Install locally to preview the command for your host. Confirm the installation separately on your computer.",
+    "Under Published versions, choose Install locally on the release you want. The Install a published workflow guide walks through local tools, host and scope, preview, confirmation and the first Run.",
   "documentation.workflows.next":
-    "Open the first incomplete stage and resolve the blockers shown there. Earlier versions and sign-offs remain in the workflow's history.",
+    "Continue from the latest saved revision or queued job in the selected version. After publication, open Install a published workflow on the computer where you will run it.",
   "documentation.questionnaire.purpose":
     "In Questionnaire, choose Workflows or Skills, then a name and version. Use Rounds and questions to read a question or concern, hide the rounds list for more reading space, or open the Evidence and history drawer. For a workflow, Questionnaire records compares current records with a published round and has tabs for the five-part ledger and deferred questions. Engineers, Field experts, and Administrators can also review drafting jobs and suggestions. Switching tabs keeps your selection, search, unfinished edits, and scroll position.",
   "documentation.questionnaire.roles":
@@ -262,14 +272,39 @@ export const documentationEn = {
     "Installing or changing tools, dependencies, or environments. Examples: pip install, npm install, conda create, or a wrapper that updates an environment. Also declare local-writes or network when those effects are possible.",
   "documentation.effects.noScripts":
     "Versions with scripts offer an optional Script effect review tab in the Skill Library.",
+  "documentation.install.title": "Install a published workflow",
+  "documentation.install.purpose":
+    "Install an exact published package on the computer where your Agent will run it. The dashboard gives you a command for that publication. The local installer shows the files it will write before you confirm.",
+  "documentation.install.roles":
+    "The person downloading the publication needs Operator, Engineer or Administrator access to the workflow and a personal token with operator scope. The person using an installed package in script adapter mode can run it locally without a Badger account.",
+  "documentation.install.tools":
+    "On the target computer, install Node.js 22 or newer and npm. From the root of your Badger repository checkout run these commands once to build and link the local installer and MCP. Keep the checkout available to the linked commands.",
+  "documentation.install.access":
+    "In Personal settings → Personal access tokens, create a token with operator scope or use your existing one. Set BADGER_TOKEN in the terminal that will run the preview. The Badger MCP setup guide has masked input commands for Bash and PowerShell. Start a connected Agent from an environment that receives the same variable.",
+  "documentation.install.choose":
+    "Open the workflow’s Build and release → Review & publication → Published versions. On the release you want, select Install locally. Choose Codex, Claude Code or WorkBuddy, then This project or Your user account. Check the displayed Skill location and package hash.",
+  "documentation.install.preview":
+    "Choose POSIX (macOS / Linux) or PowerShell (Windows). For a Windows installation, enter the absolute path to packages/mcp/dist/src/cli.js in your checkout. Select Copy preview command, switch to the target project directory on the Run computer and run it. The command already contains the deployment URL, workflow ID, publication ID and SHA-256.",
+  "documentation.install.commit":
+    "Review the verified package hash, destination files and MCP configuration changes in the preview. If they match your intent, run the printed commitCommands.posix or commitCommands.powershell command in that shell. It uses the plan file and exact preview digest with --confirm. If a file changed or has a different owner, inspect the reported path and make a fresh preview.",
+  "documentation.install.verify":
+    "The commit reports packageDirectory and packageHash. Match the hash to Published versions. Reopen the host on the selected project so it discovers the entry Skill. For a connected Run, ask the Agent to check whoami and show the selected publication and the inputs it needs before starting.",
+  "documentation.install.update":
+    "For a newer release, select Install locally on that publication and preview the update for the same host and scope. For removal, choose Uninstall in the dialog and review its separate preview and commit. An Operator MCP session also offers install_workflow and uninstall_workflow with a preview and a separate digest confirmation.",
+  "documentation.install.next":
+    "Open the installed entry Skill. Run status first, choose the intended publication and working directories, then start when you are ready. See Runs for connected and local decisions and recovery.",
   "documentation.runs.purpose":
-    "Runs shows durable executions of published packages: status, current Node, pending action, computer, and recovery state. Open a Run to inspect its publication, package hash, Attempts, artifact receipts, findings, and Events.",
+    "Runs shows executions reported by a connected Badger MCP. Open a Run to see its publication, current Node, pending action, Attempts, receipts and events. WorkflowRuntime on the Run computer owns the saved execution state.",
   "documentation.runs.roles":
-    "Operators drive their published workflow through an Agent on the Run's computer. A signed-in person with the authority named by a Run gate answers it in the dashboard. Workflow readers and Auditors inspect the Run evidence their roles permit.",
+    "An Operator drives a connected Run through the Agent on the Run computer. A person with the authority named by a dashboard gate signs in to answer it. In script adapter mode the operator can give the package’s local approvals on that computer without signing in to Badger.",
+  "documentation.runs.start":
+    "For a connected Run, ask the entry Skill to read status with the selected publication, project and Run ID. Supply any external directories it requests and confirm start. Use next for the current Node and submit its required evidence. The Agent can recover the same Run after a restart.",
   "documentation.runs.gates":
     "For a waiting Run, review the gate's choices, inputs, rationale, and bound evidence. Review answer opens a confirmation dialog that records your signed-in identity and current authorities at the shown Run revision. Confirm only the answer you reviewed; the Agent receives it on its next next or status call.",
+  "documentation.runs.local":
+    "For a host without MCP Run tools, follow Runtime Access in the installed entry Skill. From the package directory use node scripts/workflow-state.mjs status and init with the same --project and --run-id for a standalone Run. Follow next, record the required evidence, and use decide after the person confirms a declared choice. In a connected Run, answer a service gate through the dashboard link and resume that same Run.",
   "documentation.runs.recovery":
-    "For a Run marked as needing recovery, ask the Operator's Agent to use recover on the Run's computer. Inspect the reported recovery outcome and integrity findings. Use Events to read earlier evidence when the outcome summary is limited to recent entries.",
+    "After an interruption, keep the same Run ID and project and use recover, then next. For an authorized upstream return, request_upstream_review presents the eligible destinations for the current report. After the decision, reopen_stage applies the pinned native reopen. The runner records its receipt and enforces the workflow’s shared return limit across retries.",
   "documentation.runs.next":
     "After answering a gate, let the Operator's Agent continue. If recovery remains unsettled, inspect its evidence with the Operator before proceeding.",
   "documentation.evaluations.purpose":
@@ -277,9 +312,9 @@ export const documentationEn = {
   "documentation.evaluations.roles":
     "Engineers and Administrators start evaluations. Workflow readers inspect the permitted reports; the Workflow owner uses the current passing evidence when reviewing the package for publication.",
   "documentation.evaluations.start":
-    "Select a workflow and version, inspect the current assembled package, then Start evaluation. The confirmation explains the bounded certification job, that domain scripts never execute, and that the report is retained. Confirm and follow its progress or return when the inbox announces completion.",
+    "Select the workflow version and check the assembled package hash. Mapped builds queue their evaluation when the independent reviewer hands off a passing report. Follow that job. To request a manual evaluation, choose Start evaluation and confirm the preview.",
   "documentation.evaluations.report":
-    "Open a report to review package checks, Authoring cross-validation, certification phases and negative cases, duration, and artifact receipts. Compare its hash with the current package and fix reported blockers before evaluating changed content.",
+    "Open the report to inspect the package, authoring, runtime and MCP checks and any deferred evaluation findings. A passing report for the current hash supports owner review. Evidence that can be produced only by a real operator or the selected runner is collected at its declared Run step.",
   "documentation.evaluations.next":
     "With a passing report for the current hash, return to Workflows → Review & publication for the Workflow owner's explicit approval and publication confirmations.",
   "documentation.activity.purpose":
@@ -347,7 +382,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.intro":
     "可在工作过程中随时查阅本指南。关闭后会回到原来的页面，并保留已选择的内容与编辑。",
   "documentation.signOff":
-    "Agent 起草，已登录的人员签署确认。确认、认可、批准、发布或回答运行关卡前，请审阅确认对话框中的证据与确切哈希。Agent 和个人访问令牌不能替您签署确认。",
+    "Agent 可以保存草稿和建议。在 Badger 中，由相应负责人核对修订或工作流包并签署确认。运行时，已安装的工作流包会说明当前操作需要谁批准，以及在哪里记录决定。",
   "documentation.demo":
     "演示模式中的记录与示例均为合成内容且只读。仍可查看使用文档；外观与语言选择仅在本次访问期间生效。",
   "documentation.roles": "谁可以操作",
@@ -402,7 +437,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.mcp.step.verify":
     "在 Agent 中请求：使用 Badger whoami 检查我的身份和范围，然后读取我的 Badger 收件箱。核对身份与部署。找不到 MCP 命令时检查其绝对路径和 Node 安装；401 时检查令牌及部署地址；403 时检查工作流角色、令牌范围和工作配置。直接运行 badger-mcp 时终端可能保持安静，因为它在等待 Agent 的 stdio 协议。",
   "documentation.mcp.next":
-    "后续每次使用时，确保启动 Agent 的环境中仍有令牌。工程师可从问卷复制起草任务的 Agent 提示词；领域专家可通过共享建议页面审核并保存修改。确认、批准、发布及回答运行关卡仍在 Badger 中完成。",
+    "处理映射时，在“工作流映射 → 流程图”中复制提示词。处理工作流包时，复制已排队的编写或审查任务上的提示词。要在运行计算机上安装，请参阅本文档的“安装已发布的工作流”。",
   "documentation.mcp.workbuddyDocs": "CodeBuddy / WorkBuddy MCP 配置说明",
   "documentation.mcp.claudeDocs": "Claude Code MCP 官方文档",
   "documentation.mcp.codexDocs": "Codex MCP 官方文档",
@@ -422,7 +457,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.my-work.next":
     "跟随消息查看证据，审阅变更，并使用您的角色可执行的操作。返回“我的工作”继续处理下一项。",
   "documentation.workflows.purpose":
-    "从“工作流”列表打开工作流，再在“版本”选项卡中选择版本。通过“配置”查看工作流信息和角色分配，通过“通知与提醒”查看路由。切换选项卡时，已访问的选项卡会保留本地编辑。",
+    "选择工作流及版本。在“工作流映射”中确定步骤和所需证据。在“构建与发布”中，从已保存的映射修订构建候选包，交给编写和审查任务，再查看评估结果。所有者批准并发布通过评估的工作流包后，操作员即可安装该发布版本。",
   "documentation.workflows.roles":
     "团队负责人和管理员可创建工作流。工作流负责人管理团队、批准各阶段成果并确认发布。每个工作流可分配一名工程师，待接受的邀请也占用此名额。更换工程师前，请先移除当前分配。工程师负责固定并研读来源，以及构建和评估工作流包。管理员也可执行工程师和工作流负责人的操作。",
   "documentation.workflows.sources":
@@ -430,11 +465,13 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.workflows.sources.confirm":
     "审阅当前固定版本的来源检查结果，然后确认来源集合。更换固定版本后，请审阅新的检查结果并重新确认。",
   "documentation.workflows.study":
-    "来源检查通过后，工程师打开“来源研读”，选择“复制提示词”，并交给连接了 Badger MCP 的 Agent。Agent 保存工作档案，记录 Skill 的各项用法、交接、路线、重要发现和确切的证据。",
+    "打开“工作流映射 → 流程图”，复制提示词并粘贴到已连接 Badger MCP 的工程师 Agent 会话中，例如 Codex。提示词指定了当前工作流和版本，并说明如何读取最新映射修订、已固定的技能文件和映射字段。可追加具体要求，例如“解释重试规则，并提出修改建议”。",
   "documentation.workflows.study.suggestions":
-    "在“可执行操作披露”中记录工作流实际使用的脚本行为及所需批准。在“工作流 → 语义档案 → 各主题就绪状态”中编辑字段、针对未决事项提问并应用已审阅的回答。展开图下方的“工作流详情”，可查看适用于整个工作流的字段。",
+    "在会话中讨论建议，并指明要保存哪些修改。控制台显示已保存的建议和结果。打开“证据”可查看字段、来源引用和状态，也可编辑字段或针对字段提问。“待确认”表示建议。“执行规则”显示运行器将执行的规则。",
+  "documentation.workflows.study.revisions":
+    "同意的多项修改可以一次保存，Badger 会自动分配下一个映射修订号。例如，您可以让 Agent 一次保存已审阅的 20 项字段修改。下次构建使用该修订，发布后的包另有自己的哈希。",
   "documentation.workflows.study.complete":
-    "确认来源并通过就绪检查后，由工作流负责人批准工作档案。使用来源事实记录的早期工作流版本中，工程师逐一审阅固定版本并选择“标记版本为已研读”。",
+    "构建前先检查映射就绪情况。根据当前固定的技能版本补齐字段、解决冲突或更新过期证据。确认候选包前，可在“构建与发布”中检查编译后的计划。",
   "documentation.workflows.study.diagram":
     "“交接”“路线”“重要发现”和“固定版本的 Skill”共用一张从左到右的工作流图。点击图中的方框或箭头，或在图下方选择项目，即可突出相关元素并查看详情。点线将必需的 Skill 调用连接至上级节点。",
   "documentation.workflows.study.handoffs":
@@ -451,13 +488,13 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.skills.effects.source":
     "如需记录可选的 Skill 声明，请在 Skill 库中选择确切版本，再打开“脚本影响审阅”。原上传人可选择“开始审阅”。",
   "documentation.skills.effects.route":
-    "如需 Agent 协助，工程师可在“问卷 → 起草任务与建议”中请求“起草脚本影响（可选）”。审核结果后，在任务卡片上选择“发送影响草稿给上传人”。上传人可从收件箱打开确切 Skill 版本的审阅。",
+    "工程师可让 Agent 列出当前仍需声明脚本影响的固定版本。Agent 可读取固定的脚本及辅助文件，引用证据说明建议及适用条件，再保存您选定的修改。完整的已保存审阅按原上传者归组，每位上传者都会得到自己的确认链接。",
   "documentation.skills.effects.roles":
     "负责的上传人可编辑并亲自确认声明。拥有 Skill 库查看权限的人员可查阅审阅。脚本编号选项卡上的红色感叹号表示有未回答的不确定事项。",
   "documentation.skills.effects.answer":
     "检查每个脚本的影响标签、判定依据和条件行为。展开“来源证据”以查看或编辑引用。在该脚本的“回答不确定事项”中填写核实后的结果，再选择“保存审阅草稿”。回答与确切的 Skill 版本及脚本一同保存在“声明审阅历史”中。保存回答后，该脚本的红色感叹号会消失。",
   "documentation.skills.effects.confirm":
-    "“审阅完整声明集”先保存草稿。所需的影响标签、依据、证据和回答齐全时，系统会打开预览。原上传人选择“由本人确认声明”，确认预览中的确切声明集。",
+    "上传者核对选定的技能版本和声明后亲自确认。同一上传者的多个就绪版本可以一次交接。Agent 可起草并交接。亲自确认会记录上传者对这些确切版本的决定。",
   "documentation.skills.effects.correct":
     "通过“更正声明”修改已确认的声明。每次更正都会在该 Skill 版本的“声明审阅历史”中追加一条修订。",
   "documentation.skills.clarify.request":
@@ -474,43 +511,51 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.workflows.questionnaire":
     "工程师起草并发布轮次，由指定人员作答。审阅回答并解决各个问题。作答人可认可或质疑根据其回答重述的事实。",
   "documentation.workflows.questionnaire.readiness":
-    "在“语义档案 → 各主题就绪状态”中，展开“工作流结构”可编辑调用、交接和路线。“各主题就绪状态”列出档案仍需处理的事项。“问卷记录”包含知识账本和轮次历史。早期版本使用五部分知识账本记录推断和假设。",
+    "“工作流映射 → 证据”显示问题影响的字段。由您决定的事项可直接在 Agent 会话中回答。需要指定人员回答或您明确要求转交时，使用“问卷”。审核后把答复应用到关联字段。如果工作流行为发生变化，同时更新对应的执行规则。",
   "documentation.workflows.dossier":
-    "档案编辑器和工程师 MCP 更新同一份工作档案。选择工作修订或已保存的版本，即可查看字段、工作流图、修订详情和 JSON。已保存的版本包含规范快照及绑定的记录修订。早期版本从知识账本编写语义档案。",
+    "在使用独立“档案”阶段的早期工作流中，选择工作副本或已保存版本可查看字段、流程图和绑定的记录。当前映射工作流的工作修订在“工作流映射”中查看。",
   "documentation.workflows.dossier.approve":
-    "工作流负责人批准用于起草或编写计划的确切档案版本。",
+    "在上述早期流程中，由工作流所有者批准用于起草或生成计划的确切档案版本。",
   "documentation.workflows.plan":
-    "在“计划与提案 → 计划”中选择“请求起草计划”，然后在排队中的草稿上选择“复制 Agent 提示词”。Agent 结束起草会话后，选择“审阅计划建议”。处理计划检查发现的问题，再确认“接受为计划版本”。也可用“编辑计划”直接编写新版本。",
+    "对于需要单独批准计划的版本，打开“计划与提案 → 计划”。请求计划草稿并复制已排队任务的 Agent 提示词。审核后将选定草稿接受为计划版本，或使用“编辑计划”直接编制版本。",
   "documentation.workflows.plan.drafts":
     "展开“草稿详情”可查看任务 ID，或删除未被领取且未被接受的草稿。“早期草稿”包含已结束的任务和已纳入修订的分工草稿。",
   "documentation.workflows.plan.approve":
     "工作流负责人选择已保存的版本，使用“审阅计划批准”批准对应的计划和语义档案哈希，再到提案审批行审核由该计划生成的提案。",
   "documentation.workflows.checks.title": "工作流审批与检查",
   "documentation.workflows.checks.approvals":
-    "用决策节点让已登录的人员审批指定版本的产物。下游节点可在计划的 approvalRequirements 中声明所需的决策、选项和产物。WorkflowRuntime 在进入节点前以及查看节点或提交结果时校验审批。文件变更或产出节点重新运行后，需重新审批。",
+    "在映射中定义每个决策的可选项、审核人和输入文件。快照记录该次运行在决策时选定的工件版本、文件哈希及生成这些工件的尝试。下游步骤可用 approvalRequirements 要求指定的决定和工件版本。已审输入发生变化时，需要重新审批。",
   "documentation.workflows.checks.verification":
-    "自动检查可通过可执行文件的哈希和公钥固定可信验证器。WorkflowRuntime 校验签名结果是否对应当前操作和产物范围。若后续步骤必须等待该检查通过，请在之前的节点声明该检查。",
+    "完成规则可以将包内本地检查程序或受信任的签名验证器绑定到步骤。编写和审查时检查绑定和文件，实际运行时由安装端针对当前操作和输入提供结果。对于可选步骤，应写明执行与批准跳过两条路径，以及各自所需的授权和原生命令回执。",
   "documentation.workflows.checks.hook":
     "生成的钩子在被调用时检查 WorkflowRuntime 的当前操作。要由 Agent 宿主事件触发钩子，需在宿主中通过受支持的适配器注册。",
   "documentation.workflows.proposal.initialize":
-    "在“计划与提案”中，由工作流负责人批准根据当前已批准计划生成的提案。对于新建项目，工程师选择“初始化项目”并确认预览。在“初始化任务”中查看进度，项目就绪后继续到软件包。",
+    "对于具有单独初始化阶段的早期版本，工作流所有者批准根据已批准计划生成的提案。随后工程师选择“初始化项目”并确认预览。初始化完成后进入工作流包阶段。",
   "documentation.workflows.proposal.replace":
     "现有项目与当前批准一致时，选择“继续到软件包”。若它基于先前的批准，请先查看先前的软件包，再选择“替换 Creator 状态”。先前的报告仍保存在原软件包记录中，新软件包需要重新创作和审阅。",
+  "documentation.workflows.build.preview":
+    "在“构建与发布”中选择“构建候选包”，核对映射修订、固定的源技能和计划预览。如有映射阻碍，解决后重新打开预览。",
+  "documentation.workflows.build.confirm":
+    "确认“构建候选包”后，Badger 冻结这些输入和当前工作包文件，将计划记入“构建历史”，生成候选包并排队编写任务。此后对映射的修改通过新的构建进入候选包。",
   "documentation.workflows.package":
-    "选择“生成软件包”，并确认使用当前提案和 Creator 状态的预览。“生成任务”显示当前进度及以往尝试。“创作计划”列出通道、波次及依赖。",
+    "打开“构建与发布 → 工作流包”，将已排队的工作流包编写任务提示词复制到工程师 Agent 会话。提示词指定任务、工作流版本和需要提交的内容。编写 Agent 根据冻结的映射起草入口技能和每个启用节点的指南。脚本、参考资料、决策点和恢复指南由 Badger 提供。",
   "documentation.workflows.package.files":
     "使用“筛选软件包文件”查找路径，例如 SKILL.md 或 reference/。选择路径即可预览内容。文件列表显示各文件的所有者和哈希。",
   "documentation.workflows.package.dispatch":
-    "在“创作任务通道”中选择“请求可执行通道”，再对要派发的任务选择“复制 Agent 提示词”。交接材料包含该通道的说明、共享创作说明以及与该任务绑定的软件包输入。",
+    "请编写 Agent 保存草稿、处理阻碍候选包的问题，再将完成的任务交回 Badger。Badger 对照冻结的执行规则检查指南并排队审查任务。复制审查任务自己的提示词，在新的独立会话中检查候选包文件，完成后将审查结果交回 Badger。",
+  "documentation.workflows.package.vote":
+    "“审阅投票”记录独立审查者对“这个候选包能否进入组装与评估”的判断。快速审查由一名审查者完成一轮，核对指南与映射是否一致、是否可操作、声明是否有证据、说明之间是否矛盾。候选包会保留通过的审查结论和提醒。发布由所有者在评估后决定。",
   "documentation.workflows.package.regenerate":
-    "“软件包”提示生成器更新时，仍可查看已接受的报告。请求新草稿前，请选择“重新生成软件包”。新骨架会使上一骨架的创作、评估和审阅进度失效。",
+    "如果问题的修复改变映射、固定的源技能或工作包文件，请构建新的候选包并审查新的输入。仅修改当前编写草稿时，可在同一领取会话中保存并检查。先前构建的报告保留在历史记录中。",
   "documentation.workflows.package.assemble":
-    "所需创作证据均为当前状态后，选择“组装软件包”并确认预览。评估时使用组装后软件包的确切哈希。",
+    "映射候选包通过审查并交回后，Badger 会自动组装工作流包并排队评估。可按该包哈希查看任务进度。采用独立编写通道的早期工作流提供手动组装和评估操作。",
   "documentation.findings.title": "处理工作流包问题",
   "documentation.findings.list":
-    "复制工作流包编写任务的 Agent 提示词，即可在对话中处理问题。每次保存后，Badger 都会返回评估。直接在对话中回答，或明确要求“转到问卷”，即可留下手工处理任务。也可打开“构建与发布 → 工作流包 → 问题”或“工作流映射 → 工作流包问题”查看报告。可按“处理位置”筛出问卷等相应工作。每条问题只需读一次。“建议”表示编写 Agent 提出了这条问题。“处理位置”说明应在哪里处理；“预期结果”说明怎样算做好。尚未分配去向的问题可交给 Agent 建议。",
+    "可与当前编写或审查 Agent 逐项处理问题。已保存的评估会列出问题、规则、证据与应修改的位置。在“构建与发布 → 工作流包 → 问题”或“工作流映射 → 工作流包问题”中可查看同一报告及历史记录。每份报告从头编号，跨构建比较时请核对任务或问题 ID。",
+  "documentation.findings.chat":
+    "请在会话中指明要应用的修改。Agent 可修订当前指南，为负责该文件的编写通道排队修订任务，或准备包实现补丁。确认后让它保存工作文件。涉及映射规则的修改在“工作流映射”中完成。如果检查程序改变，应先将绑定的 SHA-256 更新为已保存文件的哈希，再重新构建。每项任务交接的是最新保存的草稿。",
   "documentation.findings.lanes":
-    "展开“来源报告”可查看提出者、原文和证据。每份报告都从 1 开始编号，报告、构建及版本标明出处。选择“包含较早构建”可显示旧建议。映射构建中，编写 Agent 编写入口和 Skill Core 节点指引，生成器提供 Script 和 Reference 材料。旧报告保留原分道。任何分道都可能指出来源 Skill、映射规则或代码的问题。",
+    "展开来源报告，查看原文、构建和引用文件。选择“包含先前构建”可查看历史记录。再次出现的条目可能是同一项运行义务，也可能是文件已变更、需要重新检查。决定如何处理前，请对比目标、SHA-256 和证据到期时点。",
   "documentation.findings.group":
     "选择“请 Agent 整理问题”（原“起草处理建议”）。未勾选时会整理当前显示的新问题；勾选可限定范围。Agent 阅读关联报告，合并可用同一修复解决的问题，建议处理位置和检查方法。在“Agent 任务”里复制提示词交给已连接的 Agent。提交后打开“审核结果”；选择“接受结果 → 确认”一次保存分组。需要改动时，退回给 Agent 并说明原因。",
   "documentation.findings.jobs":
@@ -522,16 +567,16 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.findings.verify":
     "采纳的修改已经进入候选包时，使用“验证已采纳的变更”。Agent 检查确切文件并返回测试输入、环境、结果和证据。审核并采纳通过结果后，问题标记为“已验证”。“更多操作”中的“文件版本（SHA-256）”（原“已审核的程序指纹”）标识检查针对的文件或文件集合。如果目标中没有文件，页面会明确提示。后续修改可能需要重新检查。",
   "documentation.findings.due":
-    "“需要证据的时间”说明应在组装、发布审核还是运行相应步骤时取得证据。运行回执来自实际运行；规则和必要实现须先写入映射及工作流包。编写报告为 BLOCKED 或仍有重要、严重问题时，交接会暂停。请核对规则或让编写 Agent 依据证据修改草稿。",
+    "请查看“需要证据的时点”。缺少必需的检查程序、运行器操作或绑定会阻碍工作流包。如果实现和绑定已具备，即使问题等级为重要，运行时才到期的验证也应随交接保留。操作员在对应运行步骤提供实际授权或回执。经授权的跳过遵循工作流声明的跳过规则。",
   "documentation.questionnaire.findingTarget":
     "在问题上点击“起草问题”，阅读提示后选择“保存草稿并打开问卷”。在对话里转交问题时，可先在“问卷 → 从对话转交的问题”中找到它。保存正式问卷草稿后，新增待解决的问题会影响就绪状态，可能撤回当前候选包并取消其待处理编写任务。已有草稿则点击“在问卷中打开”。在“问卷 → 问题”选择“修订问题”，在发布轮次之前核对正文、主题和回答人。在“对象”中把“对象类型”设为“档案字段”，选择“对象标识”。可识别的映射字段会预填。有关是否能继续的决定选约束主题及 Workflow · Workflow guardrails；退回规则选恢复策略及 Workflow · Workflow recovery；访问次数选有界循环及 Workflow · Bounded cycles。主题和字段必须匹配。保存问题，再审核并发布轮次。",
   "documentation.questionnaire.findingReview":
     "回答人提交答案后，工程师打开同一问题，选择“已确认”，核对事实及其引用的答案版本，再选择“审阅结论 → 签字确认”。映射字段现在可以引用该答案。在工作流映射中更新有变化的规则或路线，再统一构建候选包。如果已有规则已覆盖答案，可把依据交给编写 Agent 修改已保存的草稿。",
   "documentation.workflows.findings.title": "通道报告与后续工作",
   "documentation.workflows.findings.report":
-    "在已提交的任务上选择“审阅结果”。确认决定前，阅读摘要、声明、发现的问题、证据和后续操作。接受后可用“查看报告”重新打开。展开通道行可查看“历史尝试”的报告。",
+    "对于逐个审阅编写通道的早期工作流，选择“审核结果”查看提交的声明和证据。接受后可查看报告。“先前尝试”保留该通道的历史报告。",
   "documentation.workflows.findings.concerns":
-    "DONE_WITH_CONCERNS 表示 Agent 记录了尚待处理的问题。接受报告会保存这些问题。如果创作证据齐全，且每项问题均为轻微问题并已指定具体的评估检查，通道可继续推进。审阅软件包前，所有推迟到评估的检查都必须针对组装后的软件包通过。",
+    "DONE_WITH_CONCERNS 表示仍有待跟进的事项。请查看每项的目标和证据到期时点。分配给评估检查的事项须在已组装的包上通过该检查。运行步骤才到期的验证保留到该步骤。",
   "documentation.workflows.findings.revise":
     "处理好通道本身的问题后，打开已接受的报告，选择“请求修改稿”。新任务会收到当前输入及此前的问题。若已有修复任务在排队，请在该任务上选择“复制 Agent 提示词”。",
   "documentation.workflows.findings.followUp":
@@ -539,15 +584,15 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.workflows.findings.badger":
     "Badger 问题会标明需修复的范围，包括编写任务交接、软件包生成器、WorkflowRuntime 或 Agent 宿主。问题记录在“软件包”中，等待修复。如果修复改变了生成器或生成的软件包，需重新生成。",
   "documentation.workflows.evaluation":
-    "工程师针对组装后工作流包的确切哈希确认认证任务。认证会检查工作流包及其证据，期间不执行其领域脚本。",
+    "映射候选包通过审查并交回后，Badger 会按已组装的包哈希开始评估。在“构建与发布”中打开“评估”，查看任务进度和保留的报告。工程师需要单独请求检查时，可选择“开始评估”。",
   "documentation.workflows.evaluation.report":
-    "在“评估”中查看保留的报告，包括推迟到评估的通道问题的检查结果。软件包变更后，需评估新的哈希再批准。",
+    "查看工作流包检查、指南交叉验证和 WorkflowRuntime 认证。就绪判定采用与已组装文件内容一致的通过报告。每个节点都必须对应正确的已编译运行步骤。存储记录中这些键值对的排列顺序不会影响就绪状态。",
   "documentation.workflows.publication":
-    "工作流负责人审阅当前工作流包的通过报告并确认批准，再单独确认发布该版本。后续修订需要对应的评估和批准。",
+    "“编写”和“运行时”均显示就绪后，工作流所有者打开“构建与发布 → 评审与发布”。选择“预览审核批准”，核对包哈希和评估，再确认批准。随后选择“预览发布”并确认发布，即可发布这组文件。",
   "documentation.workflows.publication.install":
-    "发布后，选择“本地安装”预览适合当前宿主的命令，再在自己的计算机上单独确认安装。",
+    "在“已发布版本”中找到所需版本，选择“本地安装”。参阅“安装已发布的工作流”了解本地工具、宿主与范围、预览、确认和首次运行。",
   "documentation.workflows.next":
-    "打开第一个未完成的阶段，处理其中显示的阻碍。早期版本及确认记录会保留在工作流历史中。",
+    "从所选版本的最新修订或已排队任务继续。发布后，在将要运行工作流的计算机上参阅“安装已发布的工作流”。",
   "documentation.questionnaire.purpose":
     "在“问卷”中，先选择工作流或 Skill 库，再选择名称和版本。在“轮次与问题”中可以阅读问题或关注事项，隐藏轮次列表以扩大阅读空间，或打开“证据与历史”抽屉。工作流的“问卷记录”支持选择已发布轮次与当前记录对比，并可切换查看五部分知识账本和已暂缓的问题及其处理结果。工程师、领域专家和管理员还能审核起草任务与建议。切换选项卡会保留所选记录、搜索、未完成的编辑和滚动位置。",
   "documentation.questionnaire.roles":
@@ -599,14 +644,39 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
     "安装或更改工具、依赖项或环境。例如 pip install、npm install、conda create，或通过包装脚本更新环境。可能写入本地或访问网络时，也需声明 local-writes 或 network。",
   "documentation.effects.noScripts":
     "包含脚本的版本在 Skill 库中提供可选的“脚本影响审阅”选项卡。",
+  "documentation.install.title": "安装已发布的工作流",
+  "documentation.install.purpose":
+    "在 Agent 将要运行工作流的计算机上安装确切的发布版本。控制台提供与此发布版本绑定的命令。本地安装器先列出要写入的文件，再由您确认。",
+  "documentation.install.roles":
+    "下载者须对该工作流具有操作员、工程师或管理员权限，并使用带 operator 范围的个人令牌。安装后的包可用脚本适配器在本地运行，实际使用者无需 Badger 账号。",
+  "documentation.install.tools":
+    "在目标计算机上准备 Node.js 22 或更高版本及 npm。在 Badger 仓库根目录依次运行以下命令，构建并链接本地安装器和 MCP。保留该仓库目录，供已链接的命令使用。",
+  "documentation.install.access":
+    "在“个人设置 → 个人访问令牌”中创建带 operator 范围的令牌，或使用已有令牌。在将要执行预览的终端中设置 BADGER_TOKEN。“Badger MCP 设置”提供 Bash 和 PowerShell 的隐藏输入命令。使用已连接的 Agent 时，应从能继承该变量的环境启动宿主。",
+  "documentation.install.choose":
+    "进入工作流的“构建与发布 → 评审与发布 → 已发布版本”。在所需版本上选择“本地安装”，选择 Codex、Claude Code 或 WorkBuddy，再选择“当前项目”或“当前用户”。核对显示的技能位置和包哈希。",
+  "documentation.install.preview":
+    "选择 POSIX（macOS / Linux）或 PowerShell（Windows）。在 Windows 上安装时，填写仓库内 packages/mcp/dist/src/cli.js 的绝对路径。点击“复制预览命令”，在运行计算机上切换到目标项目目录后执行。命令已包含部署 URL、工作流 ID、发布 ID 和 SHA-256。",
+  "documentation.install.commit":
+    "在预览中核对已验证的包哈希、目标文件及 MCP 配置改动。确认无误后，在相应终端执行输出的 commitCommands.posix 或 commitCommands.powershell 命令。命令使用计划文件、确切的预览摘要及 --confirm。若文件已变更或归属不同，请检查报出的路径并重新预览。",
+  "documentation.install.verify":
+    "提交结果会列出 packageDirectory 和 packageHash。请与“已发布版本”中的哈希核对。在选定项目中重新打开宿主以加载入口技能。使用已连接的运行方式时，请让 Agent 通过 whoami 核对身份，并在启动前展示所选发布版本和所需输入。",
+  "documentation.install.update":
+    "升级时，在新发布版本上选择本地安装，为同一宿主和范围预览更新。卸载时，在对话框中选择“卸载”，审阅该操作自己的预览并确认提交。操作员 MCP 会话也可通过 install_workflow 和 uninstall_workflow 操作，同样需要先预览再确认其摘要。",
+  "documentation.install.next":
+    "打开已安装的入口技能，先查询运行状态，核对目标发布版本和工作目录，再启动。有关已连接运行与本地运行的决策和恢复，请参阅“运行”。",
   "documentation.runs.purpose":
-    "“运行”显示已发布软件包的持久执行状态：当前节点、待处理操作、计算机及恢复状态。打开运行可查看发布版本、软件包哈希、尝试、产物凭据、发现和事件。",
+    "“运行”显示由已连接的 Badger MCP 上报的执行记录。打开某次运行可查看发布版本、当前节点、待处理操作、尝试、回执和事件。运行状态保存在运行计算机上，由 WorkflowRuntime 管理。",
   "documentation.runs.roles":
-    "操作员通过运行所在计算机上的 Agent 驱动已发布工作流。拥有运行关卡指定权限的已登录人员在仪表盘回答关卡。工作流读者和审计员可检查其角色允许查看的运行证据。",
+    "操作员通过运行计算机上的 Agent 推进已连接的运行。控制台关卡由具备指定权限的人员登录后回答。在脚本适配器模式下，操作员可在该计算机上完成包所支持的本地批准，无需登录 Badger。",
+  "documentation.runs.start":
+    "运行已连接的工作流时，让入口技能使用选定的发布版本、项目和运行 ID 查询 status。提供所需的外部目录并确认 start。使用 next 读取当前节点，再提交所需证据。宿主重启后可以恢复同一次运行。",
   "documentation.runs.gates":
     "运行等待人员处理时，审阅关卡选项、输入、理由及绑定的证据。“审阅回答”会打开确认对话框，记录您的登录身份、当前权限和显示的运行修订号。仅确认已审阅的回答；Agent 会在下一次 next 或 status 调用中收到结果。",
+  "documentation.runs.local":
+    "宿主未提供 MCP 运行工具时，请按已安装入口技能的 Runtime Access 操作。在包目录使用 node scripts/workflow-state.mjs status 和 init，并为独立运行指定相同的 --project、--run-id。使用 next 查看下一步，记录所需证据。人员确认了已声明的选项后，再使用 decide 记录。已连接的运行则通过控制台链接回答服务关卡，并继续同一次运行。",
   "documentation.runs.recovery":
-    "运行标记为需要恢复时，请操作员的 Agent 在运行所在计算机上调用 recover。检查上报的恢复结果和完整性发现。结果摘要仅显示最近记录时，可通过“事件”查看更早的证据。",
+    "中断后使用原运行 ID 和项目，先 recover，再 next。需要上游复核时，request_upstream_review 显示当前报告可返回的位置。得到授权决定后，reopen_stage 调用固定版本的原生命令重新打开阶段。运行器记录回执，并按工作流规定的共享返回次数限制继续。",
   "documentation.runs.next":
     "回答关卡后，让操作员的 Agent 继续。恢复尚未完成时，请先与操作员一起检查证据，再决定后续处理。",
   "documentation.evaluations.purpose":
@@ -614,9 +684,9 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.evaluations.roles":
     "工程师和管理员启动评估。工作流读者查看其有权访问的报告；工作流负责人在审核发布时使用当前通过的证据。",
   "documentation.evaluations.start":
-    "选择工作流和版本，检查当前组装的软件包，然后“开始评估”。确认对话框会说明受限认证任务、绝不执行领域脚本以及报告将被保留。确认后跟进进度，或等待收件箱通知完成再返回查看。",
+    "选择工作流版本并核对已组装的包哈希。映射构建在独立审查 Agent 交回通过报告时自动排队评估，请跟踪该任务。如需手动评估，可选择“开始评估”并确认预览。",
   "documentation.evaluations.report":
-    "打开报告审阅软件包检查、创作交叉验证、认证阶段及反例、耗时与产物凭据。比较报告哈希与当前软件包，处理阻碍后再对更改后的内容评估。",
+    "打开报告，查看工作流包、编写、运行时及 MCP 的检查结果，以及延后到评估阶段的问题。当前包哈希的通过报告可用于所有者审核。只有真实操作员或选定运行器才能提供的证据，在声明的运行步骤收集。",
   "documentation.evaluations.next":
     "当前哈希评估通过后，返回“工作流 → 审核与发布”，由工作流负责人明确确认批准和发布。",
   "documentation.activity.purpose":

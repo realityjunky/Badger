@@ -314,21 +314,29 @@ through `@realityjunky/badger-server/testing`, and exercise the real stdio
 entry point. Run `npm test -w packages/mcp` after building the workspaces.
 The same tests use Postgres when `BADGER_TEST_DATABASE_URL` is set.
 
-Authoring lanes and review votes also appear in the engineer job tools (#61).
-`claim_job` writes the kernel's bounded handoff files under `inputs/`, verifies
-their hashes against `context.json`, and includes the pinned source Skills as
-usual. Submit `{ "laneOutput": ... }` in `result.json`; the service validates
-it through the kernel. The result remains a draft and links to the workflow's
-Package page for human acceptance. Engineers request ready lanes, accept or
-reject results, and confirm assembly in that page; those actions are never
-MCP tools. NEEDS_CONTEXT and BLOCKED remain explicit outcomes, with the kernel's
-question or repair requirement; never guess missing context to report DONE.
+For a mapped build, the writer and reviewer each have a job-specific prompt.
+`claim_job` supplies the frozen proposal, protocol, pinned source files and
+accepted references in a private folder. The writer submits `laneOutput`
+for the entry Skill and `nodeGuidance` for active Nodes. Use `job_assessment`
+after saving. With the Engineer's instruction, `respond_to_finding` can request
+a lane revision (`revise-lane`) or implementation work. On an implementation
+job, `save-working-files` applies the assessed patch to the working package.
+Build again when the map, a source pin or the working package files change.
+
+On the Engineer's handoff instruction, `finish_job` stages a ready writer draft
+and queues the independent reviewer. The reviewer submits its own `laneOutput`
+with the review vote. A passing handoff assembles the package and queues
+evaluation. Both jobs check that required implementations and bindings exist.
+Verification findings marked `due: run` retain the same finding IDs through
+handoff and require evidence at the affected Run actions. Earlier workflows
+with individual lane jobs use dashboard acceptance and manual assembly.
 
 The Engineer profile's read-only `evaluation_status` tool returns worker progress,
 immutable evaluation history, the passing report for the current package hash,
 kernel publication readiness, and a dashboard link. It requires the Engineer
-role/capability and an `engineer` token scope. Starting an evaluation stays with
-a signed-in person in the dashboard.
+role/capability and an `engineer` token scope. A signed-in Engineer can also
+request an evaluation in the dashboard. Publication requires the owner's
+approval and a separate confirmation for the evaluated package hash.
 
 ## Published workflow installation (Operator profile, #64)
 

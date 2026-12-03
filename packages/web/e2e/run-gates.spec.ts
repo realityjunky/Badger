@@ -170,6 +170,23 @@ test("an Operator reviews and answers a Run gate in the dashboard, then the Agen
     expect(await command.inputValue()).toContain(
       "'--command' 'node' '--arg' 'C:\\Badger MCP\\cli.js'",
     );
+    const selectedCommand = await command.inputValue();
+    await install
+      .getByRole("link", { name: "Install a published workflow" })
+      .click();
+    const installGuide = page.getByRole("dialog", {
+      name: "Documentation",
+      exact: true,
+    });
+    await expect(
+      installGuide.getByRole("heading", {
+        name: "Install a published workflow",
+      }),
+    ).toBeVisible();
+    await installGuide
+      .getByRole("button", { name: "Return to dashboard" })
+      .click();
+    await expect(command).toHaveValue(selectedCommand);
   } finally {
     await client?.close();
     await mcp?.close();

@@ -11,10 +11,11 @@ const workflowSubsections = [
   },
   {
     id: "source-study",
-    title: "stage.sourceStudy",
+    title: "mapping.title",
     actions: [
       "documentation.workflows.study",
       "documentation.workflows.study.suggestions",
+      "documentation.workflows.study.revisions",
       "documentation.workflows.study.complete",
     ],
   },
@@ -46,6 +47,68 @@ const workflowSubsections = [
     ],
   },
   {
+    id: "workflow-checks",
+    title: "documentation.workflows.checks.title",
+    actions: [
+      "documentation.workflows.checks.approvals",
+      "documentation.workflows.checks.verification",
+      "documentation.workflows.checks.hook",
+    ],
+  },
+  {
+    id: "build",
+    title: "mapping.release",
+    actions: [
+      "documentation.workflows.build.preview",
+      "documentation.workflows.build.confirm",
+    ],
+  },
+  {
+    id: "package",
+    title: "stage.package",
+    actions: [
+      "documentation.workflows.package",
+      "documentation.workflows.package.files",
+      "documentation.workflows.package.dispatch",
+      "documentation.workflows.package.vote",
+      "documentation.workflows.package.regenerate",
+      "documentation.workflows.package.assemble",
+    ],
+  },
+  {
+    id: "authoring-findings",
+    title: "documentation.findings.title",
+    actions: [
+      "documentation.findings.list",
+      "documentation.findings.chat",
+      "documentation.findings.lanes",
+      "documentation.findings.group",
+      "documentation.findings.jobs",
+      "documentation.findings.routes",
+      "documentation.findings.dispatch",
+      "documentation.findings.verify",
+      "documentation.findings.due",
+      "documentation.questionnaire.findingTarget",
+      "documentation.questionnaire.findingReview",
+    ],
+  },
+  {
+    id: "evaluation",
+    title: "stage.evaluation",
+    actions: [
+      "documentation.workflows.evaluation",
+      "documentation.workflows.evaluation.report",
+    ],
+  },
+  {
+    id: "review-publication",
+    title: "stage.reviewPublication",
+    actions: [
+      "documentation.workflows.publication",
+      "documentation.workflows.publication.install",
+    ],
+  },
+  {
     id: "dossier",
     title: "stage.dossier",
     actions: [
@@ -63,47 +126,11 @@ const workflowSubsections = [
     ],
   },
   {
-    id: "workflow-checks",
-    title: "documentation.workflows.checks.title",
-    actions: [
-      "documentation.workflows.checks.approvals",
-      "documentation.workflows.checks.verification",
-      "documentation.workflows.checks.hook",
-    ],
-  },
-  {
     id: "proposal-initialization",
     title: "proposal.title",
     actions: [
       "documentation.workflows.proposal.initialize",
       "documentation.workflows.proposal.replace",
-    ],
-  },
-  {
-    id: "package",
-    title: "stage.package",
-    actions: [
-      "documentation.workflows.package",
-      "documentation.workflows.package.files",
-      "documentation.workflows.package.dispatch",
-      "documentation.workflows.package.regenerate",
-      "documentation.workflows.package.assemble",
-    ],
-  },
-  {
-    id: "authoring-findings",
-    title: "documentation.findings.title",
-    actions: [
-      "documentation.findings.list",
-      "documentation.findings.lanes",
-      "documentation.findings.group",
-      "documentation.findings.jobs",
-      "documentation.findings.routes",
-      "documentation.findings.dispatch",
-      "documentation.findings.verify",
-      "documentation.findings.due",
-      "documentation.questionnaire.findingTarget",
-      "documentation.questionnaire.findingReview",
     ],
   },
   {
@@ -115,22 +142,6 @@ const workflowSubsections = [
       "documentation.workflows.findings.revise",
       "documentation.workflows.findings.followUp",
       "documentation.workflows.findings.badger",
-    ],
-  },
-  {
-    id: "evaluation",
-    title: "stage.evaluation",
-    actions: [
-      "documentation.workflows.evaluation",
-      "documentation.workflows.evaluation.report",
-    ],
-  },
-  {
-    id: "review-publication",
-    title: "stage.reviewPublication",
-    actions: [
-      "documentation.workflows.publication",
-      "documentation.workflows.publication.install",
     ],
   },
 ] as const;
@@ -233,6 +244,21 @@ export const documentationSections = [
     subsections: workflowSubsections,
   },
   {
+    id: "install",
+    title: "documentation.install.title",
+    ordered: true,
+    actions: [
+      "documentation.install.tools",
+      "documentation.install.access",
+      "documentation.install.choose",
+      "documentation.install.preview",
+      "documentation.install.commit",
+      "documentation.install.verify",
+      "documentation.install.update",
+    ],
+    resources: [{ label: "mcp.title", href: "/settings/tokens" }],
+  },
+  {
     id: "questionnaire",
     title: "nav.questionnaire",
     actions: [
@@ -261,7 +287,12 @@ export const documentationSections = [
   {
     id: "runs",
     title: "nav.runs",
-    actions: ["documentation.runs.gates", "documentation.runs.recovery"],
+    actions: [
+      "documentation.runs.start",
+      "documentation.runs.gates",
+      "documentation.runs.local",
+      "documentation.runs.recovery",
+    ],
   },
   {
     id: "evaluations",
@@ -341,6 +372,8 @@ export const documentationCommands: Partial<Record<MessageId, string>> = {
   "documentation.mcp.step.prepare": "node --version\nnpm --version",
   "documentation.mcp.step.install":
     "npm ci\nnpm run build\nnpm link -w packages/mcp",
+  "documentation.install.tools":
+    "npm ci\nnpm run build\nnpm link -w packages/hosts -w packages/mcp",
   "documentation.mcp.step.posix":
     "read -r -s BADGER_TOKEN\nexport BADGER_TOKEN",
   "documentation.mcp.step.windows":

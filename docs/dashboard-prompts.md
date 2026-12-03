@@ -70,8 +70,10 @@ not mutate that snapshot, the original Agent submission or its context hash.
    the same Agent session, editing `result.json` and calling `submit_job` again.
 7. The copied prompt authorizes the Agent to call `finish_job` after it saves
    and verifies the final draft, including a valid draft that reports blockers.
-   The latest saved suggestions become available for dashboard editing or
-   another Agent claim. A person separately accepts them into records.
+   The latest assessment identifies the next action. For a ready mapped Package
+   writer this stages the draft and queues the independent reviewer. A passing
+   mapped reviewer handoff assembles the candidate and queues evaluation.
+   Questionnaire suggestions enter the records when a person accepts them.
 
 `finish_job` hands over saved suggestions; submit local changes first.
 `release_job` gives up ownership, preserving saved suggestions or returning an
@@ -106,6 +108,12 @@ newer result or repeat a confirmation with different contents.
 
 ## Stage methods and completion
 
+The map prompt under **Workflow mapping → Map** supplies the workflow and
+version IDs and directs the session to the current map, pinned sources and
+edit schema. Add the task you want to carry out in that session. An Engineer
+can authorize several corrections in one save. A queued package job has its
+own prompt and claim. Use a fresh session for the independent reviewer.
+
 | Task                     | Read first                                                                                                        | Draft and check                                                                                                                   | Human handoff                                                                                |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Source study             | One pinned Skill's complete inventory, scripts and invoked helpers, existing findings, and script-effect contract | Independently reviewable facts; per-script effects with evidence, conditional modes and explicit uncertainty; `interfaces: []`    | Engineer accepts useful facts; original uploader separately confirms declarations            |
@@ -115,8 +123,9 @@ newer result or repeat a confirmation with different contents.
 | Restatement              | Selected Question and exact latest submitted answer revisions                                                     | Faithful, attributed facts; preserve qualifications and disagreements                                                             | Engineer confirms; answering people acknowledge or dispute                                   |
 | Translation              | Exact source Question revision and explicit target locale                                                         | Question and rationale with unchanged meaning, technical values and uncertainty                                                   | Engineer accepts a translation without replacing canonical text                              |
 | Plan                     | Approved dossier, supporting Ledger facts, kernel planning input, skeleton and schema                             | Complete candidate with bounded Nodes, contracts, routes, guardrails and recovery; named gaps remain unresolved                   | Plan/proposal approvals, initialization and generation remain separate                       |
-| Authoring lane           | Kernel handoff, approved inputs and exact accepted dependencies                                                   | Only assigned claims and owned leaves; inline artifacts, required evidence and schema checks                                      | Engineer accepts the exact output; missing context and blockers are resolved before assembly |
-| Review vote              | Accepted lane records, assembled package, dossier, plan and review handoff                                        | Specific, evidenced findings and blockers with current dependency hashes                                                          | A person accepts the proposed review; an Agent vote grants no approval                       |
+| Package writer           | Frozen map, generated contracts, guide files, pins and prior findings | Entry Skill and guidance for each active Node | Hand off the assessed draft to queue independent review |
+| Review vote              | Candidate files, writer guidance, accepted references and frozen workflow | Evidence-backed verdict on whether the package can proceed to assembly and evaluation | A passing mapped handoff queues evaluation. The owner approves publication separately. |
+| Earlier authoring lanes  | Kernel handoff, approved inputs and accepted dependencies | Assigned claims, owned leaves, evidence and findings | Earlier versions use dashboard acceptance and assembly |
 
 Sources, Dossier, Evaluation and Review/publication also have human-review
 templates. Their **Review guidance** explains what the authorized person checks;

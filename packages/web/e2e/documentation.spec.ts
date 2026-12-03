@@ -74,6 +74,7 @@ test("Documentation is in the sidebar, opens the current section, and links to e
     "WeCom CLI installation",
     "Badger MCP setup",
     "Workflows",
+    "Install a published workflow",
     "Questionnaire",
     "Skills",
     "Runs",
@@ -104,18 +105,31 @@ test("Documentation is in the sidebar, opens the current section, and links to e
         guide.getByText(/Expand Source evidence with the chevron/u),
       ).toBeVisible();
       for (const [topic, instruction] of [
-        ["Plans", "Request plan draft"],
+        ["Workflow mapping", "Badger assigns the next map revision"],
+        ["Build and release", "queues the Package writer"],
+        ["Package", "Quick review uses one reviewer"],
+        [
+          "Working through package findings",
+          "carry verification marked due during a Run",
+        ],
         ["Workflow approvals and checks", "approvalRequirements"],
-        ["Proposal & initialization", "Replace Creator state"],
-        ["Package", "Regenerate package"],
         ["Lane reports and follow-up work", "Request revised draft"],
-        ["Evaluation", "results for any deferred lane concerns"],
+        ["Evaluation", "compiled runtime step"],
+        ["Review & publication", "Preview review approval"],
       ]) {
         await sections.getByRole("link", { name: topic, exact: true }).click();
         await expect(
           guide.getByText(instruction, { exact: false }),
         ).toBeVisible();
       }
+    }
+    if (name === "Install a published workflow") {
+      await expect(guide.locator("code")).toContainText(
+        "npm link -w packages/hosts -w packages/mcp",
+      );
+      await expect(guide).toContainText("Copy preview command");
+      await expect(guide).toContainText("commitCommands.powershell");
+      await expect(guide).toContainText("packageDirectory and packageHash");
     }
     if (name === "Skills") {
       await sections
@@ -249,7 +263,7 @@ for (const source of ["folder", "zip"] as const) {
       .getByRole("navigation", { name: "Guide sections" })
       .getByRole("link", { name: "Workflows", exact: true })
       .click();
-    await expect(guide).toContainText("Source study");
+    await expect(guide).toContainText("Workflow mapping");
     await guide
       .getByRole("button", { name: "Return to dashboard", exact: true })
       .click();

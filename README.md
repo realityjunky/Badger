@@ -193,7 +193,7 @@ roles read the workflow, while a Group's Members read its workflows through
 Group inheritance. Workflow roles apply only to their workflow and its versions.
 
 The Workflows page shows the catalog, links to workflow and version URLs, and
-renders each version's eight stage states from the service. An Engineer or
+shows each version’s mapping, build and release status. An Engineer or
 Administrator starts another version. Version frames preserve the name, goal,
 intent, and locale they began with; edits to the workflow affect future versions.
 Stale edits, version starts, and binding removals return conflicts with the
@@ -212,28 +212,21 @@ the future frame with `PATCH /workflows/:id`, and quote the workflow's
 `revision` in both edits and `POST /workflows/:id/versions`. Workflow roles use
 `POST /api/v1/bindings` with `scopeType: "workflow"` and the workflow ID as
 `scopeId`; removal quotes the binding's revision. Every write is audited.
-Sources and Source study advance through their records and human gates;
-clients cannot set stage states directly. The Questionnaire page stores
-free-text questions, reviewed publication rounds, private answer drafts,
-and submitted revisions (#46). Assigned people answer from My work; inboxes
-and open records update through a per-person event stream with polling as
-the fallback. Resolutions (#48), threads and concerns (#47), and the ledger
-with readiness (#49) build on these records. Engineers compose immutable
-dossier versions from the ledger (#50), and Workflow owners approve the exact
-hash. Changed facts or pinned evidence supersede approval and notify both
-roles. Plan versions (#58) and proposal approval with initialization (#59)
-follow the same pattern. Package generation (#60) requires the Engineer's
-confirmation and runs as a worker job against the approved proposal. The Package
-panel shows each file's owner and hash, bundled sources, and the Authoring plan.
-Authoring lanes and review votes (#61) are Agent drafting jobs in kernel dependency
-order; Engineers accept each result and confirm assembly. An Engineer then
-starts a sandboxed evaluation of the assembled package, and every report is
-kept (#62). The Workflow owner approves the exact package and confirms its
-publication (#63); Administrators have the same sign-off capability. Operators install published
-versions locally (#64) and run them through the Badger MCP, which mirrors each
-Run to the service (#65), and people answer Run gates in the dashboard (#66).
-The service flags Runs whose events do not match its records, and Operators
-recover them through their Agent (#67).
+The Engineer confirms source pins and works on **Workflow mapping** with an
+Agent or in the dashboard. One save can include several field and rule edits.
+**Build and release → Build candidate** freezes that map revision and queues a
+Package writer. Its handoff queues the independent Package reviewer. A passing
+review handoff assembles the package and automatically queues evaluation.
+Proof due during a Run stays with that action. The Workflow owner reviews the
+passing evaluation for the exact package hash, approves it, then confirms
+publication. The dashboard guide also covers earlier versions with separate
+Plan and lane approvals. [Workflow walkthrough](docs/dashboard-guide.md#build-from-a-workflow-map)
+
+In **Review & publication → Published versions**, **Install locally** supplies
+a preview command for the selected Agent host and scope. Run it on the target
+computer, inspect the paths and digest and confirm the local installation. The
+installed entry Skill explains how to start and recover a Run with Badger MCP
+or the bundled script adapter. [Installation and first Run](docs/dashboard-guide.md#install-and-start-the-published-workflow)
 
 ## Adding a workspace package
 
