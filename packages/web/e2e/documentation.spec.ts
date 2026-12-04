@@ -71,6 +71,7 @@ test("Documentation is in the sidebar, opens the current section, and links to e
   const sections = guide.getByRole("navigation", { name: "Guide sections" });
   for (const name of [
     "My work",
+    "Terminology",
     "WeCom CLI installation",
     "Badger MCP setup",
     "Workflows",
@@ -87,6 +88,23 @@ test("Documentation is in the sidebar, opens the current section, and links to e
     await expect(
       guide.getByRole("heading", { name, exact: true }),
     ).toBeVisible();
+    if (name === "Terminology") {
+      await expect(page).toHaveURL(/\?help=terminology$/);
+      for (const term of [
+        "Branch",
+        "Release audit (CQ)",
+        "Portable ontology (CQ)",
+        "Portable ontology with identification skipped (CQ)",
+        "Next route",
+        "Optional route",
+        "Bounded rework",
+      ]) {
+        await expect(
+          guide.locator("dt").getByText(term, { exact: true }),
+        ).toBeVisible();
+      }
+      continue;
+    }
     await expect(
       guide.getByRole("heading", { name: "Who can act", exact: true }),
     ).toBeVisible();
@@ -359,6 +377,13 @@ for (const theme of ["light", "dark"] as const) {
     ).toBeVisible();
     if (chinese) {
       const sections = guide.getByRole("navigation", { name: "指南章节" });
+      await sections.getByRole("link", { name: "术语", exact: true }).click();
+      await expect(
+        guide.getByRole("heading", { name: "术语", exact: true }),
+      ).toBeVisible();
+      await expect(
+        guide.locator("dt").getByText("发布版审计（CQ）", { exact: true }),
+      ).toBeVisible();
       await sections.getByRole("link", { name: "工作流", exact: true }).click();
       await sections.getByRole("link", { name: "通道报告与后续工作" }).click();
       await expect(guide.getByText(/DONE_WITH_CONCERNS 表示/u)).toBeVisible();

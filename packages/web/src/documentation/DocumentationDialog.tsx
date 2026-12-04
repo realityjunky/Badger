@@ -149,8 +149,23 @@ export function DocumentationDialog() {
               {t(section.title)}
             </h2>
             <p>{t(`documentation.${section.id}.purpose`)}</p>
-            <h3>{t("documentation.roles")}</h3>
-            <p>{t(`documentation.${section.id}.roles`)}</p>
+            {"definitions" in section ? (
+              <dl className="documentation-definitions">
+                {section.definitions.map(({ term, definition }) => (
+                  <div key={term}>
+                    <dt>
+                      <strong>{t(term)}</strong>
+                    </dt>
+                    <dd>{t(definition)}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <>
+                <h3>{t("documentation.roles")}</h3>
+                <p>{t(`documentation.${section.id}.roles`)}</p>
+              </>
+            )}
             {section.actions.length > 0 && (
               <>
                 <h3>
@@ -239,7 +254,7 @@ export function DocumentationDialog() {
                   {t("documentation.notifications.title")}
                 </h3>
                 <p>{t("documentation.notifications.purpose")}</p>
-                <dl className="documentation-effects">
+                <dl className="documentation-definitions">
                   {NOTIFICATION_EVENTS.map((event) => (
                     <div key={event}>
                       <dt>
@@ -263,7 +278,7 @@ export function DocumentationDialog() {
                 </h3>
                 <p>{t("documentation.effects.intro")}</p>
                 <p>{t("documentation.effects.combine")}</p>
-                <dl className="documentation-effects">
+                <dl className="documentation-definitions">
                   {effects.map((effect) => (
                     <div key={effect}>
                       <dt>
@@ -277,8 +292,12 @@ export function DocumentationDialog() {
                 <p>{t("documentation.effects.noScripts")}</p>
               </section>
             )}
-            <h3>{t("documentation.next")}</h3>
-            <p>{t(`documentation.${section.id}.next`)}</p>
+            {!("definitions" in section) && (
+              <>
+                <h3>{t("documentation.next")}</h3>
+                <p>{t(`documentation.${section.id}.next`)}</p>
+              </>
+            )}
             <aside className="documentation-note">
               <p>{t("documentation.signOff")}</p>
               <p>{t("documentation.intro")}</p>

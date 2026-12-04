@@ -179,6 +179,41 @@ export const documentationSections = [
     actions: ["documentation.my-work.inbox", "documentation.my-work.scope"],
   },
   {
+    id: "terminology",
+    title: "documentation.terminology.title",
+    actions: [],
+    definitions: [
+      {
+        term: "documentation.terminology.branch",
+        definition: "documentation.terminology.branch.definition",
+      },
+      {
+        term: "documentation.terminology.audit",
+        definition: "documentation.terminology.audit.definition",
+      },
+      {
+        term: "documentation.terminology.portable",
+        definition: "documentation.terminology.portable.definition",
+      },
+      {
+        term: "documentation.terminology.identification-skip",
+        definition: "documentation.terminology.identification-skip.definition",
+      },
+      {
+        term: "workingDossier.route.next",
+        definition: "documentation.terminology.next-route.definition",
+      },
+      {
+        term: "workingDossier.route.optional",
+        definition: "documentation.terminology.optional-route.definition",
+      },
+      {
+        term: "workingDossier.route.rework",
+        definition: "documentation.terminology.rework.definition",
+      },
+    ],
+  },
+  {
     id: "wecom-cli",
     title: "documentation.wecom-cli.title",
     ordered: true,
@@ -346,6 +381,7 @@ export const documentationSections = [
   id: string;
   title: MessageId;
   actions: readonly MessageId[];
+  definitions?: readonly { term: MessageId; definition: MessageId }[];
   ordered?: boolean;
   resources?: readonly { label: MessageId; href: string }[];
   subsections?: readonly {

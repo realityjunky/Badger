@@ -1055,17 +1055,17 @@ button.rail-link {
   margin: 0 12px 12px;
 }
 
-.documentation-effects > div {
+.documentation-definitions > div {
   padding-block: 12px;
   border-bottom: 1px solid var(--badger-color-border);
 }
 
-.documentation-effects dt code {
+.documentation-definitions dt code {
   display: inline-block;
   font-size: 0.9em;
 }
 
-.documentation-effects dd {
+.documentation-definitions dd {
   margin: 8px 0 0;
 }
 

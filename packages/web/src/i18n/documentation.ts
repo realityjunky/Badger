@@ -15,6 +15,28 @@ export const documentationEn = {
   "documentation.actions": "Important actions",
   "documentation.steps": "Setup steps",
   "documentation.resources": "Related links",
+  "documentation.terminology.title": "Terminology",
+  "documentation.terminology.purpose":
+    "Open Workflow mapping → Map → Routes and select an arrow to see what makes that path available.",
+  "documentation.terminology.branch": "Branch",
+  "documentation.terminology.branch.definition":
+    "A path a Run can take when it reaches a choice or a step with multiple outcomes. Each workflow defines its own paths. In Competency Questions Generation (CQ), the Engineer chooses a destination after the requirements have been reviewed.",
+  "documentation.terminology.audit": "Release audit (CQ)",
+  "documentation.terminology.audit.definition":
+    "Checks whether a selected Semantic Release contains the terms a question needs. For a question about which depots serve each delivery route, the audit checks for depots, delivery routes and the relationship between them. It reports coverage and gaps and identifies proposed entries in the Reference Workbook. Atomization, extraction, identification and refinement must all have run and received current approving reviews.",
+  "documentation.terminology.portable": "Portable ontology (CQ)",
+  "documentation.terminology.portable.definition":
+    "Uses the reviewed requirements to produce an OWL ontology candidate and its provenance. The route includes axiom drafting, independent question tests and approved offline checks. The result is a set of files you can inspect outside the ontology store.",
+  "documentation.terminology.identification-skip":
+    "Portable ontology with identification skipped (CQ)",
+  "documentation.terminology.identification-skip.definition":
+    "If the Engineer authorizes skipping term identification, refinement uses the reviewed extraction results directly. The Run can still produce a portable ontology.",
+  "documentation.terminology.next-route.definition":
+    "Shows where a Run moves in the normal sequence after a step finishes with the indicated outcome.",
+  "documentation.terminology.optional-route.definition":
+    "Shows a path that becomes available after a specific decision or verified outcome. The CQ map shows the audit and portable ontology choices as optional routes from the destination decision.",
+  "documentation.terminology.rework.definition":
+    "Returns to an earlier step in the same Run and opens a new Attempt. For example, if the CQ atomization review finds that a split changed a question's meaning, the Engineer can authorize a return with a specific correction. CQ allows one return per destination per Run across its review and correction routes.",
   "documentation.nodeDownload": "Download Node.js LTS",
   "documentation.wecom-cli.title": "WeCom CLI installation",
   "documentation.wecom-cli.purpose":
@@ -387,6 +409,28 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.actions": "主要操作",
   "documentation.steps": "设置步骤",
   "documentation.resources": "相关链接",
+  "documentation.terminology.title": "术语",
+  "documentation.terminology.purpose":
+    "打开“工作流映射 → 流程图 → 路线”，选择一条箭头即可查看该路线的启用条件。",
+  "documentation.terminology.branch": "分支",
+  "documentation.terminology.branch.definition":
+    "运行遇到选择或可能产生多种结果的步骤时，可以走的路径。每个工作流都定义自己的路径。在能力问题生成（CQ）工作流中，工程师在需求通过审查后选择去向。",
+  "documentation.terminology.audit": "发布版审计（CQ）",
+  "documentation.terminology.audit.definition":
+    "检查选定的语义发布版是否包含回答问题所需的术语。例如，要回答每条配送路线由哪些配送站服务，就检查配送站、配送路线和两者的服务关系。审计报告列出覆盖情况与缺口，并标明参考工作簿中的提议条目。问题拆分、术语提取、术语识别和需求细化四个步骤都须已执行，且各自拥有针对当前结果的通过审查结论。",
+  "documentation.terminology.portable": "可移植本体（CQ）",
+  "documentation.terminology.portable.definition":
+    "根据已审查的需求生成 OWL 本体候选和溯源记录。这条路线包括公理起草、独立问题测试和经批准的离线检查。生成的文件可以在本体存储之外查阅。",
+  "documentation.terminology.identification-skip":
+    "跳过术语识别的可移植本体路线（CQ）",
+  "documentation.terminology.identification-skip.definition":
+    "工程师授权跳过术语识别后，需求细化直接使用已审查的术语提取结果。这次运行仍可生成可移植本体。",
+  "documentation.terminology.next-route.definition":
+    "当前步骤产生所示结果后，运行按正常顺序继续前往的路径。",
+  "documentation.terminology.optional-route.definition":
+    "有了特定决定或经过验证的结果后才可走的路径。CQ 流程图将去向决定中的发布版审计和可移植本体选项都显示为可选路线。",
+  "documentation.terminology.rework.definition":
+    "在同一次运行中返回较早的步骤，并开启一次新的尝试。例如，问题拆分审查发现拆分改变了原问题的含义时，工程师可指定修正范围并授权返回。CQ 的审查与纠正路线共用返工额度，每次运行对每个返回目标最多授权一次。",
   "documentation.nodeDownload": "下载 Node.js LTS",
   "documentation.wecom-cli.title": "企业微信 CLI 安装",
   "documentation.wecom-cli.purpose":
