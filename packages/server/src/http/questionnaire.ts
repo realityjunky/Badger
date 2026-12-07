@@ -1,4 +1,4 @@
-import { readFindings, findingConversation } from "../findings.js";
+import { readManualFindingQuestions } from "../findings.js";
 import {
   parseResolution,
   resolutionPreview,
@@ -270,6 +270,10 @@ export async function handleQuestionnaire(
       allow: methods,
     });
   const reads = method === "GET" || method === "HEAD";
+  const includeSuggestions =
+    url.searchParams.get("includeSuggestions") !== "false";
+  const readWorkflowSnapshot =
+    reads && !skillRequest && !resource && !includeSuggestions;
   let body: Record<string, unknown> = {};
   if (!reads) {
     const parsed = await readJsonBody(
@@ -286,6 +290,10 @@ export async function handleQuestionnaire(
   }
   const result = await database
     .transaction(async (tx) => {
+      if (readWorkflowSnapshot)
+        await tx.exec(
+          "set transaction isolation level repeatable read read only",
+        );
       if (skillRequest && action === "attachments") await lockBlobStore(tx);
       const newRound = resource === "rounds" && id === null;
       const resolution =
@@ -348,6 +356,7 @@ export async function handleQuestionnaire(
       const workflowId = ownerId;
       if (
         !skillRequest &&
+        !readWorkflowSnapshot &&
         (!reads ||
           !resource ||
           ["ledger", "inferences", "assumptions", "attachments"].includes(
@@ -569,13 +578,9 @@ export async function handleQuestionnaire(
             ...records,
             workflow,
             version: (await withVersionLabels(tx, [version!]))[0],
-            manualFindingQuestions:
-              compose &&
-              (await findingConversation(tx, versionId)).some(
-                (entry) => entry.action === "defer",
-              )
-                ? (await readFindings(tx, versionId)).manualQuestions
-                : [],
+            manualFindingQuestions: compose
+              ? await readManualFindingQuestions(tx, versionId)
+              : [],
             settings: await readSettings(tx, workflowId),
             pins: await listWorkflowPins(tx, versionId),
             assignees: assignees.rows.map((a) => ({
@@ -585,8 +590,7 @@ export async function handleQuestionnaire(
             })),
             concerns: await readConcerns(tx, versionId),
             suggestions:
-              url.searchParams.get("includeSuggestions") !== "false" &&
-              (compose || capabilities.reviewSuggestions)
+              includeSuggestions && (compose || capabilities.reviewSuggestions)
                 ? (
                     await reconcileDraftingJobs(
                       tx,

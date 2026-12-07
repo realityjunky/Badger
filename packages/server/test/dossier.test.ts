@@ -880,9 +880,15 @@ async function runMappedBuild(
           secret,
         );
         expect((await status()).findings[0].interaction).toBe("manual");
+        const manualQuestions = (await call(base + "/questionnaire"))
+          .manualFindingQuestions;
+        expect(manualQuestions).toMatchObject([
+          { question: problem, findingId: issue.id },
+        ]);
         expect(
-          (await call(base + "/questionnaire")).manualFindingQuestions,
-        ).toMatchObject([{ question: problem, findingId: issue.id }]);
+          (await call(base + "/questionnaire?includeSuggestions=false"))
+            .manualFindingQuestions,
+        ).toEqual(manualQuestions);
         expect((await call(base + "/package")).package.status).toBe("current");
         const ask = async () =>
           call(findingsPath, "POST", {

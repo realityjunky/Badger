@@ -305,6 +305,81 @@ export async function findingConversation(tx: Queryable, versionId: string) {
   ).rows;
 }
 
+async function readFindingQuestions(tx: Queryable, versionId: string) {
+  return (
+    await tx.query<{
+      findingId: string;
+      roundId: string;
+      questionId: string;
+      workRevision: number;
+      state: string;
+    }>(
+      `select e.finding_id as "findingId",e.payload->>'roundId' as "roundId",e.payload->>'questionId' as "questionId",(e.payload->>'workRevision')::int as "workRevision",q.state
+     from finding_events e join questions q on q.id=e.payload->>'questionId' join authoring_findings f on f.id=e.finding_id where f.workflow_version_id=$1 and e.kind='question-drafted' order by e.created_at,e.id`,
+      [versionId],
+    )
+  ).rows;
+}
+
+type FindingRevision = Pick<FindingRow, "id" | "dismissal" | "work_revision">;
+
+function manualFindingQuestions(
+  findings: FindingRevision[],
+  conversation: Awaited<ReturnType<typeof findingConversation>>,
+  questions: Awaited<ReturnType<typeof readFindingQuestions>>,
+) {
+  const responses = new Map<string, (typeof conversation)[number]>();
+  for (const entry of conversation) {
+    if (entry.action !== "instruct")
+      responses.set(
+        canonicalHash([entry.findingId, entry.workRevision, entry.question]),
+        entry,
+      );
+  }
+  return [...responses.values()].flatMap((entry) => {
+    if (
+      entry.action !== "defer" ||
+      !findings.some(
+        (finding) =>
+          finding.id === entry.findingId &&
+          !finding.dismissal &&
+          finding.work_revision === entry.workRevision,
+      )
+    )
+      return [];
+    const question = questions.find(
+      (question) =>
+        question.findingId === entry.findingId &&
+        question.workRevision === entry.workRevision,
+    );
+    if (
+      question &&
+      ["confirmed", "withdrawn", "deferred", "followed-up"].includes(
+        question.state,
+      )
+    )
+      return [];
+    return [{ ...entry, questionId: question?.questionId ?? null }];
+  });
+}
+
+export async function readManualFindingQuestions(
+  tx: Queryable,
+  versionId: string,
+) {
+  const conversation = await findingConversation(tx, versionId);
+  if (!conversation.some(({ action }) => action === "defer")) return [];
+  const findings = await tx.query<FindingRevision>(
+    "select id, dismissal, work_revision from authoring_findings where workflow_version_id = $1",
+    [versionId],
+  );
+  return manualFindingQuestions(
+    findings.rows,
+    conversation,
+    await readFindingQuestions(tx, versionId),
+  );
+}
+
 export function mapChatAnswers(
   history: Awaited<ReturnType<typeof findingConversation>>,
   pinsHash: string,
@@ -444,53 +519,13 @@ export async function readFindings(tx: Queryable, versionId: string) {
       }),
     };
   });
-  const questions = (
-    await tx.query<{
-      findingId: string;
-      roundId: string;
-      questionId: string;
-      workRevision: number;
-      state: string;
-    }>(
-      `select e.finding_id as "findingId",e.payload->>'roundId' as "roundId",e.payload->>'questionId' as "questionId",(e.payload->>'workRevision')::int as "workRevision",q.state
-     from finding_events e join questions q on q.id=e.payload->>'questionId' join authoring_findings f on f.id=e.finding_id where f.workflow_version_id=$1 and e.kind='question-drafted' order by e.created_at,e.id`,
-      [versionId],
-    )
-  ).rows;
+  const questions = await readFindingQuestions(tx, versionId);
   const conversation = await findingConversation(tx, versionId);
-  const responses = new Map<string, (typeof conversation)[number]>();
-  for (const entry of conversation) {
-    if (entry.action !== "instruct")
-      responses.set(
-        canonicalHash([entry.findingId, entry.workRevision, entry.question]),
-        entry,
-      );
-  }
-  const manualQuestions = [...responses.values()].flatMap((entry) => {
-    if (
-      entry.action !== "defer" ||
-      !items.some(
-        (item) =>
-          item.id === entry.findingId &&
-          !item.dismissal &&
-          item.work_revision === entry.workRevision,
-      )
-    )
-      return [];
-    const question = questions.find(
-      (question) =>
-        question.findingId === entry.findingId &&
-        question.workRevision === entry.workRevision,
-    );
-    if (
-      question &&
-      ["confirmed", "withdrawn", "deferred", "followed-up"].includes(
-        question.state,
-      )
-    )
-      return [];
-    return [{ ...entry, questionId: question?.questionId ?? null }];
-  });
+  const manualQuestions = manualFindingQuestions(
+    findings,
+    conversation,
+    questions,
+  );
   const hash = canonicalHash({
     package: inputs.pkg?.id,
     findings: items.map((row) => [
