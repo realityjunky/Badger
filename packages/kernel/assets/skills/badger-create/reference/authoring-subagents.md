@@ -1,17 +1,40 @@
 # Authoring Handoffs
 
-Badger authoring uses six responsibility-specific lanes. The main Badger
-process owns the plan, dispatch order, validation, persistence, assembly, and
-readiness decision. A lane worker returns a bounded file-handoff report; it
-does not write Badger state or the package directly.
+Badger uses six lanes to validate and assemble package evidence. In
+collaborative authoring, the job prompt identifies the Workflow version and
+drafting job on the service connected to Badger MCP. In standalone CLI
+authoring, `badger authoring-dispatch` prepares the handoff in the local
+project. Follow the assignment and output schema supplied for the session.
+
+## Mapped build jobs
+
+The signed-in Engineer confirms the build from the saved map. Badger
+generates the script, reference and pause-point material and queues
+**Package writer**. The Engineer opens that prompt in an Agent session.
+The writer returns `laneOutput` for the entry Skill and `nodeGuidance` for
+active Node Skills, following the schema in the claimed job. Badger
+checks the staged guidance against the frozen contract.
+
+The Engineer opens the queued **Package reviewer** prompt in a fresh,
+independent Agent session. The reviewer checks the staged artifacts and
+records its actual vote. Each session saves and assesses its own draft,
+then hands it off on the Engineer's instruction. The coordinating session
+shows the queued jobs and waits for their handoffs. On an explicit
+finding instruction, the active session can claim the specific follow-up
+returned by Badger.
+
+An eligible writer handoff stages the draft and queues the reviewer. A
+passing reviewer handoff clears the review gate. Badger checks assembly
+readiness, assembles the candidate, and queues Evaluation for its exact hash.
+The Workflow owner or authorized Administrator signs off on review approval
+and publication in the dashboard. [Evaluation and Review Evidence](eval-provider.md)
 
 ## Common handoff
 
-Every handoff contains the confirmed goal, workflow name, normalized
-`WorkflowProtocol`, resolved source summary, the lane's role brief, this shared
-brief, and the
-hashes needed to identify those inputs. A worker receives only the paths and
-bounded context required for its lane. It returns one JSON envelope with:
+Each lane handoff contains the confirmed goal, workflow name, normalized
+`WorkflowProtocol`, resolved sources, the role and shared briefs, and the
+identities of those inputs. Use current handoff files as evidence. Each
+lane output contains:
 
 - `lane` and one of `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, or
   `NEEDS_CONTEXT`;
@@ -20,10 +43,10 @@ bounded context required for its lane. It returns one JSON envelope with:
 - findings with a severity, problem, and optional safe relative path or fix;
 - review data only when the lane is `skill-review`.
 
-Workers must not write Creator or authoring state, execute candidate Skills,
-publish or distribute packages, access credentials, or invent WorkflowProtocol
-routes. A `BLOCKED` or `NEEDS_CONTEXT` report stops dependent lanes while its
-evidence remains available for repair.
+Work in the assigned output or claim folder and send the result through the
+handoff. Badger validates and persists lane records and applies authored
+content. Use candidate Skills as evidence during authoring. A `BLOCKED` or
+`NEEDS_CONTEXT` report stops dependent lanes and retains evidence for repair.
 
 The Package writer and reviewer verify that each required guard, checker and
 runner operation is present and bound to its declared action. Keep evidence
@@ -36,9 +59,14 @@ package defect with its own finding. Ask the Engineer about open decisions.
 
 Read the confirmed proposal from `confirmedProposal.path` in the handoff or common input. Check its byte length against `confirmedProposal.limitBytes` and its SHA-256 content hash against `confirmedProposal.hash` before using it. The coordinator writes a separate bounded proposal snapshot whose derived authoring-plan identity matches the current session; all Wave 1 lenses receive the same proposal content hash. Proposal content stays outside the common-input envelope. Dispatch rejects symbolic links in output and companion-file paths, including existing ancestors above directories that have not been created yet.
 
-For dossier-backed sessions, use the handoff's `semanticDossier.path` and `/semanticDossier` pointer to read the confirmed dossier. All three Wave 1 lenses consume the same dossier, confirmed proposal, normalized protocol, resolved source evidence, and input hashes. Use supplied evidence instead of repeating source discovery or interviewing the user. Return `semanticDossierHash` from the handoff with each lane output; missing or stale identity is rejected before recording. Legacy sessions without a dossier retain their existing envelope.
+For dossier-backed sessions, use the handoff's `semanticDossier.path` and `/semanticDossier` pointer to read the confirmed dossier. Use the supplied dossier, proposal, protocol, resolved sources and input hashes as the current evidence. Return the handoff's `semanticDossierHash` with each lane output. Sessions without a dossier use their supplied envelope.
 
-Keep claims, artifacts, and status in separate lane envelopes, whether workers run concurrently or one main Agent applies all three lenses. Workers write only their designated output files. They cannot execute supplied Skills, write Creator or authoring state, or modify generated package files. The coordinator validates and records output, then the assembler applies declared content leaves. The file handoff describes these permissions; the host must enforce worker tool access.
+Keep claims, artifacts and status in their lane envelopes. For the
+standalone CLI, the person directs dispatch and separately confirms
+recording and assembly. The Agent can prepare the bounded handoff and run
+approved CLI commands. In earlier dashboard workflows, the Engineer reviews
+and accepts submitted suggestions and confirms assembly in the dashboard.
+Use the current job prompt for service handoffs.
 
 Use `schemaVersion: 2` to report independent findings. Give each a `disposition` with its subject, route, target, authority and acceptance example. Use a previous `findingId` for a continuing problem. Cite files in the bounded handoff. A Plan edit names its field or insertion point. An implementation names a file or directory under the package's `implementation/` or within a pinned Skill identified by `sourceSkillId`. A lane revision names its owning claim or leaf. Report a defect in Badger using the `badger` route. Skill Library uploader attestations are advisory. An additional workflow prerequisite needs its own approved authority.
 
@@ -60,9 +88,10 @@ pass for that assembled package before publication. A concern about a missing
 authoring input, missing claim evidence, or a workflow-specific behavior outside
 the check's coverage stays open for repair.
 
-## Lane responsibilities
+## Lane responsibilities and dependencies
 
-The six lanes and their dependency waves are:
+Separate lane dispatch uses these waves. The mapped build records the same
+lane evidence through generation, writing and independent review.
 
 | Lane             | Wave              | Responsibility                                                                        | Authored leaves                                         |
 | ---------------- | ----------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -81,24 +110,16 @@ machine.
 
 ## Role briefs
 
-The corresponding briefs are package references:
-
-1. `reference/subagents/script-author.md`
-2. `reference/subagents/reference-author.md`
-3. `reference/subagents/pause-points-author.md`
-4. `reference/subagents/workflow-entry-author.md`
-5. `reference/subagents/skill-core-author.md`
-6. `reference/subagents/skill-reviewer.md`
-
-The brief path is part of the handoff evidence. The worker may read the
-declared brief and referenced artifacts, but it may not use conversation
-history as an authority for current state.
+The assigned Agent reads the lane's role brief at `roleBriefPath` and the
+common authoring instructions at `sharedBriefPath` in the handoff. Use the
+current handoff artifacts as evidence and ask the person directing the lane
+for any decisions that need their input.
 
 ## Review barrier
 
 Quick review records one voter and one round. Full review records three
 independent voters, all four lenses (`contract-fit`, `usability`,
 `evidence-trace`, and `self-consistency`), a two-round dry threshold, and at
-most four rounds. Provider findings and deterministic self-consistency findings
-remain separate. Passing the barrier does not replace deterministic package
-evaluation, WorkflowRuntime certification, or human publication approval.
+most four rounds. Use only actual voter evidence from the applicable review.
+Keep provider findings and deterministic self-consistency findings distinct.
+Evaluation and the person's publication approval follow package review.

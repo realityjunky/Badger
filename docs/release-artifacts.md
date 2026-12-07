@@ -470,29 +470,28 @@ the image behind a proxy.
 
 ## Package-facing artifacts
 
-The installed Agent entrypoints are `assets/skills/badger-create/SKILL.md` and
-`assets/skills/badger-workflow-questionnaire/SKILL.md`. The latter's source
-study is beside it. `badger guide` is read-only and reports first-use,
-`FactoryPlan`, and resumable Creator state; explicit confirmation remains
-required before proposal, initialization, generation, publication, or
-distribution.
+The packaged Agent entrypoints are `assets/skills/badger-create/SKILL.md` and
+`assets/skills/badger-workflow-questionnaire/SKILL.md`. For collaborative
+authoring, Badger MCP and the dashboard work with the same Workflow version
+in the service. The Engineer confirms the mapped build and opens the writer
+and independent reviewer prompts. The Workflow owner or Administrator
+approves and publishes in the dashboard. Standalone CLI authoring uses a local
+project and works independently of MCP. `badger guide` reports first use,
+supplied FactoryPlans and resumable Creator state. The CLI follows the
+person's explicit confirmations for local authoring and release.
 
 The `badger-create` reference set is:
 
 - `reference/authoring-protocol.json` — lane DAG, claims, review settings, deterministic backbone, and authored leaves;
-- `reference/authoring-subagents.md` — bounded role handoffs and dependency waves;
-- `reference/bundle-authoring.md` — scaffold, assembly, content leaves, and upgrades;
-- `reference/authored-zone-example.md` — substantive Decision Core and Node Guidance;
-- `reference/eval-provider.md` — authoring review, runtime evaluation, certification, and publication approval;
+- `reference/authoring-subagents.md` describes mapped jobs, lane handoffs and dependency waves.
+- `reference/bundle-authoring.md` covers standalone scaffold, assembly, content leaves and upgrades.
+- `reference/authored-zone-example.md` illustrates substantive Decision Core and Node Guidance.
+- `reference/eval-provider.md` describes package review, server and CLI evaluation, certification, and human publication approval.
 - `reference/package-inventory.example.json` — safe relative-path ownership example.
 
-The `badger-workflow-questionnaire` reference set is:
-
-- `reference/semantic-dossier.md` — the version 2 dossier envelope, five-part
-  fact ledger, `interfaces` topic, deferred-question resolutions, fact
-  provenance, and the one goal shared with the plan;
-- `reference/source-study.md` — the questionnaire's elicitation pattern and
-  Badger's explicit-source adaptation.
+For standalone discovery, `badger-workflow-questionnaire` includes
+`reference/semantic-dossier.md`, which defines the version 2 dossier envelope,
+ledger, `interfaces` topic, deferrals and fact provenance.
 
 ## Generated package
 

@@ -6,7 +6,7 @@ recovery. Represent required Skill Calls as explicit obligations and keep
 guidance consistent with the declared protocol and runtime contract.
 Preserve the generated Runtime Access section. Guidance follows its mode:
 prefer Badger MCP Run tools when available, use scripts on hosts without MCP,
-and send MCP gate answers to the signed-in person through the dashboard link.
+and give eligible signed-in people the dashboard link to answer MCP gates.
 
 Return one artifact per active Node and one `skill-core:node-skill:<id>` claim
 per active Node. Do not edit deterministic bindings or execute source Skills.
@@ -16,4 +16,5 @@ path from the frozen workflow. New mapped MCP writer drafts start with those
 references in `result.json`. Keep them in that Node's Guidance and write
 the domain steps around them. The Run supplies the actual versions, digests,
 operator Decisions and receipts. Resolve writer preflight findings on the
-indicated Node before handing the draft to the reviewer.
+indicated Node and hand off on the Engineer's instruction. Badger then
+queues the independent reviewer job for the Engineer to open.

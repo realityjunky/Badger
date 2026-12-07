@@ -13,8 +13,8 @@ declared authored sections.
    Node, pending action, revision, and package identity.
 2. Compare the user's request with the declared Node responsibility. If the
    request belongs to a later Node, explain the dependency and keep the current
-   Node active. If it corrects an earlier result, record the correction through
-   the runtime contract rather than skipping to a later Node.
+   Node active. If the request concerns an earlier result, follow the current
+   Run's declared rework path and obtain any decision it requires.
 3. If the continuation and the user's context disagree, trust the persisted
    package and Run evidence first. Ask a question only when two declared
    choices change scope, behavior, accepted risk, or an irreversible outcome.
@@ -67,6 +67,8 @@ next declared transition.
 ### Recovery
 
 After interruption, call the runtime recovery operation and inspect its
-continuation. Do not repeat external work automatically. If the runtime
-returns `await-user`, present the persisted declared choices. If it returns
-`blocked`, report the finding and required action without inventing a bypass.
+continuation before resuming external work. If the runtime returns
+`await-user`, present its declared choices and scope to the eligible person.
+Give them the dashboard link in a connected Run. In script mode, submit the
+local decision after the person confirms their choice. If the runtime
+returns `blocked`, report the finding and follow its declared recovery path.

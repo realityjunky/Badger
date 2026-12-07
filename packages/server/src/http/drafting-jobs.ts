@@ -479,7 +479,7 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
         return conflict(
           "Only queued jobs or unclaimed suggestions can be dispatched to an Agent",
         );
-      return { status: 200, value: draftingJobPrompt(job) };
+      return { status: 200, value: await draftingJobPrompt(tx, job) };
     }
     if (action === "review") {
       if (!isQuestionnaireDraftingJob(job))
@@ -606,7 +606,8 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
           })),
           files,
           assessment: await assessDraft(tx, claimed, actor, input.blobs),
-          instructions: draftingJobPrompt(claimed, "claimed").prompt,
+          instructions: (await draftingJobPrompt(tx, claimed, "claimed"))
+            .prompt,
         },
       };
     }

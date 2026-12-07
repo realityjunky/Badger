@@ -1,236 +1,63 @@
 ---
 name: badger-create
-description: Create or upgrade a workflow Skill through standalone Badger using explicitly supplied Skill sources and a confirmed multi-exchange FactoryPlan.
+description: Create or upgrade a Workflow in the Badger service or build a local workflow package with the badger CLI.
 disable-model-invocation: true
 ---
 
 # Badger Creator
 
-This is the package-facing `/badger-create` Skill. It is an Agent-first
-authoring coordinator for the standalone Badger factory. The Agent turns a
-user's goal, explicitly supplied Skill evidence, and a confirmed FactoryPlan
-into a deterministic `workflow-kernel` package. The executable remains the
-`badger` CLI.
+## Choose the authoring path
 
-Badger-create owns semantic discovery, source interpretation, question
-selection, plan presentation, and the handoff to read-only or write-gated
-CLI commands. It does not execute source Skills, their scripts, biological
-tools, external providers, or generated workflow actions.
+With `/badger-create`, choose by where the user wants Badger to keep the authoring records.
 
-## First-use and resume
+- **Collaborative authoring** builds a Workflow version in the Badger service. The service stores the pinned Skill versions, Workflow map, drafting jobs, approvals and publication. Use the dashboard link or copied Badger prompt to identify the Workflow and version. Badger MCP connects the Agent to the deployment that serves that dashboard for authorized reads, draft saves and job handoffs. People use the web dashboard for confirmations and sign-off.
+- **Standalone CLI authoring** builds a package in a local project directory. The FactoryPlan is a local JSON file and the `badger` CLI keeps Creator state, drafts and publication files under the project's `.badger/` directory. This path works independently of a Badger service or MCP connection. The person confirms local actions before the Agent passes `--confirm`.
 
-Always begin with the read-only context command:
+Use the selected Workflow version or local project as the target even when both tools are available. If the user supplies both and the intended target is unclear, confirm which one to update before changing authoring state.
 
-```bash
-badger guide --project <dir> --json
-```
+## Collaborative authoring
 
-Use `--plan <file>` when a FactoryPlan already exists as a file but has not
-yet initialized Creator state. The guide reports `firstUse`, `factoryPlans`,
-and `resumable` Creator state without mutating the project.
+For earlier service versions with separate authoring stages, guide the responsible person through the current stage's acceptances, approvals and confirmations. [Earlier authoring stages](https://github.com/realityjunky/Badger/blob/main/docs/dashboard-guide.md#earlier-authoring-history)
 
-- When `firstUse` is `true` and `questionnaire.mode` is
-  `automatic-first-use`, immediately start
-  `/badger-workflow-questionnaire`. This is the automatic first-use path for
-  a project with no existing FactoryPlan or resumable Creator flow.
-- When `factoryPlans` or `resumable` contains an existing context,
-  `questionnaire.mode` is `manual-refinement`; preserve it.
-  Do not silently start over, replace a plan, or discard an authoring session.
-  The user may explicitly invoke `/badger-workflow-questionnaire` to refine or
-  repair that context; identify the existing plan and state in the handoff.
-- A questionnaire refinement is discovery, not Creator initialization. Keep
-  FactoryPlan confirmation, proposal review, `badger init --confirm`, and
-  `badger generate --confirm` as separate gates.
+The **Engineer** is the person assigned in Badger to build this workflow. They choose and confirm source Skill versions, resolve design questions, and direct drafting and evaluation. The **Workflow owner** approves the evaluated package and confirms publication. The **Operator** installs and runs a publication. Use the selected Workflow's permissions to identify the person for each action. [Dashboard roles](https://github.com/realityjunky/Badger/blob/main/docs/dashboard-guide.md#know-who-performs-each-action)
 
-## Closed-world source workflow
+The **Badger MCP `engineer` profile** gives the Agent tools to read the map, save instructed changes, and work on assigned drafting jobs. The connection uses the deployment URL and a personal access token with `engineer` scope and access to the selected Workflow. Use `whoami` to verify the account when needed. If the tools are unavailable, direct the Engineer to **Settings → Personal access tokens → Connect your Agent** on the selected deployment and resume that Workflow when connected. [Badger MCP setup and tools](https://github.com/realityjunky/Badger/blob/main/packages/mcp/README.md#engineer-drafting)
 
-Every Skill used by the workflow must be supplied as exactly one declaration in
-the FactoryPlan `skillSources` array. A declaration is a Skill name and a
-project-relative location, or an absolute location inside the project or a
-registered source root. Never infer a Skill from a default, ambient,
-home-directory, or platform directory.
+### Assignment and sign-off
 
-1. Establish the project root and the `new-skill` or `upgrade-existing` intent.
-2. Ask for each source Skill's name and location. Run the source check with
-   `badger source-check --skill <name=location> --json` (`candidates` is kept
-   as an alias), repeating `--skill` for every source or using an explicit
-   source manifest. An absolute location outside the project needs a root
-   the host registers with `--source-root` or `BADGER_SOURCE_ROOTS`. A plan or
-   manifest cannot register roots, so use only the roots the user names, and
-   pass the same roots to every later command.
-3. Review each source's canonical path, frontmatter description, full file
-   inventory with hashes, ignored files, script side effects, and identity
-   hash. Read the workflow manual and every explicitly supplied Skill file
-   before asking semantic questions.
-4. Start or continue `/badger-workflow-questionnaire` according to the
-   first-use and resume result. Let it conduct as many exchanges as needed.
-5. Author a complete FactoryPlan with explicit sources, workflow semantics,
-   and upgrade-source identity where applicable.
+While coordinating the workflow, read its current state and point the Engineer to the next action or queued job. The Engineer chooses when and where to start each drafting session. Treat the Engineer's copied prompt or explicit instruction naming the job as the assignment for this session. Claim that job's current revision. An active drafting session can take a finding-directed follow-up on the Engineer's instruction as described under **Resolve findings**.
 
-The source check is read-only. Its identity hash and inventory cover every
-file, configuration included, except a fixed list of operating-system
-metadata, editor state, and interpreter cache files, which it lists by path
-under `ignored`. A script's side effects come from the source manifest or the
-plan's `skillSources` (`none`, `local-writes`, `network`,
-`scheduler-submission`, `installs`, or a list of them); an undeclared script
-is reported as undeclared. It never executes scripts, writes Creator
-state, writes the questionnaire handoff, copies a source package, publishes,
-distributes, or accesses credentials.
+In an assigned drafting session, work against the current claim, schema and pinned inputs. Read `job_assessment` on claim and after each instructed draft save with `submit_job`. Discuss open decisions with the Engineer. Use `finish_job` with the ready assessment hash when the Engineer asks to hand off.
 
-## Multi-exchange authoring
+At a dashboard decision, give the authorized person the review link and let them confirm the exact scope themselves. This applies to approvals, publishing, accepting or discarding suggestions, signing off facts, acknowledging or disputing restatements, and answering Run gates. [Human sign-off](https://github.com/realityjunky/Badger/blob/main/docs/adr/0005-agents-draft-people-sign-off.md) · [Drafting assessment](https://github.com/realityjunky/Badger/blob/main/docs/adr/0059-interactive-drafting-assessment.md)
 
-The questionnaire is progressive. It asks only after the workflow manual and
-all supplied Skill evidence have been read, then prioritizes unresolved or
-contradictory fields. After every exchange, show a concise ledger with these
-separate categories:
+### Authoring stages
 
-- **Confirmed user facts** — facts and decisions stated or confirmed by the
-  workflow owner.
-- **Source-derived facts** — facts read from the workflow manual or supplied
-  Skill files, references, scripts, and hashes.
-- **Agent inferences** — proposed design choices made to connect the facts;
-  label each one and ask the user to confirm it.
-- **Unresolved assumptions** — unknowns that must not be presented as facts.
-- **Remaining questions** — the next questions needed for a valid plan.
+1. **Select the Workflow and confirm Sources.** Identify the Group, Workflow and version. For a new Workflow, help prepare its name, goal, intent and language for the Group lead or Administrator to create it in the dashboard. For a new version, direct the Engineer to create or choose it. A contributor with Skill Library upload rights adds missing source Skills. The signed-in Engineer pins the intended versions in **Sources**. Badger checks the pins, and the Engineer reviews the result and confirms that set. A changed pin triggers another check and confirmation. The Agent can read the pinned files and relevant helpers as evidence. [Sources and roles](https://github.com/realityjunky/Badger/blob/main/packages/web/src/i18n/documentation.ts#L109)
+2. **Agree on the Workflow map.** The Engineer uses **Workflow mapping → Map → Copy prompt** to direct an Agent session. In the assigned session, review the Nodes, Required Skill Calls, artifact handoffs, routes, decisions, checks and recovery against the pinned evidence. Preview proposed changes and save the selected fields and executable rules on instruction. Use `badger-workflow-questionnaire` for chat decisions, formal Questions and answer provenance. The Engineer owns the workflow choices and signs off on formal resolutions in the dashboard. [Workflow mapping](https://github.com/realityjunky/Badger/blob/main/docs/dashboard-guide.md#build-from-a-workflow-map)
+3. **Confirm the build in the dashboard.** The Agent surfaces map blockers and helps the Engineer review the proposed inputs. The signed-in Engineer opens **Build and release → Build candidate**, inspects **Plan preview** and confirms. Badger compiles the FactoryPlan from the map, freezes the revision, checked pins and working implementation, generates the scaffold, and queues the writer. Use **Build history** to inspect the frozen inputs. [Build contract](https://github.com/realityjunky/Badger/blob/main/docs/adr/0058-workflow-mapping-and-release.md)
+4. **Draft the package.** The Engineer copies the queued **Package writer** prompt into an Agent session they open for that job. The coordinating session points to the job and waits for its handoff. The assigned writer supplies entry and Node guidance against the frozen contract. Badger supplies the generated scripts, references, decision points and recovery guide. When the Engineer instructs the writer to hand off and its draft passes validation, Badger stages it and queues the reviewer.
+5. **Review, assemble and evaluate.** The Engineer copies the queued **Package reviewer** prompt into a fresh, independent Agent session. The coordinating session waits for its handoff. The reviewer checks the staged files and records a vote on whether assembly and evaluation can proceed. The Engineer instructs that session when to hand off. When the review and assembly gates pass, Badger assembles the candidate and queues Evaluation. A server worker evaluates that exact package hash. The Agent can read progress, readiness and the report through **Build and release → Evaluation** or `evaluation_status`. The signed-in Engineer confirms any separately requested evaluation from the Evaluation page. [Evaluation and Review Evidence](reference/eval-provider.md)
+6. **Approve and publish the candidate.** The Agent presents the matching Evaluation report, exact package hash, readiness and remaining Run obligations. The signed-in Workflow owner or Administrator reviews the evaluated candidate and confirms **Preview review approval**. They separately review **Preview publication** and confirm publication. A Run obligation is collected from the runner or the authorized person at the action that requires it. [Package approval and publication](https://github.com/realityjunky/Badger/blob/main/docs/adr/0038-workflow-owner-review-and-publication.md)
+7. **Hand off requested installation.** The Operator selects **Published versions → Install locally**, then opens the copied prompt on the Run computer. The assigned Agent prepares the installation. The Operator reviews the local destination and confirms through the private form. Use the installed entry Skill for Run work. [Local installation and Runs](https://github.com/realityjunky/Badger/blob/main/docs/dashboard-guide.md#install-and-start-the-published-workflow)
 
-Continue exchanges until the completeness checklist passes or the user
-explicitly stops with unresolved gaps. Do not call `badger propose` while a
-required field is unresolved, contradictory, or bound to an unavailable
-source. A user-requested stop produces a stopped handoff and keeps the
-remaining questions visible; it does not authorize proposal construction.
+### Resolve findings
 
-## FactoryPlan handoff
+Use the current assessment to identify the owning step, affected artifact, required change and evidence deadline. Present the choice to the Engineer before recording an answer, changing a draft or starting a follow-up.
 
-After the checklist passes, show the complete plan before proposal
-construction. The plan must contain `schemaVersion`, `goal`,
-`skillCreatorIntent`, `defaultLocale`, `skillSources`, and `workflow`. The
-workflow must make its name, goal, Nodes, bindings, Output Schemas, routes,
-cycles, capabilities, finalization, and recovery behavior explicit. An
-`upgrade-existing` plan also contains `sourceRoot`, which is itself one of the
-explicit source declarations.
+- Revise the current draft within its claim on instruction. Use `respond_to_finding` on the Engineer's explicit instruction for a lane revision, implementation or bounded verification. Claim the specific follow-up Badger returns in that chat. For dashboard **Dispatch ready work**, the Engineer chooses the work and dispatches its prompts. They review and accept results in the dashboard where that workflow calls for it.
+- Save agreed map rules with `save_working_dossier`. For a source fix, the assigned Agent can preview and save a successor with `edit_skill_files` on instruction. The signed-in Engineer adopts the successor as a pin and confirms **Sources**. The responsible uploader personally confirms any optional script-effect attestation. [Script effect review](https://github.com/realityjunky/Badger/blob/main/docs/script-effect-review.md)
+- For package implementation, present the exact scoped patch. Save the submitted patch to the working package with `save-working-files` on the Engineer's instruction. Update a checker binding when its file hash changes. A changed map, pin set or working implementation calls for a fresh build confirmation and review. Check that package code and bindings are ready by their deadlines. Carry evidence due during a Run to its declared action. [Finding resolution](https://github.com/realityjunky/Badger/blob/main/docs/authoring-finding-resolution.md#work-through-findings-in-the-agent-conversation)
 
-The questionnaire returns a read-only handoff in this shape:
+## Standalone CLI
 
-```json
-{
-  "kind": "badger-questionnaire-handoff",
-  "status": "complete",
-  "schemaVersion": 1,
-  "dossier": "<version 2 semantic dossier with the five-part fact ledger>",
-  "dossierHash": "<deterministic SHA-256 identity>",
-  "factoryPlan": {},
-  "nextAction": "factory-plan-confirmation",
-  "nextReadOnlyCommand": null
-}
-```
+The person directs local authoring and makes the approval decisions. The Agent can inspect sources, prepare drafts and run the requested CLI steps. Use `--confirm` only after the person confirms the specific action. Apply the authoring protocol's independence rules when arranging review.
 
-Clearly label the handoff's fact categories and the Agent's inferences. The
-Agent may write the complete FactoryPlan after discovery is complete, but must
-show it and obtain explicit plan confirmation before invoking `badger propose`.
-Proposal confirmation is separate from the later Creator initialization
-confirmation.
+1. Read `badger guide --project <dir> --json`. Supply `--plan <file>` if the user has a plan file outside Creator state. With `firstUse: true` and `questionnaire.mode: automatic-first-use`, read the companion `badger-workflow-questionnaire` Skill and follow its standalone discovery path. With `manual-refinement`, resume the selected plan or Creator state and use discovery again when the user requests refinement or repair.
+2. Inspect the explicitly declared `skillSources` with `badger source-check --project <dir> --skill <name=location> --json`. Repeat `--skill` or supply `--source-manifest <file>`. Pass registered external source roots via `--source-root` or `BADGER_SOURCE_ROOTS` to each command that resolves sources. Review the canonical paths, inventories, hashes, declared effects and blockers before using their evidence.
+3. Prepare and show the complete FactoryPlan, including the validated `semanticDossier` when supplied by the questionnaire handoff. For `upgrade-existing`, the `sourceRoot` must match an explicit Skill source. After plan confirmation, run `badger propose <plan.json> --project <dir> --json`. Show the source identities, normalized workflow, diagnostics, `planHash` and `proposalHash`. Reinspect and reconfirm inputs that have drifted.
+4. After approval of the exact proposal, run `badger init <plan.json> --proposal <approved-hash> --confirm --project <dir>`. For an approved replacement, also supply `--replace-state <current-state-hash>`. Wait for separate explicit confirmation of generation before running `badger generate <name> --confirm --project <dir>`. For a legacy scaffold that needs migration, follow the [Creator lifecycle](reference/lifecycle.md). Preserve the original upgrade source and record retained, replaced or wrapped files.
+5. Read `badger authoring-status <name> --project <dir> --json`. Follow the [Authoring Handoffs](reference/authoring-subagents.md) for lane order and evidence. Prepare assigned lane handoffs with `badger authoring-dispatch <name> --lane <lane> --output <file>`. Present completed results to the person and, after confirmation, record them with `badger authoring-record <name> --lane <lane> --file <file> --expected-revision <revision> --confirm`. Use the same `--project` throughout. Once the current lanes are ready, obtain confirmation and run `badger assemble <name> --confirm --project <dir>`.
+6. To evaluate the assembled package, run `badger eval <name> --project <dir>` and inspect `badger review <name> --project <dir> --json`. After a named human reviewer approves that exact package, record their decision with `badger approve <name> --reviewer <id> --confirm --project <dir>`. Obtain separate publication confirmation before `badger publish <name> --confirm --project <dir>`. For a distribution preview, use `badger distribute <name> --destination <dir> --confirm --project <dir>` after confirmation.
 
-Preserve the questionnaire's validated `factoryPlan.semanticDossier` when
-writing the plan. Incomplete or stopped handoffs require questionnaire
-refinement. Proposal construction verifies the dossier's explicit source
-identities against the current source check; source drift requires reinspection and
-owner confirmation. Authoring plans retain the dossier and its content hash.
-Each lane's common input points to `/semanticDossier` in that persisted plan;
-semantic repairs invalidate previous authoring evidence through the existing
-input hash and revision checks.
-
-## Authoring boundary
-
-The Agent or LLM owns the semantic work: understand the goal, read supplied
-evidence, ask and summarize questions, distinguish facts from inferences,
-choose Node responsibilities, and author the FactoryPlan. The CLI and backend
-own the deterministic work: parse the plan, resolve only explicit source
-locations, validate frontmatter and workflow contracts, canonicalize paths,
-hash content, normalize the Workflow Protocol, report blockers and warnings,
-and generate the read-only proposal. The CLI does not ask questions or invoke
-an LLM, and it does not write Creator state until a confirmed command requests
-it.
-
-The relationships in the plan are semantic rather than source metadata:
-
-- An implementation binding identifies the supplied Skill that owns a Node.
-- A Required Skill Call requires another supplied Skill inside that Node
-  without replacing its implementation.
-- An augmentation assists a Node without replacing its implementation.
-- An Output Schema declares the artifacts and evidence produced by a Node.
-- A guardrail controls advancement using declared validation or evidence.
-- A decision Node exposes stable user choices and declared transition targets.
-- A handoff returns bounded evidence to another Node, reviewer, or user.
-- Routing transitions connect success, failure, pause, and conditional outcomes.
-- A cycle declares bounded repeat behavior and continuation semantics.
-
-## Confirmation and lifecycle
-
-1. Inspect context with `badger guide`; run the source check with
-   `badger source-check`.
-2. Complete `/badger-workflow-questionnaire` and show its confirmed handoff.
-3. Write and show the complete FactoryPlan. After explicit plan confirmation,
-   run `badger propose <plan.json> --project <dir> --json`.
-4. Show the proposal's goal, intent, normalized Nodes, implementations,
-   Required Skill Calls, augmentations, Output Schemas, candidates, blockers,
-   warnings, source identities, and both the `planHash` and `proposalHash`.
-5. Wait for separate explicit proposal confirmation before running
-   `badger init <plan.json> --proposal <approved proposalHash> --confirm --project <dir>`.
-   Initialization refuses a plan or Skill source set that no longer produces
-   the quoted proposal hash. Replacing an existing Creator state requires the
-   current state's hash, reported by the refusal, as
-   `--replace-state <current stateHash>`.
-6. Wait for separate explicit confirmation of generation before running
-   `badger generate <name> --confirm --project <dir>` to create the
-   deterministic, authoring-pending scaffold. Generation refuses a plan or
-   Skill source set that drifted from the approved proposal. A legacy scaffold
-   without an authoring session remains readable but is not
-   authoring-complete or publishable; use `badger migrate <name> --confirm` to
-   preserve its source evidence and resume the required lanes.
-7. Run `badger authoring-status <name> --project <dir> --json`, dispatch each
-   executable lane with `badger authoring-dispatch`, and submit its bounded
-   provider-neutral result with `badger authoring-record --confirm`. Use expected
-   revisions for concurrent submissions. Assemble only after all six lanes
-   complete, using `badger assemble <name> --confirm --project <dir>`.
-8. For an upgrade, preserve the original source tree and record explicit
-   `retained`, `replaced`, or `wrapped` decisions. Generated summaries never
-   silently replace source-owned files.
-9. Run `badger eval <name> --project <dir>` and inspect
-   `badger review <name> --project <dir> --json`. Resolve all authoring,
-   runtime, and publication blockers.
-10. Obtain a named human reviewer and run
-    `badger approve <name> --reviewer <id> --confirm`, then publish with
-    `badger publish <name> --confirm`. Use `badger distribute` only for a
-    local preview of files.
-
-The standalone package excludes platform installers, host adapters, automatic
-distribution, credentials, and domain execution. Generated control-plane adapters remain thin
-projections over Badger WorkflowRuntime; they are not a second execution
-authority.
-
-## Authoring contract
-
-Badger preserves the six-lane package-construction contract:
-
-| Lane             | Dependency wave       | Output boundary                                                                         |
-| ---------------- | --------------------- | --------------------------------------------------------------------------------------- |
-| `script`         | Wave 1                | Claims for WorkflowRuntime and Badger-named plan, check, and hook roles.                |
-| `reference`      | Wave 1                | Resolved Skills, normalized Workflow Protocol, composition evidence, and lane metadata. |
-| `pause-points`   | Wave 1                | `reference/decision-points.md` and `reference/recovery.md`.                             |
-| `workflow-entry` | Wave 2 after `script` | Entry `SKILL.md` Decision Core.                                                         |
-| `skill-core`     | Wave 2 after `script` | One substantive Guidance section per active internal Node Skill.                        |
-| `skill-review`   | Barrier               | `reference/skill-review.md` and the authoring review verdict.                           |
-
-Providers receive only bounded file handoffs and capability metadata. They
-cannot write Creator or authoring state, execute candidate Skills, publish,
-distribute, access credentials, or invent routes. `BLOCKED` and
-`NEEDS_CONTEXT` stop dependent lanes. Open concerns also block readiness.
-An Engineer can accept complete evidence with minor findings assigned to named
-Evaluation checks. Those checks must pass for the assembled package.
-
-Deterministic assembly keeps the Auto zone separate from authored leaves,
-preserves source-owned upgrade files, records package inventory ownership, and
-generates the WorkflowRuntime adapters plus the Badger-named
-`badger-plan`, `badger-check`, and `badger-hook-guard` roles. Changes to source,
-protocol, authored material, or the assembled tree invalidate dependent
-hash-bound evidence.
+Both authoring paths use the Badger kernel to validate sources, protocols and package evidence. For a Run, follow the generated entry Skill's **Runtime Access** section. It describes the Badger MCP `operator` tools for connected Runs and the bundled script adapter for hosts without those tools. Both call WorkflowRuntime. [Run tools](https://github.com/realityjunky/Badger/blob/main/packages/mcp/README.md#operator-runs)

@@ -1,6 +1,7 @@
 # Workflow Contract Reference
 
-The plan file is JSON with this shape:
+A standalone FactoryPlan is JSON with this shape. In the service, Badger
+derives the plan from Workflow mapping when the Engineer confirms a build.
 
 ```json
 {
@@ -25,7 +26,9 @@ The plan file is JSON with this shape:
 }
 ```
 
-`upgrade-existing` additionally requires `sourceRoot`, an existing Skill directory containing `SKILL.md`. The factory copies that package into the draft before writing the generated control plane.
+`upgrade-existing` also requires `sourceRoot`, an existing Skill directory
+containing `SKILL.md` and named in `skillSources`. Badger preserves the selected
+source package in the draft before writing the generated control plane.
 
 Each custom Node declares:
 
@@ -35,7 +38,10 @@ Each custom Node declares:
 - `outputSchemas` attached to the Node;
 - optional `requiredSkillCalls`, `augmentations`, and `guardrails`.
 
-The normalizer emits success, failure self-loop, and pause self-loop edges for every Node. A workflow-kernel uses `.badger/runs/<name>/state.json` with `currentNode`, `completedNodes`, and `evidence` fields.
+The default linear contract emits success, failure self-loop and pause
+self-loop edges. Read the persisted WorkflowRuntime continuation for the
+current action. The generated `.badger/runs/<name>/state.json` is a
+compatibility projection with `currentNode`, `completedNodes`, and `evidence`.
 
 An opted-in revisioned workflow adds `routing.fields` (or a field map) with
 allowed scalar values and uses structured `when` predicates on success edges.
@@ -99,7 +105,11 @@ boundary and the 2 MiB content cap.
 Decision Nodes compile to Engine `ask_user` actions. The continuation reports
 `await-user` and exposes the pending question, choices, required inputs,
 rationale policy, reviewer requirement summary, revision, and Attempt identity.
-Hosts submit a typed response through WorkflowRuntime with the current
+In a connected Run, the Agent presents the current dashboard decision link
+to the eligible signed-in person. That person answers within the displayed
+scope. In script-adapter mode, the Agent can submit the person's confirmed
+choice through the declared local decision command. The host forwards the
+typed response through WorkflowRuntime with the current
 revision, action, Node, Cycle, Attempt, choice, reviewer attestation, inputs,
 and rationale. WorkflowRuntime validates the response, selects the declared
 choice transition, and writes one identity-bound Decision Receipt with a

@@ -1,8 +1,9 @@
 # Evaluation and Review Evidence
 
-Badger keeps package-content review, deterministic package evaluation,
-WorkflowRuntime certification, and publication approval as separate evidence
-classes. A passing result in one class never satisfies another class's gate.
+The reviewer assesses the authored package. Badger runs Evaluation against
+the assembled package hash. The signed-in Workflow owner or Administrator
+reviews the resulting evidence before approving the candidate and separately
+confirming publication.
 
 ## Authoring review
 
@@ -13,7 +14,9 @@ rounds. Provider findings must identify their voter and the evidence they
 reviewed; full-mode findings count only after the required independent voter
 agreement. Deterministic self-consistency findings are recorded separately.
 
-Review checks include:
+For a mapped build, use the independent Package reviewer job that the
+Engineer assigned. It contains the staged writer outputs, generated guides,
+frozen Workflow Protocol and exact source evidence. Review checks include:
 
 - the six-lane dependency graph, claims, and artifact paths;
 - substantive entry Decision Core and internal Node Guidance;
@@ -22,43 +25,54 @@ Review checks include:
 - Auto-zone ownership, package inventory, command paths, and package identity;
 - stale or missing input, authored-material, and assembled-package evidence.
 
-Unresolved concerns, Critical findings, Important findings, missing authoring
-evidence, and stale hashes keep authoring readiness blocked. An accepted
-`DONE_WITH_CONCERNS` lane can proceed when it meets complete-evidence validation
-and every finding names a supported Evaluation check. Evaluation records each
-required check against the accepted finding and exact assembled package hash.
+Report missing required package code or bindings at their actual deadline.
+For verification produced during a Run, carry the finding, current binding and
+required evidence with the affected action. The Operator or runner supplies
+that evidence during the Run. An eligible minor authoring finding can name
+a supported `evaluationCheck`. Badger records that obligation against the
+exact assembled hash.
 
 ## Deterministic evaluation
 
-`badger eval <name>` evaluates the current assembled tree. It verifies the
-generated package contract and runs the declared WorkflowRuntime certification
-checks, including the synthetic decision-and-cycle coverage used by the
-standalone release gate. It does not run source Skills or domain side effects.
+After a successful mapped reviewer handoff clears the assembly gates,
+Badger assembles the candidate and queues Evaluation. A Badger server worker
+runs the checks. Use **Build and release → Evaluation** and open the report
+from **Report history**, or read `evaluation_status` through MCP. For a
+separately requested evaluation, the signed-in Engineer reviews the exact
+package hash and confirms **Start evaluation** on the Evaluation page.
+For a standalone package, the Agent can run `badger eval <name>` as directed
+by the person authoring it.
 
-The evaluation record must bind the exact package tree and executable
-`WorkflowProtocol`. A later change requires a new evaluation even when the
-directory name is unchanged.
+The kernel selects the built-in checks. The Engineer's workflow design
+supplies the Nodes, routes, output contracts and capabilities that the kernel
+compiles into the Workflow Protocol. Badger checks package structure and
+integrity, cross-validates authored guidance against the Protocol, and runs
+WorkflowRuntime certification. Supported checks for eligible minor findings
+are `assembled-package-check`, `workflow-runtime-certification` and
+`mcp-runtime-certification` when available in the evaluation host. A change to
+the package bytes requires current-hash evidence.
 
-Generated entry and Node Skills describe both runtime modes: Badger MCP Run
-tools are preferred when available, with the bundled script adapter for hosts
-without MCP. Assembly preserves that Runtime Access guidance in each Skill;
-evaluation binds it to the package hash. Certification exercises the shared
-WorkflowRuntime and the generated scripts. It does not connect to a live MCP
-server or prove its transport, authorization, reporting, or dashboard gates.
+Certification exercises WorkflowRuntime and generated adapters with
+disposable inputs. It uses synthetic fixtures for decisions, routes, Cycles,
+recovery and artifact receipts as applicable. Service Evaluation also
+certifies Badger MCP tools using a bounded local fixture. Where it starts a
+Run of the evaluated package, that checks package startup and root binding.
+Exercise domain operations and collect their approvals and check receipts in
+the workflow's own Run.
 
 ## Approval and publication
 
-`badger review <name> --json` reports authoring, runtime, and publication
-sections separately. `badger approve <name> --reviewer <id> --confirm` records
-only the human publication decision after the earlier sections are ready.
-`badger publish <name> --confirm` copies the approved current-hash package to
-the local publication area. `badger distribute` remains a file-list preview;
-it does not install into an Agent platform directory.
+In the service, present the matching report and readiness to the Workflow
+owner or Administrator for dashboard approval and publication. In standalone
+mode, use `badger review <name> --json` to inspect readiness. Record the
+reviewer's explicit decision on the current evaluated package with
+`badger approve <name> --reviewer <id> --confirm`. Run
+`badger publish <name> --confirm` after separate publication confirmation.
+`badger distribute` provides a local file-list preview.
 
 ## Provider boundary
 
-Badger's provider-neutral handoff accepts bounded reports and declared
-artifacts. It does not authenticate provider accounts, expose credentials,
-execute candidate Skills, grant filesystem authority, or let a provider write
-Creator, authoring, Run, or publication state. A local manual file provider is
-enough to exercise the same validation and persistence seam.
+Use the assigned job schema or standalone file handoff for the provider's
+report. The provider supplies bounded evidence and actual votes. Badger
+validates and records the evidence. The authorized person performs the
+sign-off for that path.

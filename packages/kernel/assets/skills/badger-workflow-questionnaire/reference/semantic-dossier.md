@@ -1,9 +1,10 @@
 # Semantic Dossier Version 2
 
-Use this contract for every questionnaire exchange and handoff. It records
-semantic meaning and evidence, not generated scripts or a duplicate runtime
-protocol. The exported `SemanticDossier` type and `validateSemanticDossier`
-validator define the machine-readable shape.
+Use this contract for the local `badger questionnaire-handoff` and for
+FactoryPlans that embed a Semantic Dossier. For collaborative authoring,
+read the service's working map and its edit schema with `working_dossier_job`
+through Badger MCP. The exported `SemanticDossier` type and
+`validateSemanticDossier` validator define the handoff envelope.
 
 Version 1 is retired. The validator refuses it with a migration finding, and
 no new handoff may carry it.
@@ -58,8 +59,8 @@ including deferred questions.
 
 ## Deferred questions
 
-`deferredQuestions` records each question the Engineer deferred as internal to
-one Skill or out of scope: `{ id, field, question, resolution }`. The
+`deferredQuestions` records each question the workflow owner agreed to defer as
+internal to one Skill or out of scope. Each entry has `{ id, field, question, resolution }`. The
 resolution is `{ "outcome": "deferred", "scope": "skill" | "out-of-scope",
 "skill": "<declared Skill name>", "reason": "<why>" }`, and it is required.
 A skill-scoped deferral names the declared Skill whose backlog holds it; an
@@ -108,7 +109,9 @@ an unresolved field. For Node-specific behavior, name the Node IDs.
 
 ## Completion and identity
 
-The main session resolves semantic contradictions before setting `confirmed`.
+Resolve semantic contradictions with the workflow owner. Set `confirmed: true`
+only after the owner confirms the current meaning. Record the actual people
+and Answer revisions that support each confirmation and acknowledgement.
 The validator checks explicit gaps, ledger references, identities, topic
 coverage, deferral resolutions, fact provenance, and FactoryPlan/source
 consistency; it cannot adjudicate arbitrary prose contradictions that the

@@ -1,182 +1,42 @@
 ---
 name: badger-workflow-questionnaire
-description: Conduct a progressive multi-exchange discovery conversation for a complete, user-confirmed Badger FactoryPlan from explicitly supplied Skills.
+description: Resolve workflow design questions in the Badger service or prepare a local FactoryPlan handoff for the badger CLI.
 disable-model-invocation: true
 ---
 
 # Badger Workflow Questionnaire
 
-This is the read-only discovery companion for `/badger-create`. It turns a
-workflow idea and explicitly supplied Skill evidence into a structured,
-user-confirmed FactoryPlan handoff. It does not discover ambient Skills,
-write a plan or project configuration, execute source Skills, or initialize
-Creator state.
+## Choose the authoring path
 
-## Start and resume
+Bind each question to the workflow behavior it resolves and cite the relevant Skill evidence. Choose the section by where the user wants Badger to keep the authoring records.
 
-1. Establish the project root and the `new-skill` or `upgrade-existing` intent.
-2. Run `badger guide --project <dir> --json`, adding `--plan <file>` for an
-   existing plan file that is not yet in Creator state.
-3. If the guide reports `firstUse: true` and
-   `questionnaire.mode: automatic-first-use`, start discovery immediately.
-   This automatic path applies only when no FactoryPlan or resumable Creator
-   flow exists for the project.
-4. If the guide reports `factoryPlans` or `resumable` context,
-   `questionnaire.mode` is `manual-refinement`; preserve the existing plan and
-   authoring state. Never silently overwrite or restart it.
-   Continue only when the user explicitly asks for questionnaire refinement or
-   repair, and tie the handoff to the existing plan and state context.
+- **Collaborative authoring** works on a Workflow version in the Badger service, where the checked Skill pins, Workflow map and Questionnaire records are stored. Identify the Workflow and version from the dashboard link or copied Badger prompt. Use Badger MCP connected to the deployment that serves that dashboard to read and save authorized work on the same version. People publish question rounds and sign off on resolutions in the web dashboard.
+- **Standalone CLI authoring** prepares a dossier and candidate FactoryPlan for a local project directory. Inspect the declared Skill files and validate the JSON handoff with the `badger` CLI. The files and Creator state live in the local project, and the workflow owner confirms the plan in the conversation. This path works independently of Badger MCP.
 
-## Evidence before questions
+Use the selected Workflow version or local project even when both tools are available. If both are supplied and the intended target is unclear, confirm which one to update before saving. For Run execution, follow the generated Skill's **Runtime Access** instructions for the Badger MCP `operator` tools or bundled script adapter.
 
-Before asking the first question, read the workflow manual supplied with the
-Badger package, including `docs/badger-workflow-manual.html` when working from
-the repository. Read the manual in full enough to apply its Agent/backend
-boundary, FactoryPlan shape, relationship semantics, and completeness
-checklist.
+## Collaborative authoring
 
-Ask the workflow owner to provide every source Skill as a name and a
-project-relative location, or an absolute location inside the project or a
-registered source root, as explicit Skill source declarations. Inspect only
-those declarations with the source check:
+The **Engineer** is the person assigned in Badger to build the workflow and resolve its design questions. A **Field expert** provides domain knowledge and can answer assigned Questions. Use the **Badger MCP `engineer` profile** for mapping and drafting with an `engineer`-scoped token and access to the selected Workflow. An assignee's Agent uses that person's authorized connection for their answers. If tools are unavailable, direct the person to **Settings → Personal access tokens → Connect your Agent** on the selected deployment and resume the same Workflow when connected. [Badger MCP setup and tools](https://github.com/realityjunky/Badger/blob/main/packages/mcp/README.md#engineer-drafting)
 
-```bash
-badger source-check --project <dir> --skill <name=location> --json
-```
+1. **Read the current map.** The Engineer chooses the Workflow and version and can give this session its prompt from **Workflow mapping → Map → Copy prompt**. Call `working_dossier_job` for that version. Use its `pinsHash` with `working_dossier_sources` to obtain the exact pinned files and relevant helpers. Read the map, evidence, reviewed answers and findings. Treat local copies of pinned Skill files as evidence for that service version. Leave domain execution to the Run.
+2. **Discuss open choices with the Engineer.** Name the affected field, show the evidence and explain the consequences of each choice. In this session's assigned drafting job, read `job_assessment`. Use `respond_to_finding` on instruction to record the Engineer's exact answer or instruction. Where Badger supplies a matching chat answer, cite its `chatAnswerId` and quote its exact text. Label any interpretation as a proposal until the Engineer decides. Use `defer` when the Engineer asks to handle that question in Questionnaire. It remains open for follow-up. [Interactive assessment](https://github.com/realityjunky/Badger/blob/main/docs/adr/0059-interactive-drafting-assessment.md)
+3. **Guide the formal Questionnaire when needed.** When an assigned person needs to answer or the Engineer defers an item, help draft a targeted Question linked to the affected map field. The Engineer chooses the assignee, reviews the round, and publishes it in the dashboard. If the Engineer requests a drafting job, use the prompt for the job they assign to this session. Drafting suggestions go back to the Engineer to accept or discard in the dashboard.
+4. **Record the person's answer and use the signed-off resolution.** The assignee supplies their own answer. An Agent assisting that person can use their authorized MCP connection to save the exact words or selected values on instruction and submit the saved revision when they ask. The signed-in Engineer reviews the resolution and signs it off. The eligible respondent acknowledges or disputes any restatement personally. The Agent cites the exact reviewed Answer revision and proposes any corresponding executable rule change. Recheck citations when an answer or source pin changes. [Questionnaire and answer assistance](https://github.com/realityjunky/Badger/blob/main/packages/mcp/README.md#engineer-drafting)
+5. **Save agreed map changes.** Show the affected fields and rules together. When the Engineer instructs the Agent to save them, use `save_working_dossier` with the current schema, revision and `pinsHash`. Reload and reconcile conflicts before retrying. Return the map review link and open decisions. When ready, point the Engineer to **Build and release** to review and confirm the build in the dashboard. [Mapped build](https://github.com/realityjunky/Badger/blob/main/docs/dashboard-guide.md#build-from-a-workflow-map)
 
-Repeat `--skill` for every source or use an explicit source manifest. For
-absolute locations outside the project, pass the roots the host registers with
-`--source-root` or `BADGER_SOURCE_ROOTS`; a manifest cannot register roots.
-Read each source's description, canonical path, full file inventory with
-hashes, ignored files, script side effects, and identity hash. Then read each
-supplied `SKILL.md` and every other inventoried file, configuration included,
-as source evidence. Do not execute scripts or treat an inventory entry as
-permission to run it. In a working dossier, cite the pinned code in
-**Executable disclosures** for script behavior that shapes a workflow decision. For
-an optional per-Skill script effect draft, use the job's
-`scriptEffectContract` and output schema. See [Source study](reference/source-study.md).
+## What to establish
 
-Do not ask semantic questions until all supplied source evidence has been
-read. Source metadata may establish facts such as a Skill's purpose or
-available references; it cannot establish the workflow owner's desired
-outcome, decisions, safety rules, or recovery policy.
+- **Purpose and sources.** Confirm the workflow outcome, inputs, prerequisites and meaning of completion. Identify each pinned Skill's role and each occurrence that uses it. A Required Skill Call contributes to its parent Node. Give separately resumable work an explicit Node or bounded Cycle visit.
+- **Handoffs and routes.** Identify the producer, consumer, artifact, format, and evidence that permits its use. Define the conditions for taking each route and how to continue after a retry or an upstream return. Bind a return to the applicable finding or verdict and reviewed artifacts. Set the destination, invalidated evidence and visit limits where rework is permitted.
+- **Decisions and checks.** Identify which actions require a person's decision and which the runner can perform automatically. Define the eligible decision maker and choices, and which artifact versions, hashes and producing Attempts the decision must bind. Specify when changed input requires fresh permission. The eligible person makes each decision during the Run. Name the checker behavior and the evidence due at the relevant action. For optional execution, describe the executed and authorized skip paths. Use an ordinary local check when it meets the requirement. Specify a signed verifier when the approved requirement calls for it.
+- **Execution, recovery and completion.** Cite the source lines for script effects that govern a workflow decision. Record the conditions for those effects and any required approval. Define host prerequisites, guards, failure handling, recovery, bounded rework and finalization where applicable. Identify the evidence needed before assembly, release review or the affected Run action.
 
-## Exchange loop
+In collaborative authoring, record script effects that matter to the workflow in **Workflow mapping → Evidence → Executable disclosures**. If the Engineer wants an optional Skill Library declaration for a pinned Skill, point them to **Questionnaire → Drafting jobs and suggestions → Draft script effects (optional)** or **Skills → Copy Skill review prompt**. The responsible uploader personally confirms the declaration. [Script effect review](https://github.com/realityjunky/Badger/blob/main/docs/script-effect-review.md)
 
-Ask grouped, high-value questions one exchange at a time. Cover:
+## Standalone CLI discovery
 
-- workflow outcome, intent, inputs, prerequisites, and completion meaning;
-- meaningful Node stages, responsibilities, ordering, and optional stages;
-- each supplied Skill's implementation, Required Skill Call, or augmentation
-  role;
-- artifacts, evidence, Output Schemas, validation, and guardrails per Node;
-- data contracts between Nodes: shapes, columns, file naming, and the evidence
-  one Node's output must provide for the next Node's input;
-- genuine user decisions, stable choices, reviewer or recipient handoffs, and
-  routing outcomes;
-- failure, pause, retry, recovery, bounded cycles, and finalization behavior;
-- executable disclosures, capabilities, locale, and upgrade-source identity.
-
-After every exchange, show the same five-part ledger:
-
-1. **Confirmed user facts** — statements or decisions explicitly confirmed by
-   the workflow owner, with provenance: who confirmed it, the answer revisions
-   it restates, and the answering Field expert's acknowledgement.
-2. **Source-derived facts** — facts read from the manual or supplied Skill
-   files, references, scripts, and hashes.
-3. **Agent inferences** — design choices proposed to connect facts; each must
-   be labeled and confirmed before it becomes part of the plan.
-4. **Unresolved assumptions** — unknown or contradictory points that must not
-   be presented as facts.
-5. **Remaining questions** — the next high-value questions and the field each
-   question will resolve.
-
-A question internal to one Skill, or outside the workflow's scope, may instead
-be deferred with its resolution: its scope, the Skill whose backlog holds it
-when the scope is a Skill, and a reason. A deferral needs no further exchange
-and never blocks handoff; an unresolved question still does. Call that recorded
-outcome the question's resolution, not its disposition.
-
-Continue the loop until the completeness checklist passes. A user may
-explicitly stop with unresolved gaps; in that case preserve the gaps in a
-`stopped` handoff and do not construct a proposal.
-
-## Completeness checklist
-
-Before handoff, verify all of the following:
-
-- goal, intent, workflow name, workflow goal, and default locale;
-- every explicit Skill source's location as the FactoryPlan declares it,
-  content hash, and workflow role, using the source identity in the dossier
-  reference;
-- workflow inputs and prerequisites;
-- Node IDs, kinds, labels, responsibilities, ordering, and optionality;
-- implementation bindings, Required Skill Calls, and augmentations;
-- data contracts between Nodes, including their columns, file names, and
-  handoff evidence;
-- Output Schemas attached to concrete Nodes, including artifacts and evidence;
-- decisions, stable choice IDs, input and reviewer requirements;
-- guardrails and their validation or evidence requirements;
-- success, failure, pause, conditional, completion, and handoff routes;
-- bounded cycle entries, repeat transitions, and maximum instances;
-- capabilities, finalization, executable disclosures, and recovery behavior;
-- `sourceRoot` and upgrade-source identity when upgrading an existing Skill;
-- every confirmed fact carries provenance, and every deferred question carries
-  its resolution with a scope, a reason, and its Skill when the scope is a
-  Skill backlog;
-- unresolved assumptions and remaining questions are either resolved or
-  explicitly accepted as a user-requested stopped handoff.
-
-Do not call `badger propose` if a required field is unresolved, contradictory,
-or bound to a missing, invalid, unsafe, ambiguous, or undeclared source.
-
-## Read-only handoff
-
-Before producing any complete, incomplete, or stopped handoff, read
-`reference/semantic-dossier.md` and construct its version 2 semantic dossier.
-Keep the five ledger categories inside that dossier, add the `interfaces`
-topic, and record each deferral with its resolution. Every semantic topic and
-Node responsibility must cite ledger fact IDs; record contradictions as
-unresolved assumptions and attach remaining questions to the fields they repair.
-Ask only about unresolved or contradictory fields on subsequent exchanges.
-The dossier describes workflow meaning; WorkflowProtocol and WorkflowRuntime
-remain the authorities for execution encoding and transitions.
-
-Return a compact handoff and clearly label every fact category. A complete
-handoff has this shape:
-
-```json
-{
-  "schemaVersion": 1,
-  "kind": "badger-questionnaire-handoff",
-  "status": "complete",
-  "projectRoot": "<dir>",
-  "existingContext": null,
-  "dossier": "<version 2 semantic dossier with the five-part ledger>",
-  "dossierHash": "<deterministic SHA-256 identity>",
-  "factoryPlan": {},
-  "diagnostics": [],
-  "nextAction": "factory-plan-confirmation",
-  "nextReadOnlyCommand": null
-}
-```
-
-For a user-requested stop, use `"status": "stopped"`, keep the incomplete
-plan or existing-context reference visible, and set the next action to
-questionnaire refinement. This Skill does not write that handoff, the
-FactoryPlan, Creator state, generated package, publication record, or
-distribution output. `/badger-create` may write and show the complete plan
-after this handoff; plan confirmation, read-only proposal review, and Creator
-initialization confirmation remain separate gates.
-
-Use the exported read-only `createQuestionnaireHandoff` helper to validate the
-envelope and compute its identity. For already supplied files, the equivalent
-command is `badger questionnaire-handoff <dossier.json> --plan <plan.json>
---project <dir> --json`; add `--stopped` only when the user requested a stop,
-and `--existing-context <path>` when refining an existing plan or state.
-This command prints the result without writing files or inspecting ambient
-Skills. Incomplete handoffs return diagnostics and exit code 1. A stopped
-handoff retains its dossier, candidate plan, context, questions, and hash.
-Resume from that envelope, repair the identified fields, and reconfirm changed
-meaning. Completion embeds the dossier as `factoryPlan.semanticDossier` and
-returns the next action `factory-plan-confirmation`, without invoking propose.
+1. Establish the target project and the `new-skill` or `upgrade-existing` intent. Use `badger guide --project <dir> --json` with `--plan <file>` for an existing plan outside Creator state. Reuse the guide result if `badger-create` already ran it. Start discovery on `automatic-first-use`. In `manual-refinement`, preserve the selected plan and state and continue when the user requests refinement or repair.
+2. Ask for explicit Skill source declarations with names and project-relative paths or absolute paths within the project or a registered source root. Inspect them with `badger source-check --project <dir> --skill <name=location> --json`, repeating `--skill` or using `--source-manifest <file>`. Pass the host-registered external roots through `--source-root` or `BADGER_SOURCE_ROOTS`. Read the declared `SKILL.md` files and trace relevant operations, references and configuration from their inventories before asking design questions. Read the relevant sections of the [workflow contract](../badger-create/reference/workflow-contract.md) if the companion Skill is installed alongside this one. Use the [repository manual](https://github.com/realityjunky/Badger/blob/main/docs/badger-workflow-manual.html) for contract details when needed.
+3. Ask the highest-value questions needed to settle the standalone design. The Agent proposes choices and the workflow owner confirms decisions. Cover the workflow details above, plus default locale, capabilities, `sourceRoot` for an upgrade, and the concrete Node, binding, Output Schema and routing fields of the FactoryPlan. Follow the [version 2 Semantic Dossier contract](reference/semantic-dossier.md) for `interfaces`, fact provenance and each deferral's `resolution`. Show the ledger in each exchange under the relevant headings **Confirmed user facts**, **Source-derived facts**, **Agent inferences**, **Unresolved assumptions**, and **Remaining questions**. Keep required gaps visible if the user stops.
+4. Validate the candidate dossier and plan with `badger questionnaire-handoff <dossier.json> --plan <plan.json> --project <dir> --json`. Use `--existing-context <path>` when refining a plan or state and `--stopped` only for a user-requested stop. The command reads the supplied files and prints the `badger-questionnaire-handoff` envelope. An `incomplete` result exits with status 1. A `stopped` handoff retains the supplied evidence for resumption. A `complete` result embeds `factoryPlan.semanticDossier` and returns `factory-plan-confirmation` as the next action. Present the resulting plan for explicit confirmation before `/badger-create` proposes it.

@@ -1,4 +1,4 @@
-# Creator Lifecycle Reference
+# Standalone Creator Lifecycle
 
 The standalone Creator keeps state under the project’s `.badger/` directory:
 
@@ -16,6 +16,13 @@ The state machine is hash-bound:
 ```text
 draft → generated → evaluated → review-approved → published
 ```
+
+The Agent can perform the CLI steps the person directs. Have the person
+review the exact input and explicitly confirm initialization, generation,
+lane recording, assembly, approval, publication and distribution preview
+before passing `--confirm` for that action. Obtain confirmation of the
+migration scope before `badger migrate --confirm`. The review approval
+records the actual named reviewer's decision for the evaluated package hash.
 
 Initialization accepts only the approved proposal hash that `badger propose`
 printed. It rebuilds the proposal from the current plan and Skill sources and
@@ -38,7 +45,8 @@ wrapped source decisions. All current authoring lanes must be re-recorded
 before assembly.
 
 - Generation clears and rebuilds the draft package.
-- Evaluation hashes the generated package and records checks against that hash.
+- `badger eval` certifies the assembled package and records checks against its
+  hash. Run it as part of the requested local authoring work.
 - Approval requires passing current-hash evaluation and a reviewer identity.
 - Publication copies only an approved current-hash package.
 - Distribution is preview-only and reports destination files without writing them.
@@ -47,6 +55,6 @@ before assembly.
 
 Publication approval is a distinct human decision. A passing authoring review cannot replace package evaluation, WorkflowRuntime certification, or explicit publication confirmation. Missing, stale, mismatched, unresolved, or fabricated review evidence blocks the relevant readiness section.
 
-The lifecycle is intentionally filesystem-only. Platform-specific Skill installation and external Agent runners are adapters that belong outside this standalone package.
+For a dashboard Workflow, use its build and release controls. [Mapped build and release](https://github.com/realityjunky/Badger/blob/main/docs/dashboard-guide.md#build-from-a-workflow-map)
 
-The public `authoringSessionGateway()` exposes the persisted session identity, revision-aware decisions, readiness, recovery, lock state, and write gates. Record and assembly writes require explicit confirmation through that gateway; the CLI equivalent is `badger assemble <name> --confirm`.
+The public `authoringSessionGateway()` exposes the persisted session identity, revision-aware decisions, readiness, recovery, lock state, and write gates. The CLI records lane output with `badger authoring-record --confirm` and assembles with `badger assemble <name> --confirm`.

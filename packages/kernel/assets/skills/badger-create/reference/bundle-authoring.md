@@ -1,13 +1,16 @@
-# Badger Authoring Reference
+# Standalone Package Authoring
 
 ## Agent and backend boundary
 
-The Agent owns the multi-exchange conversation with the workflow owner. It reads the explicitly
-supplied Skill evidence, distinguishes user facts from source facts and Agent design choices, and
-authors a complete `FactoryPlan` with `skillSources`. The CLI/backend owns JSON parsing, source-path
-resolution, frontmatter and package validation, canonical metadata, content hashing, workflow
-normalization, blocker reporting, and hash-bound proposal output. The Agent must show the complete
-plan and obtain confirmation before invoking a state-writing Creator command.
+Use this reference for standalone package construction. For a dashboard
+build from a saved map, follow the assigned jobs in [Authoring Handoffs](authoring-subagents.md#mapped-build-jobs).
+
+The Agent reads the explicitly supplied Skill evidence, proposes workflow
+choices, and prepares the `FactoryPlan` with `skillSources`. The workflow
+owner confirms the plan's meaning and reviews the exact proposal before
+initialization. Obtain confirmation for each Creator command that requires
+it. The kernel resolves sources, validates and hashes inputs, normalizes the
+workflow, and reports proposal blockers.
 
 Candidate inspection is closed-world and read-only: no project or home Skill root is scanned, no
 source script is executed, and no Creator state or package is written.
@@ -32,11 +35,6 @@ the contract.
 - Routing transitions connect success, failure, pause, and conditional outcomes.
 - A cycle declares bounded repeat behavior and continuation semantics.
 
-This reference describes the package-construction plane inside standalone
-Badger. It turns a confirmed workflow goal and real source Skill evidence into
-an authored, reviewed, deterministic `workflow-kernel` package. It does not
-execute the generated workflow.
-
 ## Two protocols, two authorities
 
 `AuthoringProtocol` describes how package content is produced: lane identities,
@@ -53,8 +51,7 @@ authority.
 
 ## Six-lane plan
 
-The canonical contract is in
-`reference/authoring-protocol.json`. Its lanes are:
+The [authoring protocol](authoring-protocol.json) defines these lanes:
 
 | Lane             | Required claims                                                                                                                                      | Content produced                                                                      |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -116,31 +113,19 @@ and its explicit retained/replaced/wrapped decisions.
 
 ## Lifecycle
 
-Use the following boundary sequence:
-
-1. Run the Badger Skill in an Agent; confirm the workflow goal and explicit `skillSources` with the
-   bundled `badger-workflow-questionnaire`, then inspect those sources with `guide` and the source
-   check (`source-check`, with `candidates` kept as an alias).
-2. Preview and validate a normalized proposal with `propose`.
-3. Require explicit confirmation before `init` writes Creator state.
-4. Generate a visibly pending scaffold and its `.badger/authoring/<name>`
-   session.
-5. Read the plan, dispatch lanes, and persist each validated record.
-6. Assemble only when all six current lanes and all authored leaves are ready.
-7. Run `eval` and `review`; these produce separate evidence classes.
-8. Record human approval with `approve --confirm`, then publish with
-   `publish --confirm`.
-9. Use `distribute` only as a local file-list preview.
+Follow the [standalone CLI steps](../SKILL.md#standalone-cli) for proposal,
+initialization, generation, recording, assembly, evaluation and publication.
+The person directs the assigned lane work and confirms each state change
+that requires `--confirm`. The Agent can prepare the handoffs and perform
+the approved commands. The reviewer evaluates the actual evidence for the
+applicable authoring depth. A named human reviews the evaluated package and
+separately authorizes publication.
 
 Changing source, protocol, authored material, or the assembled tree invalidates
 the dependent evidence. A package that still contains `AUTHORING PENDING`, a
 stale record, an unresolved concern, or a missing claim remains blocked.
 
-## Boundary of this package
-
-Badger includes local filesystem authoring, deterministic package assembly,
-WorkflowRuntime execution, and publication preview. Host platform installers,
-platform or dashboard interfaces, provider authentication, domain execution,
-and fixtures derived from protected raw data remain outside this package. Future
-platform adapters may consume the stable local readiness and publication
-contracts, but they must not add a competing authoring or runtime authority.
+The standalone CLI keeps Creator state and publication files in the project.
+Use the service dashboard and host installer for collaborative publication
+and installation. Both paths use the kernel for authoring and
+WorkflowRuntime for Runs.

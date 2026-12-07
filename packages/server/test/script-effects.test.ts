@@ -265,6 +265,38 @@ async function studyDraft(
   return accepted.job;
 }
 
+it("dispatches optional script effect drafting as suggestions for one pinned Skill", async () => {
+  const fixture = await setup();
+  const jobs = `${fixture.base}/drafting-jobs`;
+  const { job } = await call(
+    jobs,
+    "POST",
+    { kind: "source-study", skillId: fixture.skill.id, confirmed: true },
+    201,
+  );
+  const { prompt } = await call(`${jobs}/${job.id}/prompt`);
+  expect(prompt).toContain("Draft script effects (optional)");
+  expect(prompt).toContain("claim_job");
+  expect(prompt).not.toContain("update the map or files");
+
+  const { instructions, skills } = await call(
+    `${jobs}/${job.id}/claim`,
+    "POST",
+    { revision: job.revision },
+    200,
+    fixture.secret,
+  );
+  expect(skills).toEqual([
+    { skillId: fixture.skill.id, versionHash: fixture.pin.hash },
+  ]);
+  expect(instructions).toContain("scriptEffectContract in context.json");
+  expect(instructions).toContain("Return the suggestions in result.json");
+  expect(instructions).toContain("Send effect draft to uploader");
+  expect(instructions).not.toMatch(
+    /edit_skill_effect_review|handoff_skill_effect_reviews|edit_skill_files/u,
+  );
+});
+
 it("saves session choices against exact pins and hands complete sets to their uploader atomically", async () => {
   const fixture = await setup();
   const { skill: second } = await call(

@@ -5,12 +5,18 @@ import {
 } from "@realityjunky/badger";
 import { draftingLanguageInstructions } from "@realityjunky/badger/prompts";
 import { publicDraftingJob, type DraftingJobRow } from "./jobs.js";
+import type { Queryable } from "../database/database.js";
 import { RequestError } from "../http/errors.js";
+import { workingDossierBasis } from "../working-dossier.js";
 
 const skillReviewInstructions =
   "For Skill findings, call skill_effect_reviews for this workflow version. Read the exact pinned files and their helpers. In chat, show what changed, recommended declarations, conditional effects, citations and any genuine uncertainties. Skip confirmed or script-free versions. On the person's choice, preview and save changed rows with edit_skill_effect_review. Collect the ready versions with handoff_skill_effect_reviews for personal uploader confirmation. Use edit_skill_files for source byte changes. Report the saved revisions and any remaining work.";
 
-export function draftingJobPrompt(
+const scriptEffectDraftInstructions =
+  "Scope this draft to scriptEffects for the exact Skill version in this claim. Follow scriptEffectContract in context.json and cite the pinned scripts, invoked helpers and configuration that support each effect. Record conditions and unresolved uncertainties. Return the suggestions in result.json using output-schema.json. Carry forward any saved facts or use an empty facts array for a new result. Use an empty interfaces array. The Engineer reviews the saved suggestions and selects Send effect draft to uploader. The responsible uploader personally confirms the declaration for that Skill version.";
+
+export async function draftingJobPrompt(
+  tx: Queryable,
   job: DraftingJobRow,
   mode: "dispatch" | "claimed" = "dispatch",
 ) {
@@ -24,11 +30,14 @@ export function draftingJobPrompt(
       409,
       "The job has no bound output locale; request a current draft",
     );
+  const scriptEffectDraft =
+    job.kind === "source-study" &&
+    !(await workingDossierBasis(tx, job.workflow_version_id)).legacy;
   if (mode === "dispatch")
     return {
       template,
       prompt: [
-        `${job.status === "submitted" ? "Continue editing this" : "Process this queued"} Badger ${job.kind} job using the connected Badger MCP.`,
+        `${job.status === "submitted" ? "Continue editing this" : "Process this queued"} Badger ${scriptEffectDraft ? "Draft script effects (optional)" : job.kind} job using the connected Badger MCP.`,
         ...(planRepair
           ? [
               `Prepare one Plan repair for the ${planRepair.wave} reports from ${planRepair.reports.map((report) => report.lane).join(", ")}. Resolve overlaps and account for every finding for the Engineer's review.`,
@@ -43,7 +52,10 @@ export function draftingJobPrompt(
         `Expected context hash: ${job.context_hash}.`,
         `Output locale: ${JSON.stringify(outputLocale)}. Read instructions.md, context.json, output-schema.json, the pinned files and any existing result.json in the new claim folder.`,
         "Save result.json with submit_job and verify the saved hash. Read the returned assessment after claim and every save. Show issues, suggestions, choices and their consequences. Ask each unresolved question here. Record my exact answers and instructions with respond_to_finding. Use Questionnaire only when I explicitly defer a question.",
-        "Keep working in this chat. On my instruction, follow a linked assignment or update the map or files. Recheck job_assessment when inputs change. Ask me before ending the session. When I request handoff, use finish_job with the current ready assessmentHash. Only signed-in people sign off.",
+        scriptEffectDraft
+          ? "Keep working in this chat on the selected Skill's script-effect suggestions."
+          : "Keep working in this chat. On my instruction, follow a linked assignment or update the map or files.",
+        "Recheck job_assessment when inputs change. Ask me before ending the session. When I request handoff, use finish_job with the current ready assessmentHash. Only signed-in people sign off.",
       ].join("\n\n"),
       job: target,
     };
@@ -82,7 +94,11 @@ export function draftingJobPrompt(
         ...(authoring ||
         job.context_bundle.findingWork ||
         job.kind === "source-study"
-          ? [skillReviewInstructions]
+          ? [
+              scriptEffectDraft
+                ? scriptEffectDraftInstructions
+                : skillReviewInstructions,
+            ]
           : []),
         ...(authoring?.companion
           ? [
