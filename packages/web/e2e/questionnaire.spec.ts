@@ -157,8 +157,16 @@ test("Questionnaire tabs preserve the selected question, drafts, filters, and sc
   try {
     const author = await authorContext.newPage();
     const questionUrl = `${base}/questionnaire/questions/${question.id}`;
+    const questionnaireRead = author.waitForRequest(
+      (request) => new URL(request.url()).pathname === `/team/api/v1${root}`,
+    );
     await author.goto(questionUrl);
     await english(author);
+    expect(
+      new URL((await questionnaireRead).url()).searchParams.get(
+        "includeSuggestions",
+      ),
+    ).toBe("false");
     const tabs = author.locator(".questionnaire-tabs > .ant-tabs-nav");
     const questionsTab = tabs.getByRole("tab", {
       name: "Rounds and questions",
@@ -168,6 +176,7 @@ test("Questionnaire tabs preserve the selected question, drafts, filters, and sc
       name: "Drafting jobs and suggestions",
       exact: true,
     });
+    await expect(draftingTab).toBeVisible();
     const ledgerTab = tabs.getByRole("tab", {
       name: "Questionnaire records",
       exact: true,
@@ -762,7 +771,10 @@ test("an expert answers a round and the Engineer sees the submitted revisions ar
       }
       await route.continue();
     };
-    await respondent.route("**/versions/*/questionnaire", overlap);
+    const isQuestionnaireRead = (url: URL) =>
+      url.pathname ===
+      `/team/api/v1/workflows/${workflow.id}/versions/${version.id}/questionnaire`;
+    await respondent.route(isQuestionnaireRead, overlap);
     await respondent
       .getByRole("button", { name: "Submit round", exact: true })
       .click();
@@ -770,7 +782,7 @@ test("an expert answers a round and the Engineer sees the submitted revisions ar
     const newer = respondent.waitForResponse(
       (response) =>
         response.request().method() === "GET" &&
-        response.url().endsWith(`/versions/${version.id}/questionnaire`),
+        isQuestionnaireRead(new URL(response.url())),
       { timeout: 5000 },
     );
     await call(
@@ -780,7 +792,7 @@ test("an expert answers a round and the Engineer sees the submitted revisions ar
     );
     await newer;
     releaseRead();
-    await respondent.unroute("**/versions/*/questionnaire", overlap);
+    await respondent.unroute(isQuestionnaireRead, overlap);
     await expect(author.getByText("血浆", { exact: true }).first()).toBeVisible(
       { timeout: 8000 },
     );

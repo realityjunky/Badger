@@ -28,6 +28,7 @@ import {
 } from "react-router-dom";
 import {
   questionnairePath,
+  readQuestionnaireView,
   skillVersionHref,
   questionnaireRequest,
   QuestionnaireError,
@@ -220,10 +221,7 @@ export function QuestionnairePage() {
     if (path === null) return null;
     const sequence = ++requestSequence.current;
     try {
-      const loaded = await questionnaireRequest<QuestionnaireView>(
-        basePath,
-        path,
-      );
+      const loaded = await readQuestionnaireView(basePath, path);
       // A newer refresh owns the display, but this caller still needs its
       // records (for example, a submission awaiting its saved drafts).
       if (sequence !== requestSequence.current) return loaded;

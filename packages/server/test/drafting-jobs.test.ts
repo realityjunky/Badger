@@ -656,6 +656,16 @@ it("recovers saved suggestions after a renewed drafting lease expires without ac
   service.clock.advance(10 * 60_000);
   expect((await request(`${base}/${job.id}`)).job.status).toBe("claimed");
   service.clock.advance(20 * 60_000);
+  const records = await request(`${questionnaire}?includeSuggestions=false`);
+  expect(records).toMatchObject({
+    capabilities: { reviewSuggestions: true },
+    rounds: [expect.objectContaining({ id: round.id })],
+    questions: [],
+    suggestions: [],
+  });
+  expect((await request("/me/inbox")).items).not.toContainEqual(
+    expect.objectContaining({ kind: "job-submitted" }),
+  );
   const { job: expired } = await request(`${base}/${job.id}`);
   expect(expired).toMatchObject({ status: "submitted", result, lease: null });
   await request(

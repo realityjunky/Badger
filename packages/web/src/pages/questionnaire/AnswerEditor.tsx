@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   questionnaireRequest,
+  readQuestionnaireView,
   type Answer,
   type Question,
   type QuestionnaireView,
@@ -159,7 +160,7 @@ export const AnswerEditor = forwardRef<
   const reload = async () => {
     let current: QuestionnaireView;
     try {
-      current = await questionnaireRequest<QuestionnaireView>(basePath, path);
+      current = await readQuestionnaireView(basePath, path);
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "");
       return;

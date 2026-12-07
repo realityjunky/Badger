@@ -585,7 +585,8 @@ export async function handleQuestionnaire(
             })),
             concerns: await readConcerns(tx, versionId),
             suggestions:
-              compose || capabilities.reviewSuggestions
+              url.searchParams.get("includeSuggestions") !== "false" &&
+              (compose || capabilities.reviewSuggestions)
                 ? (
                     await reconcileDraftingJobs(
                       tx,

@@ -252,6 +252,13 @@ export function questionnairePath(workflowId: string, versionId: string) {
   return `/workflows/${encodeURIComponent(workflowId)}/versions/${encodeURIComponent(versionId)}/questionnaire`;
 }
 
+export function readQuestionnaireView(basePath: string, path: string) {
+  return questionnaireRequest<QuestionnaireView>(
+    basePath,
+    `${path}?includeSuggestions=false`,
+  );
+}
+
 /** One JSON boundary, including revision conflicts the editor must not retry blindly. */
 export async function questionnaireRequest<T>(
   basePath: string,
