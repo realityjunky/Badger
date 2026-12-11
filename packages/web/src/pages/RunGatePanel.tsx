@@ -1,7 +1,6 @@
 import {
   Alert,
   Button,
-  Collapse,
   Form,
   Input,
   InputNumber,
@@ -9,23 +8,18 @@ import {
   Select,
   Space,
 } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { DecisionScalar } from "@realityjunky/badger";
 import type { WorkflowGateAnswer } from "@realityjunky/badger/workflow-runtime";
 import type { RunGate } from "../api/runs.js";
 import { questionnaireRequest } from "../api/questionnaire.js";
+import { StatusPill } from "../components/StatusPill.js";
 import { useI18n } from "../i18n/I18nContext.js";
 import { useInbox } from "../inbox/InboxContext.js";
 
-export function RunGatePanel({
-  basePath,
-  runId,
-}: {
-  basePath: string;
-  runId: string;
-}) {
+export function useRunGate(basePath: string, runId: string) {
   const { t } = useI18n();
-  const [gates, setGates] = useState<RunGate[]>([]);
+  const [gates, setGates] = useState<RunGate[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -60,33 +54,28 @@ export function RunGatePanel({
       clearInterval(timer);
     };
   }, [basePath, runId, refresh]);
-  const gate = gates.find((gate) => gate.state === "open") ?? gates[0];
-  return (
-    <>
-      {failure && <Alert type="error" showIcon message={failure} />}
-      {gate && (
-        <GateForm
-          key={`${gate.id}:${gate.state}`}
-          basePath={basePath}
-          runId={runId}
-          gate={gate}
-          onChanged={() => setRefresh((value) => value + 1)}
-        />
-      )}
-    </>
-  );
+  return {
+    gate: gates?.find((gate) => gate.state === "open") ?? gates?.[0],
+    failure,
+    loading: gates === null && failure === null,
+    reload: () => setRefresh((value) => value + 1),
+  };
 }
 
-function GateForm({
+export function RunGatePanel({
   basePath,
   runId,
   gate,
   onChanged,
+  onEvidence,
+  children,
 }: {
   basePath: string;
   runId: string;
   gate: RunGate;
   onChanged(): void;
+  onEvidence(): void;
+  children: ReactNode;
 }) {
   const { t } = useI18n();
   const inbox = useInbox();
@@ -153,40 +142,19 @@ function GateForm({
     return <Alert type="success" showIcon message={t("run.gateAnswered")} />;
   if (gate.state !== "open") return null;
   return (
-    <section className="surface-card" aria-label={t("run.humanGate")}>
-      <h2>{t("run.humanGate")}</h2>
-      <p>{action.question ?? action.prompt}</p>
-      <p>{t("run.humanGateHelp")}</p>
-      {gate.finalizationPreview && (
-        <Collapse
-          items={[
-            {
-              key: "effects",
-              label: t("run.gateEffects"),
-              children: (
-                <pre className="run-json">
-                  {JSON.stringify(gate.finalizationPreview, null, 2)}
-                </pre>
-              ),
-            },
-          ]}
-        />
-      )}
-      {action.scope && (
-        <Collapse
-          items={[
-            {
-              key: "scope",
-              label: t("run.gateScope"),
-              children: (
-                <pre className="run-json">
-                  {JSON.stringify(action.scope, null, 2)}
-                </pre>
-              ),
-            },
-          ]}
-        />
-      )}
+    <section className="run-card run-gate" aria-label={t("run.humanGate")}>
+      <div className="run-card-header">
+        <div>
+          <div className="run-gate-status">
+            <StatusPill tone="warning">{t("run.humanGate")}</StatusPill>
+          </div>
+          <h2>{action.question ?? action.prompt ?? t("run.pending")}</h2>
+        </div>
+        {(action.scope || gate.finalizationPreview) && (
+          <Button onClick={onEvidence}>{t("run.gateScope")}</Button>
+        )}
+      </div>
+      <p className="run-gate-help">{t("run.humanGateHelp")}</p>
       {!gate.canAnswer ? (
         <Alert type="info" showIcon message={t("run.gateAuthority")} />
       ) : (
@@ -298,6 +266,7 @@ function GateForm({
           </Button>
         </Form>
       )}
+      {children}
       <Modal
         open={review !== null}
         title={t("run.gateReview")}
@@ -327,7 +296,7 @@ function GateForm({
         <p>
           {t("run.gateRevision")}: {gate.revision}
         </p>
-        <code>{review?.confirmationHash}</code>
+        <code className="run-value">{review?.confirmationHash}</code>
         {failure && <Alert type="error" showIcon message={failure} />}
       </Modal>
     </section>

@@ -320,7 +320,7 @@ export const documentationEn = {
   "documentation.runs.start":
     "For a connected Run, ask the entry Skill to read status with the selected publication, project and Run ID. Supply any external directories it requests and confirm start. Use next for the current Node and submit its required evidence. The Agent can recover the same Run after a restart.",
   "documentation.runs.gates":
-    "For a waiting Run, review the gate's choices, inputs, rationale, and bound evidence. Review answer opens a confirmation dialog that records your signed-in identity and current authorities at the shown Run revision. Confirm only the answer you reviewed; the Agent receives it on its next next or status call.",
+    "For a waiting Run, open Review bound evidence to inspect what the gate references. In Pending action, choose a decision and enter the requested inputs and rationale. Review answer opens a confirmation dialog that records your signed-in identity and current authorities at the shown Run revision. Confirm only the answer you reviewed; the Agent receives it on its next next or status call.",
   "documentation.runs.local":
     "For a host without MCP Run tools, follow Runtime Access in the installed entry Skill. From the package directory use node scripts/workflow-state.mjs status and init with the same --project and --run-id for a standalone Run. Follow next, record the required evidence, and use decide after the person confirms a declared choice. In a connected Run, answer a service gate through the dashboard link and resume that same Run.",
   "documentation.runs.recovery":
@@ -712,7 +712,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.runs.start":
     "运行已连接的工作流时，让入口技能使用选定的发布版本、项目和运行 ID 查询 status。提供所需的外部目录并确认 start。使用 next 读取当前节点，再提交所需证据。宿主重启后可以恢复同一次运行。",
   "documentation.runs.gates":
-    "运行等待人员处理时，审阅关卡选项、输入、理由及绑定的证据。“审阅回答”会打开确认对话框，记录您的登录身份、当前权限和显示的运行修订号。仅确认已审阅的回答；Agent 会在下一次 next 或 status 调用中收到结果。",
+    "运行等待人员处理时，打开“审阅绑定证据”查看关卡引用的内容。在“待处理操作”中选择决定，并填写所需的输入和理由。“审阅回答”会打开确认对话框，记录您的登录身份、当前权限和显示的运行修订号。仅确认已审阅的回答；Agent 会在下一次 next 或 status 调用中收到结果。",
   "documentation.runs.local":
     "宿主未提供 MCP 运行工具时，请按已安装入口技能的 Runtime Access 操作。在包目录使用 node scripts/workflow-state.mjs status 和 init，并为独立运行指定相同的 --project、--run-id。使用 next 查看下一步，记录所需证据。人员确认了已声明的选项后，再使用 decide 记录。已连接的运行则通过控制台链接回答服务关卡，并继续同一次运行。",
   "documentation.runs.recovery":

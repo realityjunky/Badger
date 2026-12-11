@@ -1,15 +1,4 @@
-import {
-  Alert,
-  Button,
-  Collapse,
-  Descriptions,
-  Empty,
-  Select,
-  Space,
-  Spin,
-  Table,
-  Tag,
-} from "antd";
+import { Alert, Empty, Select, Space, Spin, Table, Tag } from "antd";
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import type { Run } from "../api/runs.js";
@@ -22,21 +11,23 @@ import { readBasePath } from "../app/paths.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ReloadRecordsButton } from "../components/ReloadRecordsButton.js";
 import { useI18n } from "../i18n/I18nContext.js";
-import { RunGatePanel } from "./RunGatePanel.js";
 import { StatusPill } from "../components/StatusPill.js";
-const pretty = (value: unknown) => (
-  <pre className="run-json">{JSON.stringify(value, null, 2)}</pre>
-);
+import { RunDetails } from "./RunDetails.js";
+
 export function RunsPage() {
-  const { t, locale, format } = useI18n();
+  const { t, locale } = useI18n();
   const { runId } = useParams();
   const [params, setParams] = useSearchParams();
-  const workflow = params.get("workflow");
-  const afterSequence = params.get("afterSequence");
+  const workflow = runId ? null : params.get("workflow");
+  const afterSequence = runId ? params.get("afterSequence") : null;
   const basePath = readBasePath(document);
   const [catalog, setCatalog] = useState<WorkflowCatalog | null>(null);
   const [runs, setRuns] = useState<Run[] | null>(null);
-  const [run, setRun] = useState<Run | null>(null);
+  const [report, setReport] = useState<{
+    run: Run;
+    afterSequence: string | null;
+  } | null>(null);
+  const run = report?.run;
   const [failure, setFailure] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const time = (value: string) => new Date(value).toLocaleString(locale);
@@ -50,9 +41,9 @@ export function RunsPage() {
   }, [basePath]);
   useEffect(() => {
     setFailure(null);
-    setRun(null);
+    setReport(null);
     setRuns(null);
-  }, [basePath, runId, workflow, afterSequence]);
+  }, [basePath, runId, workflow]);
   useEffect(() => {
     const controller = new AbortController();
     let loading = false;
@@ -72,7 +63,7 @@ export function RunsPage() {
           controller.signal,
         );
         if (!controller.signal.aborted) {
-          setRun(result.run ?? null);
+          setReport(result.run ? { run: result.run, afterSequence } : null);
           setRuns(result.runs ?? null);
           setFailure(null);
         }
@@ -82,7 +73,7 @@ export function RunsPage() {
             error instanceof QuestionnaireError &&
             [401, 403, 404].includes(error.status)
           ) {
-            setRun(null);
+            setReport(null);
             setRuns(null);
           }
           setFailure(error instanceof Error ? error.message : t("run.failed"));
@@ -98,16 +89,11 @@ export function RunsPage() {
       clearInterval(timer);
     };
   }, [basePath, runId, workflow, afterSequence, refresh]);
-  const state = run?.projection;
-  const receipts = (state?.artifactReceipts ?? []).map((receipt, i) => ({
-    ...receipt,
-    id: String(i),
-  }));
   return (
     <div className="page runs-page" data-testid="page-runs">
       <PageHeader
         title={run?.localRunId ?? t("page.runs.title")}
-        description={t("page.runs.description")}
+        description={runId ? undefined : t("page.runs.description")}
         actions={
           <Space wrap>
             {runId && (
@@ -199,312 +185,13 @@ export function RunsPage() {
             ]}
           />
         ))}
-      {run && (
-        <>
-          <section
-            className="surface-card run-overview"
-            aria-label={t("run.overview")}
-          >
-            <Space wrap>
-              <Tag>
-                {state ? t(`run.status.${state.status}`) : t("run.registered")}
-              </Tag>
-              {run.testRun && <Tag>{t("run.test")}</Tag>}
-              <Link to={`/workflows/${run.workflowId}`}>
-                {t("run.openWorkflow")}
-              </Link>
-            </Space>
-            <Descriptions
-              column={{ xs: 1, md: 2 }}
-              items={[
-                {
-                  key: "node",
-                  label: t("run.node"),
-                  children: state?.currentNode ?? "—",
-                },
-                {
-                  key: "pending",
-                  label: t("run.pending"),
-                  children: state?.pendingAction?.type ?? "—",
-                },
-                {
-                  key: "person",
-                  label: t("run.person"),
-                  children: run.personName,
-                },
-                { key: "host", label: t("run.host"), children: run.hostLabel },
-                {
-                  key: "agent",
-                  label: t("run.agent"),
-                  children: run.agentHost,
-                },
-                {
-                  key: "updated",
-                  label: t("run.updated"),
-                  children: time(run.updatedAt),
-                },
-                {
-                  key: "sequence",
-                  label: t("run.sequence"),
-                  children: run.lastSequence,
-                },
-                {
-                  key: "package",
-                  label: t("run.package"),
-                  children: <code>{run.packageHash}</code>,
-                },
-                {
-                  key: "publication",
-                  label: t("run.publication"),
-                  children: run.publicationId,
-                },
-              ]}
-            />
-          </section>
-          {run.needsRecovery && (
-            <Alert
-              type="warning"
-              showIcon
-              message={t("run.recoveryRequired")}
-              description={t("run.recoveryHelp")}
-            />
-          )}
-          {run.continuation?.finalizationPending && (
-            <Alert
-              type="warning"
-              showIcon
-              message={t("run.finalizationPending")}
-              description={run.continuation.finalizationPending.status}
-            />
-          )}
-          {run.continuation?.snapshotCompacted && (
-            <Alert type="info" showIcon message={t("run.snapshotCompacted")} />
-          )}
-          {run.recovery && (
-            <Alert
-              type={
-                run.recovery.outcome === "settled" && !run.needsRecovery
-                  ? "success"
-                  : "warning"
-              }
-              showIcon
-              message={t(`run.recovery.${run.recovery.outcome}`)}
-              description={format("run.recoveryResult", {
-                time: time(run.recovery.reportedAt),
-                revision: run.recovery.revision,
-                sequence: run.recovery.lastSequence,
-              })}
-            />
-          )}
-          <RunGatePanel basePath={basePath} runId={run.id} />
-          {state?.historySummary && state.historySummary.omitted > 0 && (
-            <Alert
-              type="info"
-              showIcon
-              message={format("run.historyLimit", state.historySummary)}
-            />
-          )}
-          <Collapse
-            defaultActiveKey={[
-              "attempts",
-              "receipts",
-              "findings",
-              ...(afterSequence === null ? [] : ["events"]),
-            ]}
-            items={[
-              {
-                key: "attempts",
-                label: t("run.attempts"),
-                children: state?.visits.length ? (
-                  <Table
-                    dataSource={state.visits}
-                    rowKey="attemptId"
-                    pagination={false}
-                    scroll={{ x: 700 }}
-                    expandable={{ expandedRowRender: (visit) => pretty(visit) }}
-                    columns={[
-                      {
-                        title: t("run.attempt"),
-                        dataIndex: "attemptId",
-                        render: (value: string) => <code>{value}</code>,
-                      },
-                      {
-                        title: t("run.node"),
-                        render: (_, visit) =>
-                          Object.entries(state.execution.nodeToStep).find(
-                            ([, step]) => step === visit.stepId,
-                          )?.[0] ?? visit.stepId,
-                      },
-                      { title: t("run.visit"), dataIndex: "visitOrdinal" },
-                      {
-                        title: t("run.cycle"),
-                        render: (_, visit) => visit.cycleId ?? "—",
-                      },
-                      {
-                        title: t("run.status"),
-                        render: (_, visit) =>
-                          visit.outcomes.at(-1)
-                            ? t(`run.outcome.${visit.outcomes.at(-1)!.status}`)
-                            : t("run.pending"),
-                      },
-                      {
-                        title: t("run.summary"),
-                        render: (_, visit) =>
-                          visit.outcomes.at(-1)?.summary ?? "—",
-                      },
-                    ]}
-                  />
-                ) : (
-                  <Empty description={t("run.noAttempts")} />
-                ),
-              },
-              {
-                key: "receipts",
-                label: t("run.receipts"),
-                children: receipts.length ? (
-                  receipts.map((receipt) => (
-                    <Descriptions
-                      key={receipt.id}
-                      bordered
-                      column={1}
-                      title={receipt.artifactId}
-                      items={[
-                        {
-                          key: "path",
-                          label: t("run.path"),
-                          children: receipt.path,
-                        },
-                        {
-                          key: "root",
-                          label: t("run.root"),
-                          children: receipt.root
-                            ? `${receipt.root.name}: ${receipt.root.path}`
-                            : t("run.localRoot"),
-                        },
-                        {
-                          key: "attempt",
-                          label: t("run.attempt"),
-                          children: receipt.producer.attemptId,
-                        },
-                        {
-                          key: "size",
-                          label: t("run.bytes"),
-                          children: receipt.size,
-                        },
-                        {
-                          key: "hash",
-                          label: "SHA-256",
-                          children: <code>{receipt.sha256}</code>,
-                        },
-                        {
-                          key: "mtime",
-                          label: t("run.modified"),
-                          children: time(
-                            new Date(receipt.mtimeMs).toISOString(),
-                          ),
-                        },
-                      ]}
-                    />
-                  ))
-                ) : (
-                  <Empty description={t("run.noReceipts")} />
-                ),
-              },
-              {
-                key: "findings",
-                label: t("run.findings"),
-                children:
-                  run.integrityFindings.length || state?.findings.length ? (
-                    <>
-                      {run.integrityFindings.map((finding) => (
-                        <Alert
-                          key={finding.code}
-                          type="error"
-                          showIcon
-                          message={t(`run.integrity.${finding.code}`)}
-                          description={
-                            <details>
-                              <summary>{t("run.integrityEvidence")}</summary>
-                              {pretty(finding.evidence)}
-                            </details>
-                          }
-                        />
-                      ))}
-                      {state?.findings.map((finding, i) => (
-                        <Alert
-                          key={i}
-                          type={
-                            finding.severity === "error"
-                              ? "error"
-                              : finding.severity === "warning"
-                                ? "warning"
-                                : "info"
-                          }
-                          showIcon
-                          message={finding.message}
-                        />
-                      ))}
-                    </>
-                  ) : (
-                    <Empty description={t("run.noFindings")} />
-                  ),
-              },
-              {
-                key: "pending",
-                label: t("run.pending"),
-                children: pretty(state?.pendingAction ?? null),
-              },
-              {
-                key: "events",
-                label: t("run.events"),
-                children: (
-                  <>
-                    <Space wrap>
-                      <span>
-                        {format("run.eventsRange", {
-                          first: run.events?.[0]?.sequence ?? 0,
-                          last: run.events?.at(-1)?.sequence ?? 0,
-                          total: run.lastSequence,
-                        })}
-                      </span>
-                      <Button
-                        disabled={Number(afterSequence ?? 0) === 0}
-                        onClick={() => setParams({ afterSequence: "0" })}
-                      >
-                        {t("run.firstEvents")}
-                      </Button>
-                      <Button
-                        disabled={!run.eventsTruncated}
-                        onClick={() =>
-                          setParams({
-                            afterSequence: String(
-                              run.events?.at(-1)?.sequence ?? 0,
-                            ),
-                          })
-                        }
-                      >
-                        {t("run.nextEvents")}
-                      </Button>
-                    </Space>
-                    <ol className="run-events">
-                      {run.events?.map((event) => (
-                        <li key={event.sequence}>
-                          <details>
-                            <summary>
-                              #{event.sequence} · {event.type} ·{" "}
-                              {time(event.timestamp)}
-                            </summary>
-                            {pretty(event.data)}
-                          </details>
-                        </li>
-                      ))}
-                    </ol>
-                  </>
-                ),
-              },
-            ]}
-          />
-        </>
+      {report && (
+        <RunDetails
+          key={report.run.id}
+          basePath={basePath}
+          run={report.run}
+          eventsLoading={!failure && report.afterSequence !== afterSequence}
+        />
       )}
     </div>
   );

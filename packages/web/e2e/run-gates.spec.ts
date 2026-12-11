@@ -92,6 +92,28 @@ test("an Operator reviews and answers a Run gate in the dashboard, then the Agen
     await page
       .getByLabel("Rationale", { exact: true })
       .fill("Reviewed the report and its release scope.");
+    const pendingTab = page.getByRole("tab", {
+      name: "Pending action",
+      exact: true,
+    });
+    const evidenceTab = page.getByRole("tab", {
+      name: "Review bound evidence",
+      exact: true,
+    });
+    await expect(pendingTab).toHaveAttribute("aria-selected", "true");
+    await evidenceTab.click();
+    await expect(evidenceTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel")).toContainText(
+      "There is no bound evidence to review.",
+    );
+    await page.goBack();
+    await expect(pendingTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel("ticket", { exact: true })).toHaveValue(
+      "REL-66",
+    );
+    await expect(page.getByLabel("Rationale", { exact: true })).toHaveValue(
+      "Reviewed the report and its release scope.",
+    );
     await page
       .getByRole("button", { name: "Review answer", exact: true })
       .click();

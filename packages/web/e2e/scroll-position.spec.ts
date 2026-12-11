@@ -282,34 +282,43 @@ test("Config preserves workflow edits and scroll position during role changes", 
   await expect(page).not.toHaveURL(workflowUrl);
 });
 
-test("refreshing a Run keeps the scrolled report and expanded sections mounted", async ({
+test("refreshing a Run keeps the selected tab and expanded details in view", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
   await page.goto(`${base}/demo/runs`);
+  await page.getByTestId("language-switch").click();
+  await page.getByRole("menuitem", { name: "English", exact: true }).click();
   await page
     .getByRole("link", { name: "sample-review-001", exact: true })
     .click();
   const report = page.getByTestId("page-runs");
-  const lastSection = report.locator(".ant-collapse-header").last();
-  await lastSection.click();
-  const pendingSection = report.locator(".ant-collapse-header").nth(-2);
-  await pendingSection.click();
-  await waitForAnimations(report);
-  await lastSection.scrollIntoViewIfNeeded();
+  const pending = report.getByRole("tab", {
+    name: "Pending action",
+    exact: true,
+  });
+  const attempts = report.getByRole("tab", { name: "Attempts", exact: true });
+  await attempts.click();
+  await expect(attempts).toHaveAttribute("aria-selected", "true");
+  await pending.click();
+  const panel = report.getByRole("tabpanel");
+  await panel.getByText("Action details", { exact: true }).click();
+  const details = panel.locator("details[open] .run-json");
+  await details.scrollIntoViewIfNeeded();
   const before = await page.evaluate(() => window.scrollY);
   expect(before).toBeGreaterThan(100);
   const runId = new URL(page.url()).pathname.split("/").at(-1);
   await keepScrollDuringRefresh(
     page,
     `${base}/demo/api/v1/runs/${runId}`,
-    lastSection,
+    details,
     () =>
       page
         .getByRole("button", { name: "Reload records", exact: true })
         .dispatchEvent("click"),
   );
-  await expect(lastSection).toHaveAttribute("aria-expanded", "true");
-  await expect(pendingSection).toHaveAttribute("aria-expanded", "true");
+  await expect(pending).toHaveAttribute("aria-selected", "true");
+  await expect(details).toBeVisible();
   await expectScrollNear(page, before);
 });
 

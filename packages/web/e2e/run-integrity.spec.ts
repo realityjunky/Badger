@@ -115,10 +115,18 @@ for (const theme of ["light", "dark"] as const) {
         .getByRole("link", { name: "browser-recovery", exact: true })
         .click();
       await expect(
-        page.getByText("The reported events have a sequence gap.", {
+        page.getByRole("tab", { name: "Findings", exact: true }),
+      ).toHaveAttribute("aria-selected", "true");
+      const findingsPanel = page.getByRole("tabpanel");
+      await expect(
+        findingsPanel.getByText("The reported events have a sequence gap.", {
           exact: true,
         }),
       ).toBeVisible();
+      await findingsPanel
+        .getByText("Review integrity evidence", { exact: true })
+        .click();
+      await expect(findingsPanel.locator("details[open] pre")).toBeVisible();
       await expect(
         page.getByText("Recovery required", { exact: true }),
       ).toBeVisible();
