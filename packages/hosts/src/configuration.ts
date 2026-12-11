@@ -1,5 +1,5 @@
 /** Browser-safe host configuration shared by the dashboard and local adapter. */
-export type AgentHost = "claude" | "codex" | "workbuddy";
+export type AgentHost = "claude" | "codex" | "workbuddy" | "antigravity";
 export type InstallScope = "project" | "user";
 export type McpProfile = "auto" | "engineer" | "expert" | "operator";
 export type CommandShell = "posix" | "powershell";
@@ -7,10 +7,32 @@ export interface McpConfiguration {
   deploymentUrl: string;
   command?: string;
   args?: string[];
-  profile?: McpProfile;
+  profile?: string;
   platform?: "posix" | "win32";
   mcpCliPath?: string;
-  tokenSource?: "keyring";
+  tokenSource?: "keyring" | "environment";
+  token?: string;
+}
+
+export function parseMcpProfiles(value: string): McpProfile[] {
+  const profiles = value.split(",").map((entry) => entry.trim());
+  if (
+    profiles.length === 0 ||
+    profiles.some(
+      (profile) =>
+        !["auto", "engineer", "expert", "operator"].includes(profile),
+    ) ||
+    new Set(profiles).size !== profiles.length ||
+    (profiles.includes("auto") && profiles.length !== 1)
+  )
+    throw new Error("Select one or more supported MCP profiles");
+  return profiles as McpProfile[];
+}
+
+export function profileTokenField(profiles: readonly McpProfile[]) {
+  return profiles.length === 1 && profiles[0] !== "auto"
+    ? `BADGER_${profiles[0]!.toUpperCase()}_TOKEN`
+    : "BADGER_MCP_TOKEN";
 }
 
 export function deploymentUrl(value: string): string {
@@ -38,7 +60,7 @@ export function deploymentUrl(value: string): string {
 }
 
 export function mcpEntry(host: AgentHost, options: McpConfiguration) {
-  if (!["claude", "codex", "workbuddy"].includes(host))
+  if (!["claude", "codex", "workbuddy", "antigravity"].includes(host))
     throw new Error("Select a supported Agent host");
   const windows = options.platform === "win32";
   if (windows && !options.command && !options.mcpCliPath?.trim())
@@ -47,7 +69,7 @@ export function mcpEntry(host: AgentHost, options: McpConfiguration) {
   const args =
     options.args ?? (windows && options.mcpCliPath ? [options.mcpCliPath] : []);
   const profile = options.profile ?? "operator";
-  const usesKeyring = options.tokenSource === "keyring";
+  const profiles = parseMcpProfiles(profile);
   if (!command.trim() || /[\u0000-\u001f\u007f]/u.test(command))
     throw new Error("Set an MCP executable without control characters");
   if (
@@ -57,29 +79,25 @@ export function mcpEntry(host: AgentHost, options: McpConfiguration) {
     )
   )
     throw new Error("Set MCP arguments without control characters");
-  if (!["auto", "engineer", "expert", "operator"].includes(profile))
-    throw new Error("Select a supported MCP profile");
-  if (usesKeyring && profile !== "operator")
-    throw new Error("The installed credential is for the Operator profile");
   return {
     ...(host === "codex" ? {} : { type: "stdio" }),
     command,
     args: [...args],
-    ...(host === "codex"
-      ? {
-          env_vars: [usesKeyring ? "DBUS_SESSION_BUS_ADDRESS" : "BADGER_TOKEN"],
-        }
-      : {}),
+    ...(host === "codex" ? { env_vars: tokenFields(profiles) } : {}),
     env: {
       BADGER_URL: deploymentUrl(options.deploymentUrl),
-      BADGER_MCP_PROFILE: profile,
-      ...(usesKeyring
-        ? { BADGER_TOKEN_SOURCE: "keyring" as const }
-        : host === "codex"
-          ? {}
-          : { BADGER_TOKEN: "${BADGER_TOKEN}" }),
+      BADGER_MCP_PROFILE: profiles.join(","),
+      ...Object.fromEntries(
+        tokenFields(profiles).map((field) => [field, options.token ?? ""]),
+      ),
     },
   };
+}
+
+export function tokenFields(profiles: readonly McpProfile[]): string[] {
+  return profiles[0] === "auto"
+    ? ["BADGER_ENGINEER_TOKEN", "BADGER_EXPERT_TOKEN", "BADGER_OPERATOR_TOKEN"]
+    : profiles.map((profile) => `BADGER_${profile.toUpperCase()}_TOKEN`);
 }
 
 export function renderMcpConfiguration(
@@ -114,6 +132,15 @@ export function hostPaths(host: AgentHost, scope: InstallScope) {
         skills: ".codebuddy/skills",
         configuration:
           scope === "project" ? ".mcp.json" : ".codebuddy/.mcp.json",
+      };
+    case "antigravity":
+      return {
+        skills:
+          scope === "project" ? ".agents/skills" : ".gemini/config/skills",
+        configuration:
+          scope === "project"
+            ? ".agents/mcp_config.json"
+            : ".gemini/config/mcp_config.json",
       };
     default:
       throw new Error("Select a supported Agent host");

@@ -38,6 +38,22 @@ export async function skillGroupPermissions(
       ? ["Field expert"]
       : []),
   ];
+  if (access.tokenWorkflowRoles) {
+    const groups = new Map<string, SkillGroupPermission>();
+    for (const grant of access.tokenWorkflowRoles) {
+      const canUpload =
+        !!groups.get(grant.groupId)?.canUpload ||
+        grant.roles.some((role) => contributorRoles.includes(role));
+      groups.set(grant.groupId, {
+        id: grant.groupId,
+        name: grant.groupName,
+        canUpload,
+        canCreateSkill: canUpload,
+        canRemoveVersion: false,
+      });
+    }
+    return [...groups.values()];
+  }
   const rows = await database.query<{
     id: string;
     name: string;

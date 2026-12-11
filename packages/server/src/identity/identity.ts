@@ -1,4 +1,5 @@
 import type { TokenScope } from "../tokens.js";
+import type { TokenWorkflowRole } from "../token-workflow-roles.js";
 
 export type CredentialKind = "session" | "token" | "local-implicit";
 
@@ -6,6 +7,7 @@ export interface Credential {
   kind: CredentialKind;
   id: string | null;
   scopes?: readonly TokenScope[];
+  workflowRoles?: readonly TokenWorkflowRole[] | null;
   /** The validated Agent host supplied with this token request. */
   agentHost?: string | null;
 }

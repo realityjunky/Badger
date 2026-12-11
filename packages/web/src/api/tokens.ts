@@ -1,12 +1,20 @@
 import { apiUrl } from "../app/paths.js";
 
 export type TokenScope = "engineer" | "expert" | "operator";
+export type TokenWorkflowRole = {
+  workflowId: string;
+  workflowName: string;
+  groupId: string;
+  groupName: string;
+  roles: string[];
+};
 
 export interface PersonalAccessToken {
   id: string;
   name: string;
   prefix: string;
   scopes: TokenScope[];
+  workflowRoles?: { workflowId: string; roles: string[] }[];
   revision: number;
   createdAt: string;
   expiresAt: string;
@@ -59,13 +67,28 @@ export function loadTokens(basePath: string, signal: AbortSignal) {
 
 export function createToken(
   basePath: string,
-  input: { name: string; scopes: TokenScope[]; expiresAt?: string },
+  input: {
+    name: string;
+    scopes: TokenScope[];
+    workflowRoles: { workflowId: string; roles: string[] }[];
+    expiresAt?: string;
+  },
 ) {
   return request<{ token: PersonalAccessToken; secret: string }>(
     basePath,
     "/me/tokens",
     "POST",
     input,
+  );
+}
+
+export function loadTokenWorkflowRoles(basePath: string, signal: AbortSignal) {
+  return request<{ workflows: TokenWorkflowRole[] }>(
+    basePath,
+    "/me/tokens/workflow-roles",
+    "GET",
+    undefined,
+    signal,
   );
 }
 

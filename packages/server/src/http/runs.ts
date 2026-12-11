@@ -7,7 +7,10 @@ import {
 } from "@realityjunky/badger/workflow-runtime";
 import { readPublishedPackage } from "../publications.js";
 import { readWorkflow } from "../workflows.js";
-import { workflowCapabilities } from "../workflow-access.js";
+import {
+  effectiveWorkflowRoles,
+  workflowCapabilities,
+} from "../workflow-access.js";
 import { isAdministrator } from "../authorization.js";
 import type { Queryable } from "../database/database.js";
 import type { AuthorizedRequest } from "./authorized-request.js";
@@ -114,11 +117,12 @@ async function authorize(
     return;
   }
   if (write || input.access.tokenScopes !== undefined) {
-    const grants = await tx.query<{ role: string }>(
-      "select role from role_bindings where workflow_id=$1 and person_id=$2",
-      [workflowId, input.person.id],
+    const roles = await effectiveWorkflowRoles(
+      tx,
+      input.access,
+      input.person,
+      workflowId,
     );
-    const roles = new Set(grants.rows.map((r) => r.role));
     const scopes = input.access.tokenScopes;
     const allowed = test
       ? (isAdministrator(input.access) || roles.has("Engineer")) &&

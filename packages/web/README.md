@@ -87,18 +87,11 @@ tab holds the version picker and the action to start a new version.
   `npm run test:e2e -w packages/web -- e2e/demo.spec.ts`.
 
 - Personal access token settings include **Connect your Agent**, with copyable
-  stdio configurations for Claude Code, Codex, and WorkBuddy from the host
-  installer's renderer (#64). The deployment's origin and base path are filled
-  in, and the person chooses the local executable. No configuration holds a
-  token: Claude Code's and WorkBuddy's JSON reads `${BADGER_TOKEN}` from the
-  environment, and Codex's `config.toml` forwards `BADGER_TOKEN` with
-  `env_vars`, so the person sets `BADGER_TOKEN` where the Agent host starts.
-  The panel names each host's project and user configuration files. The
-  person also picks a work profile, written as `BADGER_MCP_PROFILE`: all
-  permitted work (`auto`, the default), Engineer (`engineer`), Field expert
-  (`expert`), or Operator (`operator`); a profile only narrows what the
-  person's roles and token scopes allow. The configuration never stores a
-  token secret in dashboard preferences.
+  stdio configurations for Claude Code, Codex, WorkBuddy and Antigravity.
+  Create a token by selecting workflow roles and API scopes. Paste the secret
+  into the generated field in the private host configuration. For multiple
+  profiles, select the profiles together or choose all permitted work. The
+  generated entry uses one credential for the connection.
   When the deployment URL or executable cannot be used, such as a plain-HTTP
   origin that is not loopback, the reason replaces the configuration; a
   publication's local install command does the same.

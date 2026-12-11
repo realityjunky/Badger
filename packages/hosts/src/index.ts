@@ -109,6 +109,7 @@ const hostNames: Record<AgentHost, string> = {
   claude: "Claude Code",
   codex: "Codex",
   workbuddy: "WorkBuddy",
+  antigravity: "Antigravity",
 };
 function identifier(value: string) {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,200}$/u.test(value))
@@ -407,8 +408,12 @@ async function compile(
     let ownership: Registry["configuration"];
     if (reused) ownership = reused;
     else {
-      const entry = mcpEntry(target.host, input);
-      configuration = renderMcpConfiguration(target.host, input);
+      const configurationOptions = {
+        ...input,
+        tokenSource: input.tokenSource ?? ("environment" as const),
+      };
+      const entry = mcpEntry(target.host, configurationOptions);
+      configuration = renderMcpConfiguration(target.host, configurationOptions);
       if (
         managed &&
         !matches(managed.entry, entry) &&
@@ -478,9 +483,11 @@ async function compile(
         command: entry.command,
         args: entry.args,
         profile: entry.env.BADGER_MCP_PROFILE,
-        ...("BADGER_TOKEN_SOURCE" in entry.env
-          ? { tokenSource: entry.env.BADGER_TOKEN_SOURCE }
-          : {}),
+        tokenSource:
+          "BADGER_TOKEN_SOURCE" in entry.env &&
+          entry.env.BADGER_TOKEN_SOURCE === "keyring"
+            ? "keyring"
+            : "environment",
       });
     }
     for (const old of installed!.inventory)

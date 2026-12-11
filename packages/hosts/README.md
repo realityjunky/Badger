@@ -127,15 +127,17 @@ them from that host first, or use user scope.
 
 ## Host locations and token forwarding
 
-| Host        | Project Skills                         | User Skills                              | Project MCP          | User MCP                 |
-| ----------- | -------------------------------------- | ---------------------------------------- | -------------------- | ------------------------ |
-| Claude Code | `.claude/skills/badger-WORKFLOW_ID`    | `~/.claude/skills/badger-WORKFLOW_ID`    | `.mcp.json`          | `~/.claude.json`         |
-| Codex       | `.agents/skills/badger-WORKFLOW_ID`    | `~/.agents/skills/badger-WORKFLOW_ID`    | `.codex/config.toml` | `~/.codex/config.toml`   |
-| WorkBuddy   | `.codebuddy/skills/badger-WORKFLOW_ID` | `~/.codebuddy/skills/badger-WORKFLOW_ID` | `.mcp.json`          | `~/.codebuddy/.mcp.json` |
+| Host        | Project Skills                         | User Skills                                  | Project MCP               | User MCP                           |
+| ----------- | -------------------------------------- | -------------------------------------------- | ------------------------- | ---------------------------------- |
+| Claude Code | `.claude/skills/badger-WORKFLOW_ID`    | `~/.claude/skills/badger-WORKFLOW_ID`        | `.mcp.json`               | `~/.claude.json`                   |
+| Codex       | `.agents/skills/badger-WORKFLOW_ID`    | `~/.agents/skills/badger-WORKFLOW_ID`        | `.codex/config.toml`      | `~/.codex/config.toml`             |
+| WorkBuddy   | `.codebuddy/skills/badger-WORKFLOW_ID` | `~/.codebuddy/skills/badger-WORKFLOW_ID`     | `.mcp.json`               | `~/.codebuddy/.mcp.json`           |
+| Antigravity | `.agents/skills/badger-WORKFLOW_ID`    | `~/.gemini/config/skills/badger-WORKFLOW_ID` | `.agents/mcp_config.json` | `~/.gemini/config/mcp_config.json` |
 
-Codex uses `env_vars = ["BADGER_TOKEN"]`; its environment table holds only the
-deployment URL and profile. Claude Code and WorkBuddy use `${BADGER_TOKEN}`
-environment expansion. The renderer is also used by dashboard setup, including
+Dashboard setup generates a blank token field for direct entry in private host
+configuration. The manual installer forwards BADGER_TOKEN from the environment.
+The assisted Operator installer uses the operating system credential store.
+The same renderer handles
 escaping executable paths. WorkBuddy's documented CodeBuddy-compatible project
 mode and preferred `.mcp.json` locations are used; deprecated `mcp.json` files are
 not modified. Codex project MCP configuration requires a trusted project.

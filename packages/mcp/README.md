@@ -16,24 +16,21 @@ npm link -w packages/mcp
 
 Alternatively launch `node /absolute/path/to/Badger/packages/mcp/dist/src/cli.js`.
 The dashboard's **Settings → Personal access tokens → Connect your Agent**
-offers configuration for Claude Code, Codex, and WorkBuddy. Set:
+offers JSON for Claude Code, WorkBuddy and Antigravity, and TOML for Codex.
+Paste the token into the generated private host configuration and restart the
+connection. Each Badger entry connects to one deployment with one token.
 
-| Environment variable          | Meaning                                                                                                                                                                                                                                                                            |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BADGER_URL`                  | The deployment URL, including its base path, such as `https://badger.example/team`. HTTPS is required except on loopback HTTP addresses.                                                                                                                                           |
-| `BADGER_TOKEN`                | A personal access token created in the dashboard, normally with the `expert` scope.                                                                                                                                                                                                |
-| `BADGER_AGENT_HOST`           | The Agent host, 1 to 200 printable ASCII characters. The MCP sends it with every request, and the service requires it and records it in the audit of each one. Defaults to this machine's hostname, in IDNA form if it is not ASCII, or `unnamed-host` when neither form is valid. |
-| `BADGER_MCP_PROFILE`          | `auto` (default), `engineer`, `expert`, or `operator`. Profile selection only narrows the tools allowed by current roles and token scopes.                                                                                                                                         |
-| `BADGER_MCP_MAX_INLINE_BYTES` | Bytes allowed inline before a tool result spills to a private local file, as a whole number from 1024 to 16777216. Defaults to 131072 (128 KiB). Set it in the MCP server's `env` block; the new value applies when that MCP process restarts.                                     |
+| Setting                                                                 | Value                                                                                                                         |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `BADGER_URL`                                                            | Deployment URL including its base path. Use HTTPS or loopback HTTP.                                                           |
+| `BADGER_MCP_PROFILE`                                                    | `auto` for all permitted tools, or one or more comma-separated profiles such as `engineer,operator`.                          |
+| `BADGER_ENGINEER_TOKEN`, `BADGER_EXPERT_TOKEN`, `BADGER_OPERATOR_TOKEN` | Use the matching field for a single named profile.                                                                            |
+| `BADGER_MCP_TOKEN`                                                      | Use this field for `auto` or a combination of profiles. Give this token the workflow roles and scopes needed for those tasks. |
+| `BADGER_AGENT_HOST`                                                     | Optional audit label of 1 to 200 printable ASCII characters. Defaults to the machine hostname.                                |
+| `BADGER_MCP_MAX_INLINE_BYTES`                                           | Inline result limit from 1024 to 16777216 bytes. Defaults to 131072.                                                          |
 
-The MCP never prints configuration or credentials. Stdout carries only MCP;
-startup failures go to stderr and name the setting at fault, never its value.
-Redirects are refused so a credential cannot follow a redirect to another
-deployment. For Codex's stdio environment format, see the
-[official MCP documentation](https://developers.openai.com/codex/mcp). The
-Claude Code configuration goes in `.mcp.json`, which teams often commit, so it
-reads the token as `${BADGER_TOKEN}` from the environment that starts Claude
-Code instead of holding it.
+Use separate named MCP server entries to use different credentials concurrently.
+Existing entries can continue to use their current environment settings.
 
 | Tool                   | Behavior                                                                                                                                                                                           |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -110,6 +110,7 @@ export function WorkflowHostInstall({
               { value: "claude", label: "Claude Code" },
               { value: "codex", label: "Codex" },
               { value: "workbuddy", label: "WorkBuddy" },
+              { value: "antigravity", label: "Antigravity" },
             ]}
           />
         </div>

@@ -129,6 +129,13 @@ export async function readSkillQuestionnaireSubject(
     ).rows.length > 0;
   const respond =
     participant &&
+    (!access.tokenWorkflowRoles ||
+      permission.canUpload ||
+      access.tokenWorkflowRoles.some(
+        (grant) =>
+          grant.groupId === skill.groupId &&
+          grant.roles.includes("Workflow owner"),
+      )) &&
     (access.tokenScopes === undefined ||
       access.tokenScopes.includes("expert") ||
       access.tokenScopes.includes("engineer"));

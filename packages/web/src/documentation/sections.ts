@@ -407,10 +407,6 @@ export const documentationCommands: Partial<Record<MessageId, string>> = {
   "documentation.mcp.step.prepare": "node --version\nnpm --version",
   "documentation.mcp.step.install":
     "npm ci\nnpm run build\nnpm link -w packages/mcp",
-  "documentation.mcp.step.posix":
-    "read -r -s BADGER_TOKEN\nexport BADGER_TOKEN",
-  "documentation.mcp.step.windows":
-    "$badgerToken = Read-Host 'Badger token' -AsSecureString\n$env:BADGER_TOKEN = [System.Net.NetworkCredential]::new('', $badgerToken).Password\nRemove-Variable badgerToken",
 };
 
 export type DocumentationSection = (typeof documentationSections)[number]["id"];

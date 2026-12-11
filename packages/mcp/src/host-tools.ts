@@ -59,7 +59,7 @@ export class LocalHostPreviews {
 }
 const target = z
   .object({
-    host: z.enum(["claude", "codex", "workbuddy"]),
+    host: z.enum(["claude", "codex", "workbuddy", "antigravity"]),
     scope: z.enum(["project", "user"]),
     projectRoot: z.string().min(1).max(4096),
     homeRoot: z.string().min(1).max(4096),

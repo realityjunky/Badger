@@ -17,7 +17,6 @@ import {
   type HostTarget,
   type PublishedIdentity,
 } from "./index.js";
-import { operatorCredential } from "./operator-credential.js";
 
 interface AgentInstall {
   target: HostTarget;
@@ -210,39 +209,19 @@ export async function installWithAgent(options: AgentInstall) {
           deploymentUrl: url,
           command: process.execPath,
           args: [options.mcpCliPath],
-          tokenSource: "keyring",
+          tokenSource: "environment",
+          token,
         });
-        let credential;
         if (!plan.preview.reusesExistingMcp) {
           if (!(await fs.stat(options.mcpCliPath).catch(() => null))?.isFile())
             throw new Error(
               "Build the Badger MCP before installing its configuration",
             );
-          credential = await operatorCredential(url).catch(() => {
-            throw new Error(
-              "Open the system credential store on the Run computer",
-            );
-          });
         }
-        const previous = await credential?.getPassword();
-        await credential?.setPassword(token);
-        let result;
-        try {
-          result = await commitHostPlan(plan, {
-            confirmed: true,
-            digest: plan.preview.digest,
-          });
-        } catch (error) {
-          if (
-            credential &&
-            previous !== token &&
-            (await credential.getPassword()) === token
-          ) {
-            if (previous) await credential.setPassword(previous);
-            else await credential.deletePassword();
-          }
-          throw error;
-        }
+        const result = await commitHostPlan(plan, {
+          confirmed: true,
+          digest: plan.preview.digest,
+        });
         const connection = result.reusesExistingMcp
           ? "<p>Your existing Badger MCP credentials determine Run access.</p>"
           : "";

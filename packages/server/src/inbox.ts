@@ -266,6 +266,11 @@ export async function listInbox(
     visibility.everything,
     visibility.everything ? [] : [...visibility.groupIds],
   ];
+  let scopeFilter = "";
+  if (access.tokenWorkflowRoles) {
+    params.push(access.tokenWorkflowRoles.map((grant) => grant.workflowId));
+    scopeFilter = " and w.id = any($4::text[])";
+  }
   const counts = await database.query<{
     unread_count: number;
     pending_count: number;
@@ -275,10 +280,10 @@ export async function listInbox(
     `select count(*) filter (where i.state = 'unread')::int as unread_count,
             count(distinct (i.workflow_version_id, i.gate, i.question_id, i.concern_id)) filter (where i.state <> 'done')::int as pending_count,
             count(distinct i.question_id) filter (where i.state <> 'done')::int as question_count,
-            count(distinct (i.workflow_version_id, i.gate)) filter (where i.state <> 'done' and i.question_id is null and i.concern_id is null and i.kind <> 'script-effect-review')::int as gate_count from ${FROM} where ${VISIBLE}`,
+            count(distinct (i.workflow_version_id, i.gate)) filter (where i.state <> 'done' and i.question_id is null and i.concern_id is null and i.kind <> 'script-effect-review')::int as gate_count from ${FROM} where ${VISIBLE}${scopeFilter}`,
     params,
   );
-  let filtered = "";
+  let filtered = scopeFilter;
   if (filters.workflowIds.length > 0) {
     params.push(filters.workflowIds);
     filtered += ` and w.id = any($${params.length}::text[])`;

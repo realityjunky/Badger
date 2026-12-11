@@ -1,4 +1,4 @@
-import { Alert, Button, Collapse, Input, Radio } from "antd";
+import { Alert, Button, Checkbox, Collapse, Input, Radio } from "antd";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { readBasePath } from "../../app/paths.js";
@@ -15,7 +15,7 @@ export function McpSetup() {
   const { t } = useI18n();
   const location = useLocation();
   const [host, setHost] = useState<AgentHost>("claude");
-  const [profile, setProfile] = useState<McpProfile>("auto");
+  const [profile, setProfile] = useState<McpProfile[]>(["auto"]);
   const [command, setCommand] = useState("badger-mcp");
   const [platform, setPlatform] = useState<"posix" | "win32">("posix");
   const [mcpCliPath, setMcpCliPath] = useState("");
@@ -27,7 +27,7 @@ export function McpSetup() {
       ? hostSetupText(() =>
           renderMcpConfiguration(host, {
             deploymentUrl: url,
-            profile,
+            profile: profile.join(","),
             ...(platform === "win32" ? { platform, mcpCliPath } : { command }),
           }),
         )
@@ -54,11 +54,17 @@ export function McpSetup() {
                 <span className="field-label" id="mcp-profile-label">
                   {t("mcp.profile")}
                 </span>
-                <Radio.Group
+                <Checkbox.Group
                   aria-labelledby="mcp-profile-label"
                   value={profile}
                   onChange={(event) => {
-                    setProfile(event.target.value as McpProfile);
+                    const values = event as McpProfile[];
+                    setProfile(
+                      !values.length ||
+                        (values.includes("auto") && !profile.includes("auto"))
+                        ? ["auto"]
+                        : values.filter((value) => value !== "auto"),
+                    );
                     setCopy("idle");
                   }}
                   options={(
@@ -84,6 +90,7 @@ export function McpSetup() {
                     { value: "claude", label: "Claude Code" },
                     { value: "codex", label: "Codex" },
                     { value: "workbuddy", label: "WorkBuddy" },
+                    { value: "antigravity", label: "Antigravity" },
                   ]}
                 />
               </div>

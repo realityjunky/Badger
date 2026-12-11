@@ -39,7 +39,10 @@ import {
 } from "../questionnaire/attachments.js";
 import { readJsonBody } from "./body.js";
 import type { AuthorizedRequest } from "./authorized-request.js";
-import { workflowCapabilities } from "../workflow-access.js";
+import {
+  effectiveWorkflowRoles,
+  workflowCapabilities,
+} from "../workflow-access.js";
 import {
   readWorkflow,
   listWorkflows,
@@ -242,15 +245,17 @@ export async function handleQuestionnaire(
     if (!row || !workflow)
       throw new RequestError(404, "No such questionnaire record");
     const caps = await workflowCapabilities(database, access, person, workflow);
-    const roles = await database.query<{ role: string }>(
-      "select role from role_bindings where workflow_id = $1 and person_id = $2",
-      [workflow.id, person.id],
+    const roles = await effectiveWorkflowRoles(
+      database,
+      access,
+      person,
+      workflow.id,
     );
     if (
       !caps.read ||
       (row.state === "draft" &&
         !isAdministrator(access) &&
-        !roles.rows.some((r) => r.role === "Engineer"))
+        !roles.has("Engineer"))
     )
       throw new RequestError(403, "This question is outside your roles");
     return reply.json(200, {
@@ -421,7 +426,11 @@ export async function handleQuestionnaire(
       } = capabilities;
       const answering = action === "answer" || action === "submit";
       const commenting = resource === "comments" || action === "comments";
-      if (skillView && answering && !capabilities.answer)
+      if (
+        (skillView || access.tokenWorkflowRoles) &&
+        answering &&
+        !capabilities.answer
+      )
         throw new RequestError(403, "An answer requires a current assignment");
       if (commenting && !comment)
         throw new RequestError(

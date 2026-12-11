@@ -5,6 +5,10 @@ import { LOCAL_IDENTITY_ISSUER } from "./identity/local.js";
 import type { Principal } from "./identity/identity.js";
 import type { Person } from "./people.js";
 import type { TokenScope } from "./tokens.js";
+import {
+  availableTokenRoles,
+  effectiveTokenRoles,
+} from "./token-workflow-roles.js";
 
 export type OrganizationRole = "Administrator" | "Auditor";
 export type GroupRole = "Group lead" | "Member";
@@ -39,6 +43,7 @@ export interface GroupGrant {
 export interface Access {
   organization: OrganizationRole[];
   tokenScopes?: readonly TokenScope[];
+  tokenWorkflowRoles?: ReturnType<typeof effectiveTokenRoles>;
   /** Direct group bindings; inheritance is resolved when a group is checked. */
   groups: GroupGrant[];
 }
@@ -141,6 +146,21 @@ export async function accessFor(
     organization.add(row.role);
   }
 
+  const token =
+    principal?.credential.kind === "token" ? principal.credential : undefined;
+  if (token?.workflowRoles !== undefined && token.workflowRoles !== null) {
+    const available = await availableTokenRoles(
+      database,
+      person.id,
+      organization.has("Administrator"),
+    );
+    return {
+      organization: [],
+      groups: [],
+      tokenScopes: token.scopes ?? [],
+      tokenWorkflowRoles: effectiveTokenRoles(available, token.workflowRoles),
+    };
+  }
   const groupRows = await database.query<GroupBindingRow>(
     `select g.id, g.name, b.role
        from role_bindings b
@@ -152,6 +172,7 @@ export async function accessFor(
 
   return {
     organization: [...organization],
+    ...(token && { tokenScopes: token.scopes ?? [] }),
     groups: groupRows.rows.map((row) => ({
       id: row.id,
       name: row.name,
@@ -226,6 +247,13 @@ export async function visibleGroups(
   access: Access,
   person: Person,
 ): Promise<Visibility> {
+  if (access.tokenWorkflowRoles)
+    return {
+      everything: false,
+      groupIds: new Set(
+        access.tokenWorkflowRoles.map((grant) => grant.groupId),
+      ),
+    };
   if (readsEverything(access)) {
     return { everything: true };
   }
@@ -249,6 +277,7 @@ export async function managementVisibility(
   if (readsEverything(access)) {
     return { everything: true };
   }
+  if (access.tokenWorkflowRoles) return null;
   const led = await groupIdsFromBindings(database, person.id, "Group lead");
   if (led.size === 0) {
     return null;

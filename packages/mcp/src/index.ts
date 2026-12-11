@@ -1,3 +1,4 @@
+import { parseMcpProfiles } from "@realityjunky/badger-hosts/configuration";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   CallToolRequestSchema,
@@ -75,12 +76,17 @@ export function createEngineerMcp(options: ExpertMcpOptions): Server {
 }
 export function createBadgerMcp(
   options: ExpertMcpOptions & {
-    profile?: "expert" | "engineer" | "operator" | "auto";
+    profile?: string;
   },
 ): Server {
   const api = new BadgerApi(options);
   const resources = new ResultResources(options.maxInlineBytes);
   const profile = options.profile ?? "auto";
+  const profiles = parseMcpProfiles(profile);
+  const engineer = profiles.includes("auto") || profiles.includes("engineer");
+  const expertProfile =
+    profiles.includes("auto") || profiles.includes("expert");
+  const operator = profiles.includes("auto") || profiles.includes("operator");
   const hostPreviews = new LocalHostPreviews();
   const runs = new LocalRuns(api, options.agentHost);
   const drafting = new LocalDraftingSessions(api);
@@ -95,33 +101,27 @@ export function createBadgerMcp(
   );
   const expert = expertTools(api, server);
   const common = new Set(["whoami", "inbox", "open_dashboard"]);
-  const tools =
-    profile === "expert"
-      ? expert
-      : profile === "operator"
-        ? [
-            ...expert.filter((t) => common.has(t.definition.name)),
-            ...hostTools(api, hostPreviews),
-            ...operatorTools(api, runs, options.agentHost),
-          ]
-        : [
-            ...expert.filter(
-              (t) =>
-                profile === "auto" ||
-                common.has(t.definition.name) ||
-                [
-                  "answer_context",
-                  "save_answer",
-                  "submit_answer",
-                  "upload_attachment",
-                  "my_questions",
-                ].includes(t.definition.name),
-            ),
-            ...engineerTools(api, drafting, dossiers),
-            ...skillEffectTools(api, server),
-            ...operatorTools(api, runs, options.agentHost),
-            ...(profile === "auto" ? hostTools(api, hostPreviews) : []),
-          ];
+  const answerTools = new Set([
+    "answer_context",
+    "save_answer",
+    "submit_answer",
+    "upload_attachment",
+    "my_questions",
+  ]);
+  const tools = [
+    ...expert.filter(
+      (t) =>
+        expertProfile ||
+        common.has(t.definition.name) ||
+        (engineer && answerTools.has(t.definition.name)),
+    ),
+    ...(engineer ? engineerTools(api, drafting, dossiers) : []),
+    ...(engineer ? skillEffectTools(api, server) : []),
+    ...(engineer || operator
+      ? operatorTools(api, runs, options.agentHost)
+      : []),
+    ...(operator ? hostTools(api, hostPreviews) : []),
+  ];
   // Each capability read is a token request, and tokens are rate limited, so
   // calls reuse a recent read. The service still checks every request.
   let recent: { at: number; tools: typeof tools } | undefined;

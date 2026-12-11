@@ -72,17 +72,17 @@ export const documentationEn = {
   "documentation.mcp.step.install":
     "Open the Badger checkout's root directory and run these commands in order. They install dependencies, build the local tools, and make badger-mcp available. Keep the checkout in place: the linked command uses its built files. On Windows, use the built cli.js path in the later configuration step.",
   "documentation.mcp.step.token":
-    "In Badger, open Personal settings → Personal access tokens. Create a token with the scopes your work needs, review creation, and copy the secret shown once. Keep the secret locally for the next step.",
+    "Create a personal token with the workflow roles and API scopes you want to delegate. Copy its one-time secret.",
   "documentation.mcp.step.posix":
-    "On macOS or Linux, use Bash or zsh. Run the first line below, paste your token while input is hidden, and press Enter; then run the second line. This sets BADGER_TOKEN for the current shell. Windows users use the next step instead.",
+    "On macOS or Linux, choose the installed MCP executable. A full path also works for desktop hosts.",
   "documentation.mcp.step.windows":
-    "On Windows, use PowerShell and run the lines below. Paste your token at the masked prompt. This sets BADGER_TOKEN for the current shell. macOS and Linux users can skip this step.",
+    "On Windows, supply the absolute path of the built MCP cli.js when generating the entry.",
   "documentation.mcp.step.configure":
-    "Return to Personal access tokens and expand Connect your Agent. Select your work profile, Agent host, and operating system, then Copy configuration. On macOS/Linux, choose badger-mcp or its absolute executable path. On Windows, enter the absolute path to packages/mcp/dist/src/cli.js inside your checkout; the generated entry starts node directly. Keep the generated deployment URL, including its base path, and token environment reference.",
+    "In Connect your Agent, select the host and work profiles. Copy the generated configuration to your private host file and paste the secret in the empty token field. Use BADGER_MCP_TOKEN for auto or multiple profiles.",
   "documentation.mcp.step.workbuddy":
-    "For WorkBuddy, select WorkBuddy in the setup panel and merge the generated JSON into .mcp.json at the root of the project you open in WorkBuddy, or ~/.codebuddy/.mcp.json for your user account. Preserve other MCP servers. Fully quit WorkBuddy, then start its installed executable from the terminal holding BADGER_TOKEN; an already running app or a desktop launcher may not inherit it. Open that project and enable or reload the Badger server in MCP settings.",
+    "For WorkBuddy, merge the JSON into ~/.codebuddy/.mcp.json. Fully quit WorkBuddy and reopen it to reload the connection.",
   "documentation.mcp.step.cli":
-    "For a CLI Agent, select that exact host in the setup panel. Claude Code uses project .mcp.json or user ~/.claude.json; merge the generated mcpServers entry. Codex uses project .codex/config.toml or user ~/.codex/config.toml; merge its generated TOML, including env_vars forwarding BADGER_TOKEN, and trust the project when using project configuration. Start claude or codex from the terminal holding the token and open the intended project.",
+    "For Codex, use ~/.codex/config.toml. For Claude Code, use ~/.claude.json. For Antigravity, use ~/.gemini/config/mcp_config.json. Reload the host after saving.",
   "documentation.mcp.step.verify":
     "In the Agent, ask: Use Badger whoami to check my identity and scopes, then read my Badger inbox. Confirm the expected person and deployment. If the MCP command is missing, check its absolute path and Node installation. For 401, check the token and deployment URL; for 403, check your workflow role, token scopes, and work profile. A terminal can remain silent when badger-mcp is started directly because it waits for the Agent's stdio protocol.",
   "documentation.mcp.next":
@@ -465,17 +465,17 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.mcp.step.install":
     "进入 Badger 仓库根目录，依次执行以下命令以安装依赖、构建本地工具并注册 badger-mcp 命令。请保留仓库目录，链接命令会使用其中的构建文件。Windows 后续配置使用构建生成的 cli.js 路径。",
   "documentation.mcp.step.token":
-    "在 Badger 打开“个人设置 → 个人访问令牌”，选择工作所需的范围，审阅后创建令牌，并复制仅显示一次的密钥。将密钥保留在本机，用于下一步。",
+    "选择工作流角色和权限范围，创建个人令牌并复制仅显示一次的密钥。",
   "documentation.mcp.step.posix":
-    "macOS 或 Linux 使用 Bash 或 zsh。先执行下方第一行，在隐藏输入时粘贴令牌并按回车，再执行第二行，将 BADGER_TOKEN 设置到当前 shell。Windows 用户改用下一步。",
+    "在 macOS 或 Linux 上，选择已安装的 MCP 可执行文件。桌面宿主也可以使用绝对路径。",
   "documentation.mcp.step.windows":
-    "Windows 使用 PowerShell 执行以下命令，在掩码提示中粘贴令牌，将 BADGER_TOKEN 设置到当前 shell。macOS 和 Linux 用户可跳过此步。",
+    "在 Windows 上，生成配置时填写构建后的 MCP cli.js 的绝对路径。",
   "documentation.mcp.step.configure":
-    "回到“个人访问令牌”，展开“连接你的 Agent”，选择工作配置、Agent 宿主和操作系统，然后“复制配置”。macOS/Linux 选择 badger-mcp 或其可执行文件绝对路径；Windows 输入仓库内 packages/mcp/dist/src/cli.js 的绝对路径，生成的配置会直接启动 node。保留生成的完整部署地址（包括基础路径）和令牌环境变量引用。",
+    "在“连接你的 Agent”中选择宿主与工作模式，将生成的配置复制到个人宿主文件，并在空白令牌字段中填写密钥。自动或多个模式使用 BADGER_MCP_TOKEN。",
   "documentation.mcp.step.workbuddy":
-    "WorkBuddy 用户在设置面板选择 WorkBuddy，将生成的 JSON 合并到 WorkBuddy 所打开项目根目录的 .mcp.json，或用户级 ~/.codebuddy/.mcp.json，保留其他 MCP 服务器。完全退出 WorkBuddy，再从设置了 BADGER_TOKEN 的终端启动其已安装的可执行程序；已运行的应用或桌面启动器可能不会继承该变量。打开对应项目，并在 MCP 设置中启用或重新加载 Badger 服务器。",
+    "WorkBuddy 用户将 JSON 合并到 ~/.codebuddy/.mcp.json，完全退出并重新打开 WorkBuddy。",
   "documentation.mcp.step.cli":
-    "终端 Agent 用户在设置面板选择实际使用的宿主。Claude Code 使用项目级 .mcp.json 或用户级 ~/.claude.json，合并生成的 mcpServers 项；Codex 使用项目级 .codex/config.toml 或用户级 ~/.codex/config.toml，合并生成的 TOML（含转发 BADGER_TOKEN 的 env_vars），使用项目级配置时信任该项目。从设置了令牌的终端启动 claude 或 codex，并打开目标项目。",
+    "Codex 使用 ~/.codex/config.toml，Claude Code 使用 ~/.claude.json，Antigravity 使用 ~/.gemini/config/mcp_config.json。保存后重新加载宿主。",
   "documentation.mcp.step.verify":
     "在 Agent 中请求：使用 Badger whoami 检查我的身份和范围，然后读取我的 Badger 收件箱。核对身份与部署。找不到 MCP 命令时检查其绝对路径和 Node 安装；401 时检查令牌及部署地址；403 时检查工作流角色、令牌范围和工作配置。直接运行 badger-mcp 时终端可能保持安静，因为它在等待 Agent 的 stdio 协议。",
   "documentation.mcp.next":

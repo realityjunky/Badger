@@ -161,14 +161,15 @@ export async function listWorkflows(
   const visibility = await visibleGroups(database, access, person);
   const result = await database.query<WorkflowRow>(
     `select ${WORKFLOW_COLUMNS} from workflows w
-      where $1::boolean or group_id = any($2::text[])
+      where ($4::text[] is null or w.id = any($4)) and ($1::boolean or group_id = any($2::text[])
         or exists (select 1 from role_bindings b
-                    where b.workflow_id = w.id and b.person_id = $3)
+                    where b.workflow_id = w.id and b.person_id = $3))
       order by name, id`,
     [
       visibility.everything,
       visibility.everything ? [] : [...visibility.groupIds],
       person.id,
+      access.tokenWorkflowRoles?.map((grant) => grant.workflowId) ?? null,
     ],
   );
   return result.rows.map(toWorkflow);

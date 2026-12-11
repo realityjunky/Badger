@@ -42,6 +42,27 @@ export interface WorkflowCapabilities {
   readPublished: boolean;
 }
 
+export async function effectiveWorkflowRoles(
+  database: Queryable,
+  access: Access,
+  person: Person,
+  workflowId: string | null,
+) {
+  if (access.tokenWorkflowRoles)
+    return new Set(
+      access.tokenWorkflowRoles
+        .filter(
+          (grant) => workflowId === null || grant.workflowId === workflowId,
+        )
+        .flatMap((grant) => grant.roles),
+    );
+  const grants = await database.query<{ role: WorkflowRole }>(
+    "select role from role_bindings where scope_type='workflow' and person_id=$1 and ($2::text is null or workflow_id=$2)",
+    [person.id, workflowId],
+  );
+  return new Set(grants.rows.map((row) => row.role));
+}
+
 /** Every workflow role reads; only the responsible roles may write. */
 export async function workflowCapabilities(
   database: Queryable,
@@ -49,12 +70,12 @@ export async function workflowCapabilities(
   person: Person,
   workflow: { id: string; groupId: string },
 ): Promise<WorkflowCapabilities> {
-  const grants = await database.query<{ role: WorkflowRole }>(
-    `select role from role_bindings where scope_type = 'workflow'
-       and workflow_id = $1 and person_id = $2`,
-    [workflow.id, person.id],
+  const roles = await effectiveWorkflowRoles(
+    database,
+    access,
+    person,
+    workflow.id,
   );
-  const roles = new Set(grants.rows.map((row) => row.role));
   const managesGroup = await mayManageGroup(
     database,
     access,
@@ -66,9 +87,9 @@ export async function workflowCapabilities(
   const visibility = await visibleGroups(database, access, person);
   return {
     read:
-      visibility.everything ||
-      visibility.groupIds.has(workflow.groupId) ||
-      roles.size > 0,
+      roles.size > 0 ||
+      (!access.tokenWorkflowRoles &&
+        (visibility.everything || visibility.groupIds.has(workflow.groupId))),
     editWorkflow: access.tokenScopes === undefined && (managesGroup || owner),
     manageRoles: access.tokenScopes === undefined && (managesGroup || owner),
     createVersion:

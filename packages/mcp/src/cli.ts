@@ -2,7 +2,10 @@
 import { hostname } from "node:os";
 import { domainToASCII } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { readOperatorToken } from "@realityjunky/badger-hosts";
+import {
+  parseMcpProfiles,
+  tokenFields,
+} from "@realityjunky/badger-hosts/configuration";
 import { ConfigurationError, validAgentHost } from "./api.js";
 import { createBadgerMcp } from "./index.js";
 
@@ -32,34 +35,24 @@ function maxInlineBytes(): number | undefined {
 
 try {
   const profile = process.env["BADGER_MCP_PROFILE"] ?? "auto";
-  if (
-    profile !== "auto" &&
-    profile !== "engineer" &&
-    profile !== "expert" &&
-    profile !== "operator"
-  )
+  let profiles;
+  try {
+    profiles = parseMcpProfiles(profile);
+  } catch {
     throw new ConfigurationError(
-      "BADGER_MCP_PROFILE must be auto, engineer, expert, or operator",
+      "BADGER_MCP_PROFILE must be auto or a comma-separated list of engineer, expert, and operator",
     );
-  const url = process.env["BADGER_URL"] ?? "";
-  let token = process.env["BADGER_TOKEN"] ?? "";
-  if (process.env["BADGER_TOKEN_SOURCE"] === "keyring") {
-    if (profile !== "operator")
-      throw new ConfigurationError(
-        "Select the Operator profile for this installation",
-      );
-    try {
-      token = await readOperatorToken(url);
-    } catch {
-      throw new ConfigurationError(
-        "Open the system credential store for Badger",
-      );
-    }
-    if (!token)
-      throw new ConfigurationError(
-        "Use Install locally to enter an Operator token",
-      );
   }
+  const url = process.env["BADGER_URL"] ?? "";
+  const fields = tokenFields(profiles);
+  const field = fields.join(", ");
+  const token =
+    fields
+      .map((name) => process.env[name] ?? "")
+      .find(Boolean)
+      ?.trim() ?? "";
+  if (!token)
+    throw new ConfigurationError(`Set ${field} in the MCP configuration`);
   const server = createBadgerMcp({
     profile,
     url,

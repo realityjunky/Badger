@@ -6,6 +6,11 @@ import { objectInput, RequestError } from "./http/errors.js";
 import type { Principal } from "./identity/identity.js";
 import { readPersonById, type Person } from "./people.js";
 import { toIsoString } from "./util.js";
+import {
+  availableTokenRoles,
+  parseTokenRoles,
+  type TokenWorkflowRole,
+} from "./token-workflow-roles.js";
 
 export const TOKEN_SCOPES = ["engineer", "expert", "operator"] as const;
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
@@ -18,6 +23,7 @@ export interface PersonalAccessToken {
   name: string;
   prefix: string;
   scopes: TokenScope[];
+  workflowRoles?: TokenWorkflowRole[];
   revision: number;
   createdAt: string;
   expiresAt: string;
@@ -32,6 +38,7 @@ interface TokenRow {
   name: string;
   prefix: string;
   scopes: TokenScope[];
+  workflow_roles: TokenWorkflowRole[] | null;
   revision: number;
   created_at: Date | string;
   expires_at: Date | string;
@@ -45,7 +52,7 @@ interface TokenUseRow extends TokenRow {
   rate_window_count: number;
 }
 
-const TOKEN_COLUMNS = `id, person_id, name, prefix, scopes, revision, created_at,
+const TOKEN_COLUMNS = `id, person_id, name, prefix, scopes, workflow_roles, revision, created_at,
   expires_at, revoked_at, last_used_at, last_used_channel`;
 
 function toToken(row: TokenRow): PersonalAccessToken {
@@ -54,6 +61,9 @@ function toToken(row: TokenRow): PersonalAccessToken {
     name: row.name,
     prefix: row.prefix,
     scopes: row.scopes,
+    ...(row.workflow_roles === null
+      ? {}
+      : { workflowRoles: row.workflow_roles }),
     revision: row.revision,
     createdAt: toIsoString(row.created_at),
     expiresAt: toIsoString(row.expires_at),
@@ -124,7 +134,13 @@ export async function authenticateToken(
       displayName: person.displayName,
       status: "active",
       platformAdministrator: false,
-      credential: { kind: "token", id: row.id, scopes: row.scopes, agentHost },
+      credential: {
+        kind: "token",
+        id: row.id,
+        scopes: row.scopes,
+        workflowRoles: row.workflow_roles,
+        agentHost,
+      },
     };
     await tx.query(
       `update personal_access_tokens set last_used_at = $1, last_used_channel = 'mcp',
@@ -169,10 +185,11 @@ export async function createToken(
   dependencies: ServiceDependencies,
   context: WriteContext,
   value: unknown,
+  administrator: boolean,
 ): Promise<{ token: PersonalAccessToken; secret: string }> {
   const input = objectInput(value);
   const unknown = Object.keys(input).find(
-    (key) => !["name", "scopes", "expiresAt"].includes(key),
+    (key) => !["name", "scopes", "workflowRoles", "expiresAt"].includes(key),
   );
   if (unknown !== undefined) throw new RequestError(400, "Unknown token field");
   const name = input["name"];
@@ -196,6 +213,7 @@ export async function createToken(
       400,
       "Choose distinct engineer, expert, or operator scopes",
     );
+  const workflowRoles = parseTokenRoles(input["workflowRoles"]);
   const now = dependencies.clock.now();
   const expiresAt =
     input["expiresAt"] === undefined
@@ -210,10 +228,31 @@ export async function createToken(
   const secret = `${prefix}_${randomBytes(32).toString("base64url")}`;
   const hash = createHash("sha256").update(secret).digest("hex");
   return database.transaction(async (tx) => {
+    const available =
+      workflowRoles === null
+        ? []
+        : await availableTokenRoles(tx, context.personId, administrator);
+    if (
+      workflowRoles !== null &&
+      workflowRoles.some(
+        (selection) =>
+          !selection.roles.every((role) =>
+            available.some(
+              (option) =>
+                option.workflowId === selection.workflowId &&
+                option.roles.includes(role),
+            ),
+          ),
+      )
+    )
+      throw new RequestError(
+        403,
+        "Select roles you currently hold on these workflows",
+      );
     const result = await tx.query<TokenRow>(
       `insert into personal_access_tokens (
-         id, person_id, name, prefix, secret_hash, scopes, created_at, expires_at
-       ) values ($1, $2, $3, $4, $5, $6, $7, $8) returning ${TOKEN_COLUMNS}`,
+         id, person_id, name, prefix, secret_hash, scopes, workflow_roles, created_at, expires_at
+       ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning ${TOKEN_COLUMNS}`,
       [
         dependencies.ids.next(),
         context.personId,
@@ -221,6 +260,7 @@ export async function createToken(
         prefix,
         hash,
         scopes,
+        workflowRoles === null ? null : JSON.stringify(workflowRoles),
         now,
         expiresAt,
       ],

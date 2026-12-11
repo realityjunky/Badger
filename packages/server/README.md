@@ -961,13 +961,18 @@ single-user mode; another person cannot read or revoke their tokens.
 
 | Method and path         | Behavior                                                                                                                     |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `POST /me/tokens`       | Create `{name, scopes, expiresAt?}` and return `{token, secret}` once.                                                       |
+| `POST /me/tokens`       | Create `{name, scopes, workflowRoles, expiresAt?}` and return `{token, secret}` once.                                                       |
 | `GET /me/tokens`        | List the person's token metadata, including prefix, scopes, expiration, revocation, last-use time and channel, and revision. |
 | `DELETE /me/tokens/:id` | Revoke with `{revision}`; a stale revision returns 409 with the current token.                                               |
 
-For example, `{"name":"My Agent","scopes":["engineer"]}` creates a token
-expiring in 90 days. An optional `expiresAt` must be a future timestamp.
-Choose one or more distinct scopes: `engineer`, `expert`, or `operator`.
+Read `GET /me/tokens/workflow-roles` for the workflow IDs and roles available
+to the signed-in person. For example, supply
+`{"name":"My Agent","scopes":["engineer","operator"],"workflowRoles":[{"workflowId":"WORKFLOW_ID","roles":["Engineer","Operator"]}]}`.
+Replace the ID with one returned by the service. Select at least one role per
+workflow. On each request the service intersects these selections with the
+person's current authority. Tokens issued before migration 0059 retain their
+previous scope until expiry or revocation. The default lifetime is 90 days.
+
 The secret combines a visible `bdg_` prefix with 256 random secret bits.
 Only its SHA-256 hash is stored, and no list, audit event, or later response
 contains the secret. Losing it requires creating another token and revoking

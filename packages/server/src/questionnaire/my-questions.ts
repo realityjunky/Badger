@@ -7,7 +7,11 @@ import { readQuestions } from "./store.js";
 export async function readMyQuestions(
   database: Queryable,
   personId: string,
-  filter: { workflowId: string | null; versionId: string | null },
+  filter: {
+    workflowId: string | null;
+    versionId: string | null;
+    workflowIds?: string[];
+  },
 ) {
   const versions = await database.query<{
     workflow_id: string;
@@ -20,8 +24,9 @@ export async function readMyQuestions(
       where b.person_id = $1 and q.state in ('open', 'answered', 'needs-reconfirmation')
         and ($2::text is null or v.workflow_id = $2)
         and ($3::text is null or v.id = $3)
+      and ($4::text[] is null or v.workflow_id = any($4))
       order by v.workflow_id, v.id`,
-    [personId, filter.workflowId, filter.versionId],
+    [personId, filter.workflowId, filter.versionId, filter.workflowIds ?? null],
   );
   const questions = [];
   for (const version of versions.rows) {

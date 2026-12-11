@@ -17,6 +17,8 @@ import {
   revokeToken,
   type PersonalAccessToken,
   type TokenScope,
+  loadTokenWorkflowRoles,
+  type TokenWorkflowRole,
 } from "../../api/tokens.js";
 import { readBasePath } from "../../app/paths.js";
 import { useI18n } from "../../i18n/I18nContext.js";
@@ -26,6 +28,7 @@ interface TokenForm {
   name: string;
   scopes: TokenScope[];
   days: number;
+  selectedRoles: string[];
 }
 
 export function TokenSettings() {
@@ -38,6 +41,7 @@ export function TokenSettings() {
   const [saving, setSaving] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [created, setCreated] = useState<{ secret: string } | null>(null);
+  const [workflowRoles, setWorkflowRoles] = useState<TokenWorkflowRole[]>([]);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
     "idle",
   );
@@ -70,6 +74,15 @@ export function TokenSettings() {
     });
     return () => controller.abort();
   }, [basePath, refresh]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadTokenWorkflowRoles(basePath, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      if (result.kind === "ok") setWorkflowRoles(result.value.workflows);
+      else setLoadFailed(true);
+    });
+    return () => controller.abort();
+  }, [basePath, refresh]);
 
   const submit = async (values: TokenForm) => {
     if (saving) return;
@@ -78,6 +91,14 @@ export function TokenSettings() {
     const result = await createToken(basePath, {
       name: values.name.trim(),
       scopes: values.scopes,
+      workflowRoles: workflowRoles.flatMap((grant) => {
+        const roles = grant.roles.filter((role) =>
+          values.selectedRoles.includes(
+            JSON.stringify([grant.workflowId, role]),
+          ),
+        );
+        return roles.length ? [{ workflowId: grant.workflowId, roles }] : [];
+      }),
       ...(values.days === 90
         ? {}
         : {
@@ -191,6 +212,22 @@ export function TokenSettings() {
                 </Space>
                 <dl className="personal-token-details">
                   <div>
+                    <dt>{t("tokens.workflowRoles")}</dt>
+                    <dd>
+                      {token.workflowRoles
+                        ?.map(
+                          (grant) =>
+                            (workflowRoles.find(
+                              (option) =>
+                                option.workflowId === grant.workflowId,
+                            )?.workflowName ?? grant.workflowId) +
+                            " · " +
+                            grant.roles.join(", "),
+                        )
+                        .join(" / ") ?? t("tokens.legacy")}
+                    </dd>
+                  </div>
+                  <div>
                     <dt>{t("tokens.created")}</dt>
                     <dd>{new Date(token.createdAt).toLocaleString(locale)}</dd>
                   </div>
@@ -256,7 +293,7 @@ export function TokenSettings() {
             layout="vertical"
             disabled={saving}
             onFinish={(values) => void submit(values)}
-            initialValues={{ scopes: [], days: 90 }}
+            initialValues={{ scopes: [], days: 90, selectedRoles: [] }}
           >
             <Form.Item
               name="name"
@@ -270,6 +307,30 @@ export function TokenSettings() {
               ]}
             >
               <Input maxLength={120} autoComplete="off" />
+            </Form.Item>
+            <Form.Item
+              name="selectedRoles"
+              label={t("tokens.workflowRoles")}
+              rules={[
+                {
+                  required: true,
+                  type: "array",
+                  min: 1,
+                  message: t("tokens.chooseWorkflowRole"),
+                },
+              ]}
+            >
+              <Select
+                mode="multiple"
+                optionFilterProp="label"
+                options={workflowRoles.map((grant) => ({
+                  label: grant.groupName + " · " + grant.workflowName,
+                  options: grant.roles.map((role) => ({
+                    value: JSON.stringify([grant.workflowId, role]),
+                    label: grant.workflowName + " · " + role,
+                  })),
+                }))}
+              />
             </Form.Item>
             <Form.Item
               name="scopes"

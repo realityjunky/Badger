@@ -1,3 +1,4 @@
+import { effectiveWorkflowRoles } from "../workflow-access.js";
 import { isAdministrator, type Access } from "../authorization.js";
 import type { Queryable } from "../database/database.js";
 import type { Person } from "../people.js";
@@ -9,11 +10,12 @@ export async function questionnaireCapabilities(
   person: Person,
   workflowId: string | null,
 ) {
-  const grants = await database.query<{ role: string }>(
-    "select role from role_bindings where scope_type = 'workflow' and person_id = $1 and ($2::text is null or workflow_id = $2)",
-    [person.id, workflowId],
+  const roles = await effectiveWorkflowRoles(
+    database,
+    access,
+    person,
+    workflowId,
   );
-  const roles = new Set(grants.rows.map((grant) => grant.role));
   const administrator = isAdministrator(access);
   const expertScope =
     access.tokenScopes === undefined ||

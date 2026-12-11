@@ -16,8 +16,8 @@ import { saveHostPlan, readHostPlan, removeHostPlan } from "./plans.js";
 import { downloadPublishedPackage } from "./publication.js";
 import { installWithAgent } from "./agent-install.js";
 
-const help = `badger-hosts agent-install --url URL --workflow ID --publication ID --package-hash SHA256 --host claude|codex|workbuddy --scope project|user --platform windows|posix [--project DIR] [--home DIR] [--no-open]
-badger-hosts preview-install --url URL --workflow ID --publication ID --package-hash SHA256 --host claude|codex|workbuddy --scope project|user [--project DIR] [--home DIR] [--command EXECUTABLE] [--arg VALUE ...] [--profile operator|auto|engineer|expert]
+const help = `badger-hosts agent-install --url URL --workflow ID --publication ID --package-hash SHA256 --host claude|codex|workbuddy|antigravity --scope project|user --platform windows|posix [--project DIR] [--home DIR] [--no-open]
+badger-hosts preview-install --url URL --workflow ID --publication ID --package-hash SHA256 --host claude|codex|workbuddy|antigravity --scope project|user [--project DIR] [--home DIR] [--command EXECUTABLE] [--arg VALUE ...] [--profile operator|auto|engineer|expert]
 badger-hosts preview-uninstall --workflow ID --host HOST --scope SCOPE [--project DIR] [--home DIR]
 badger-hosts commit --plan FILE --digest SHA256 --confirm
 

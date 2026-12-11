@@ -1011,8 +1011,6 @@ export function createService(options: ServiceOptions, port: number): Service {
     const person =
       tokenAuthentication?.person ?? (await signIn(principal, reply.requestId));
     const access = await accessFor(database, person, principal, config);
-    if (principal.credential.kind === "token")
-      access.tokenScopes = principal.credential.scopes ?? [];
     const roles = access.organization;
 
     const authorized: AuthorizedRequest = {
@@ -1205,7 +1203,17 @@ export function createService(options: ServiceOptions, port: number): Service {
       return reply.json(
         200,
         await database.transaction((tx) =>
-          readMyQuestions(tx, person.id, { workflowId, versionId }),
+          readMyQuestions(tx, person.id, {
+            workflowId,
+            versionId,
+            workflowIds: access.tokenWorkflowRoles
+              ?.filter((grant) =>
+                grant.roles.some((role) =>
+                  ["Engineer", "Field expert", "Workflow owner"].includes(role),
+                ),
+              )
+              .map((grant) => grant.workflowId),
+          }),
         ),
       );
     }
