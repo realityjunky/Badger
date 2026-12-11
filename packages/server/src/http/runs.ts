@@ -1,11 +1,12 @@
 import { canonicalHash, type WorkflowRunReport } from "@realityjunky/badger";
 import {
   createWorkflowRuntime,
+  transitionsFrom,
   workflowContinuationRequiresRecovery,
   workflowRunSnapshotBoundViolation,
   WORKFLOW_RUN_SNAPSHOT_BOUNDS,
 } from "@realityjunky/badger/workflow-runtime";
-import { readPublishedPackage } from "../publications.js";
+import { publishedProtocol, readPublishedPackage } from "../publications.js";
 import { readWorkflow } from "../workflows.js";
 import {
   effectiveWorkflowRoles,
@@ -36,7 +37,7 @@ import {
 
 const ID = /^[A-Za-z0-9_-]{1,200}$/u;
 const RUN =
-  /^\/api\/v1\/runs\/([^/]+)(?:\/(events|access|gate-answer|gates|recovery)(?:\/([^/]+)\/(preview|answer))?)?$/u;
+  /^\/api\/v1\/runs\/([^/]+)(?:\/(flow|events|access|gate-answer|gates|recovery)(?:\/([^/]+)\/(preview|answer))?)?$/u;
 const LIST = /^\/api\/v1\/workflows\/([^/]+)\/runs$/u;
 const ACCESS = /^\/api\/v1\/workflows\/([^/]+)\/runs\/access$/u;
 export function runMethods(path: string) {
@@ -47,7 +48,7 @@ export function runMethods(path: string) {
     : run
       ? run[4] !== undefined || ["events", "recovery"].includes(run[2])
         ? "POST"
-        : ["access", "gates", "gate-answer"].includes(run[2])
+        : ["flow", "access", "gates", "gate-answer"].includes(run[2])
           ? "GET, HEAD"
           : "GET, HEAD, POST"
       : null;
@@ -253,15 +254,8 @@ export async function handleRuns(input: AuthorizedRequest) {
         ].every((v) => typeof v === "string" && /^[a-f0-9]{64}$/u.test(v))
       )
         throw new RequestError(400, "Invalid runtime execution identity");
-      const protocolFile = snapshot.files.find(
-        (file) => file.path === "reference/workflow-protocol.json",
-      );
-      if (!protocolFile)
-        throw new RequestError(409, "Published protocol is missing");
       const expectedExecution = await createWorkflowRuntime().executionIdentity(
-        JSON.parse(
-          Buffer.from(protocolFile.content, "base64").toString("utf8"),
-        ),
+        publishedProtocol(snapshot),
       );
       if (
         reportedPackageHash !== publication.packageHash ||
@@ -390,6 +384,38 @@ export async function handleRuns(input: AuthorizedRequest) {
         match[2] === "gate-answer",
       row.test_run,
     );
+    if (match[2] === "flow") {
+      const { snapshot } = await readPublishedPackage(
+        tx,
+        row.workflow_id,
+        row.publication_id,
+        row.package_hash,
+      );
+      const protocol = publishedProtocol(snapshot);
+      const nodes = protocol.nodes.filter((node) => !node.disabled);
+      const edges = [
+        ...nodes.flatMap((node) => transitionsFrom(protocol, node.id)),
+        ...protocol.edges.filter((edge) => edge.condition !== "success"),
+      ];
+      return {
+        nodes: nodes.map(({ id, label }) => ({ id, label })),
+        edges: edges.flatMap(({ from, to, condition, when }) =>
+          to
+            ? [
+                {
+                  from,
+                  to,
+                  label: when
+                    ? typeof when === "string"
+                      ? when
+                      : JSON.stringify(when)
+                    : condition,
+                },
+              ]
+            : [],
+        ),
+      };
+    }
     if (match[2] === "gates")
       return handleRunGates(
         input,

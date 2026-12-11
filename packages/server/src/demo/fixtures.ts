@@ -704,6 +704,13 @@ export function demoResponse(path: string, query: URLSearchParams): unknown {
     "/me/runs": { runs: [run] },
     [`/workflows/${workflow.id}/runs`]: { runs: [run] },
     [`/runs/${run.id}`]: { run },
+    [`/runs/${run.id}/flow`]: {
+      nodes: [
+        { id: "review", label: "Review" },
+        { id: "release", label: "Release" },
+      ],
+      edges: [{ from: "review", to: "release", label: "success" }],
+    },
     [`/runs/${run.id}/gates`]: {
       gates: [
         {

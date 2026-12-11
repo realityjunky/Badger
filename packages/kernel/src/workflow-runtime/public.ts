@@ -21,6 +21,7 @@ export {
   parseWorkflowFinalizationPreview,
   hashWorkflowFinalizationRationale,
 } from "./finalization.js";
+export { transitionsFrom } from "./routing.js";
 export { workflowContinuationRequiresRecovery } from "./predicates.js";
 export {
   WORKFLOW_RUN_SNAPSHOT_BOUNDS,

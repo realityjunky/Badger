@@ -1,6 +1,5 @@
 import {
   canonicalHash,
-  type WorkflowProtocol,
   type WorkflowReviewerPolicy,
 } from "@realityjunky/badger";
 import {
@@ -15,7 +14,7 @@ import type { Queryable } from "./database/database.js";
 import type { ServiceDependencies } from "./dependencies.js";
 import type { Person } from "./people.js";
 import { readPersonById } from "./people.js";
-import { readPublishedPackage } from "./publications.js";
+import { publishedProtocol, readPublishedPackage } from "./publications.js";
 import { RequestError } from "./http/errors.js";
 import { recordAudit, type WriteContext } from "./audit.js";
 
@@ -196,13 +195,7 @@ export async function syncRunGate(
     run.publication_id,
     run.package_hash,
   );
-  const file = published.snapshot.files.find(
-    (file) => file.path === "reference/workflow-protocol.json",
-  );
-  if (!file) throw new RequestError(409, "Published protocol is missing");
-  const protocol = JSON.parse(
-    Buffer.from(file.content, "base64").toString("utf8"),
-  ) as WorkflowProtocol;
+  const protocol = publishedProtocol(published.snapshot);
   const policy = workflowGatePolicy(protocol, current);
   // The published package's policy for the reported node and action must equal
   // the reviewer policy in the report. Which policy applies follows the report's

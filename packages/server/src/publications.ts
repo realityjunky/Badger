@@ -11,6 +11,7 @@ import {
   type CreatorState,
   type PackageSnapshot,
   type FactoryPlan,
+  type WorkflowProtocol,
 } from "@realityjunky/badger";
 import type { Queryable } from "./database/database.js";
 import type { ServiceConfig } from "./config.js";
@@ -459,4 +460,12 @@ export async function readPublishedPackage(
     );
   }
   return { publication: publishedMetadata(row), snapshot: row.snapshot };
+}
+
+export function publishedProtocol(snapshot: PackageSnapshot): WorkflowProtocol {
+  const file = snapshot.files.find(
+    (item) => item.path === "reference/workflow-protocol.json",
+  );
+  if (!file) throw new RequestError(409, "Published protocol is missing");
+  return JSON.parse(Buffer.from(file.content, "base64").toString("utf8"));
 }

@@ -14,6 +14,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { Run } from "../api/runs.js";
 import { StatusPill, type PillTone } from "../components/StatusPill.js";
 import { useI18n } from "../i18n/I18nContext.js";
+import { RunFlowchart } from "./RunFlowchart.js";
 import { RunGatePanel, useRunGate } from "./RunGatePanel.js";
 
 type Projection = NonNullable<Run["projection"]>;
@@ -43,15 +44,41 @@ export function RunDetails({
   const { t, format, locale } = useI18n();
   const [params, setParams] = useSearchParams();
   const state = run.projection;
-  const pending = state?.pendingAction ?? run.continuation?.pendingAction;
+  const runPending =
+    state?.pendingAction ?? run.continuation?.pendingAction ?? undefined;
   const [defaultTab] = useState(() =>
     run.integrityFindings.length
       ? "findings"
-      : pending
+      : runPending
         ? "pending"
         : "attempts",
   );
-  const { gate, failure, loading, reload } = useRunGate(basePath, run.id);
+  const {
+    gate: runGate,
+    failure,
+    loading,
+    reload,
+  } = useRunGate(basePath, run.id);
+  const nodeToStep =
+    state?.execution.nodeToStep ?? run.execution?.nodeToStep ?? {};
+  const selectedNode = params.get("node");
+  const step =
+    selectedNode && Object.hasOwn(nodeToStep, selectedNode)
+      ? nodeToStep[selectedNode]
+      : undefined;
+  const pending = !step || runPending?.stepId === step ? runPending : undefined;
+  const gate =
+    !step || runGate?.pendingAction.stepId === step ? runGate : undefined;
+  const visits = (state?.visits ?? []).filter(
+    (visit) => !step || visit.stepId === step,
+  );
+  const actions = new Set(
+    visits.flatMap((visit) =>
+      visit.outcomes.map((outcome) => outcome.actionId),
+    ),
+  );
+  if (pending) actions.add(pending.id);
+  if (gate) actions.add(gate.pendingAction.id);
   const gateForEvidence =
     gate?.state === "open" ||
     (gate?.state === "answered" &&
@@ -61,9 +88,18 @@ export function RunDetails({
   const scope = (gateForEvidence?.pendingAction ?? pending)?.scope;
   const finalization = gateForEvidence
     ? gateForEvidence.finalizationPreview
-    : run.continuation?.finalizationPreview;
-  const receipts = state?.artifactReceipts ?? [];
-  const findings = state?.findings ?? [];
+    : !step || pending
+      ? run.continuation?.finalizationPreview
+      : undefined;
+  const receipts = (state?.artifactReceipts ?? []).filter(
+    (receipt) => !step || receipt.producer.nodeId === selectedNode,
+  );
+  const findings = (state?.findings ?? []).filter((finding) => {
+    if (!step) return true;
+    const action = finding.currentActionId ?? finding.operation?.args?.[0];
+    return !!action && actions.has(action);
+  });
+  const integrity = step ? [] : run.integrityFindings;
   const time: FormatTime = (value) => new Date(value).toLocaleString(locale);
   const afterSequence = params.get("afterSequence");
   const changeTab = (key: string, sequence?: number) =>
@@ -71,6 +107,14 @@ export function RunDetails({
       const next = new URLSearchParams(current);
       next.set("tab", key);
       if (sequence !== undefined) next.set("afterSequence", String(sequence));
+      return next;
+    });
+  const selectNode = (nodeId: string | null) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (nodeId) next.set("node", nodeId);
+      else next.delete("node");
+      if (nodeId && activeTab === "events") next.set("tab", "attempts");
       return next;
     });
 
@@ -134,14 +178,9 @@ export function RunDetails({
     },
     {
       key: "attempts",
-      label: (
-        <RunTabLabel
-          label={t("run.attempts")}
-          count={state?.visits.length ?? 0}
-        />
-      ),
+      label: <RunTabLabel label={t("run.attempts")} count={visits.length} />,
       icon: <ApartmentOutlined aria-hidden />,
-      children: <RunAttempts state={state} />,
+      children: <RunAttempts state={state} visits={visits} />,
     },
     {
       key: "receipts",
@@ -154,18 +193,21 @@ export function RunDetails({
       label: (
         <RunTabLabel
           label={t("run.findings")}
-          count={run.integrityFindings.length + findings.length}
-          attention={run.integrityFindings.length > 0}
+          count={integrity.length + findings.length}
+          attention={integrity.length > 0}
         />
       ),
       icon: <AuditOutlined aria-hidden />,
-      children: (
-        <RunFindings findings={findings} integrity={run.integrityFindings} />
-      ),
+      children: <RunFindings findings={findings} integrity={integrity} />,
     },
     {
       key: "events",
-      label: <RunTabLabel label={t("run.events")} count={run.lastSequence} />,
+      label: (
+        <RunTabLabel
+          label={t(step ? "run.allEvents" : "run.events")}
+          count={run.lastSequence}
+        />
+      ),
       icon: <HistoryOutlined aria-hidden />,
       children: (
         <RunEvents
@@ -202,7 +244,7 @@ export function RunDetails({
         <RunFields
           fields={[
             { label: t("run.node"), value: state?.currentNode ?? "—" },
-            { label: t("run.pending"), value: pending?.type ?? "—" },
+            { label: t("run.pending"), value: runPending?.type ?? "—" },
             { label: t("run.person"), value: run.personName },
             { label: t("run.host"), value: run.hostLabel },
             { label: t("run.agent"), value: run.agentHost },
@@ -257,7 +299,14 @@ export function RunDetails({
           })}
         />
       )}
+      <RunFlowchart
+        basePath={basePath}
+        run={run}
+        selected={step ? selectedNode : null}
+        onSelect={selectNode}
+      />
       <Tabs
+        id="run-activity"
         className="run-tabs"
         activeKey={activeTab}
         onChange={changeTab}
@@ -433,7 +482,13 @@ function RunBoundEvidence({
   );
 }
 
-function RunAttempts({ state }: { state: Run["projection"] }) {
+function RunAttempts({
+  state,
+  visits,
+}: {
+  state: Run["projection"];
+  visits: Projection["visits"];
+}) {
   const { t, format } = useI18n();
   if (!state) return <RunEmpty description={t("run.noAttempts")} />;
 
@@ -447,11 +502,11 @@ function RunAttempts({ state }: { state: Run["projection"] }) {
           title={format("run.historyLimit", state.historySummary)}
         />
       )}
-      {state.visits.length === 0 ? (
+      {visits.length === 0 ? (
         <RunEmpty description={t("run.noAttempts")} />
       ) : (
         <ul className="run-card-grid" role="list">
-          {state.visits.map((visit) => {
+          {visits.map((visit) => {
             const latest = visit.outcomes.at(-1);
             const node =
               nodes.find(([, step]) => step === visit.stepId)?.[0] ??

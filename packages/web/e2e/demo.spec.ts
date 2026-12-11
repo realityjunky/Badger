@@ -128,6 +128,17 @@ test("browse all seven demo pages and follow fixture records without live reques
   await expect(
     page.getByRole("button", { name: "Review answer", exact: true }),
   ).toHaveCount(0);
+  const flow = page.getByRole("region", { name: "Run flow" });
+  await flow.getByRole("button", { name: "Review Completed" }).click();
+  await expect(page.getByRole("tabpanel")).toContainText(
+    "There is no pending action.",
+  );
+  await flow.getByRole("button", { name: "Release Current" }).click();
+  await expect(page.getByRole("tabpanel")).toContainText(
+    "Release this synthetic review result?",
+  );
+  await flow.getByRole("button", { name: "Show whole run" }).click();
+  await expect(page).not.toHaveURL(/node=/);
   await nav.getByRole("link", { name: "Evaluations", exact: true }).click();
   await expect(page.getByTestId("evaluation-report")).toContainText(
     "Illustrative result",

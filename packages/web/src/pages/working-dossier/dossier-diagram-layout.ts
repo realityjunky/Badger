@@ -2,7 +2,6 @@ import type {
   DossierInterface,
   DossierOccurrence,
   DossierRoute,
-  WorkingDossierContent,
 } from "@realityjunky/badger";
 
 export const NODE_WIDTH = 132;
@@ -27,9 +26,14 @@ interface Point {
   y: number;
 }
 
+type LayoutNode = Pick<
+  DossierOccurrence,
+  "kind" | "parent" | "order" | "label"
+>;
+
 interface DiagramNode extends Point {
   id: string;
-  node: DossierOccurrence;
+  node: LayoutNode;
   column: number;
   row: number;
 }
@@ -44,7 +48,7 @@ interface Port {
   spacing: number;
 }
 
-function arrangeNodes(nodes: WorkingDossierContent["nodes"], height: number) {
+function arrangeNodes(nodes: Record<string, LayoutNode>, height: number) {
   const ordered = Object.entries(nodes).sort(
     ([firstId, first], [secondId, second]) =>
       first.order - second.order || firstId.localeCompare(secondId),
@@ -142,7 +146,7 @@ function parentPath([parent, ...calls]: DiagramNode[], height: number) {
 }
 
 export function layoutDossierDiagram(
-  content: WorkingDossierContent,
+  content: { nodes: Record<string, LayoutNode> },
   edges: DiagramEdge[],
   nodeHeight: number,
 ) {

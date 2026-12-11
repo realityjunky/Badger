@@ -76,6 +76,19 @@ it("authorizes Run observation and operation, fixes registration identity, and v
     { execution: { ...current.execution, protocolHash: "0".repeat(64) } },
   ])
     await post(route, { ...registration, ...changed }, 409);
+  const flow = await get(route + "/flow", observer);
+  expect(flow.nodes).toEqual(
+    protocol.nodes
+      .filter((node: { disabled: boolean }) => !node.disabled)
+      .map(({ id, label }: { id: string; label: string }) => ({ id, label })),
+  );
+  expect(flow.edges).toBeInstanceOf(Array);
+  await get(
+    route + "/flow",
+    { subject: "stranger", email: "stranger@example.com" },
+    undefined,
+    403,
+  );
   await get(route, observer);
   await get(
     route,

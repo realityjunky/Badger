@@ -32,6 +32,7 @@ export interface Run {
   createdAt: string;
   updatedAt: string;
   lastSequence: number;
+  execution?: WorkflowRunReport["projection"]["execution"];
   projection: WorkflowRunReport["projection"] | null;
   continuation: WorkflowRunReport["continuation"] | null;
   needsRecovery: boolean;

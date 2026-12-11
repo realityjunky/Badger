@@ -3077,6 +3077,16 @@ button.rail-link {
   gap: 16px;
   min-width: 0;
 }
+.run-flow .working-dossier-diagram-canvas {
+  width: 100%;
+}
+.run-flow .working-dossier-node[aria-pressed="true"] {
+  outline: 3px solid var(--badger-color-accent);
+  outline-offset: 2px;
+}
+.run-flow .working-dossier-node small {
+  color: var(--badger-color-text-secondary);
+}
 .runs-page .page-header,
 .run-card-header {
   flex-wrap: wrap;
