@@ -228,12 +228,12 @@ export async function createToken(
   const secret = `${prefix}_${randomBytes(32).toString("base64url")}`;
   const hash = createHash("sha256").update(secret).digest("hex");
   return database.transaction(async (tx) => {
-    const available =
-      workflowRoles === null
-        ? []
-        : await availableTokenRoles(tx, context.personId, administrator);
+    const available = await availableTokenRoles(
+      tx,
+      context.personId,
+      administrator,
+    );
     if (
-      workflowRoles !== null &&
       workflowRoles.some(
         (selection) =>
           !selection.roles.every((role) =>
