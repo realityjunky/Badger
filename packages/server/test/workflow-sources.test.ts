@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -1027,6 +1028,7 @@ describe("workflow Skill pins and source checks", () => {
       expect(await refused.json()).toMatchObject({ error: { code: "denied" } });
     }
     const token = await write("POST", "/me/tokens", engineer, {
+      workflowRoles: await tokenRoles(service, engineer),
       name: "Agent",
       scopes: ["engineer"],
     });
@@ -1347,6 +1349,7 @@ describe("workflow Skill pins and source checks", () => {
   it("lets a token read the Sources stage but keeps pins with people", async () => {
     const { skill, hash, base } = await setup();
     const minted = await write("POST", "/me/tokens", engineer, {
+      workflowRoles: await tokenRoles(service, engineer),
       name: "Agent",
       scopes: ["engineer"],
     });

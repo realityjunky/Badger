@@ -1,3 +1,4 @@
+import { tokenRoles } from "./token-roles.js";
 import { assembledFixture } from "./evaluations.js";
 import { admin, engineer, owner } from "./planning.js";
 import type { TestService } from "../../src/testing/index.js";
@@ -169,7 +170,11 @@ export async function publishedFixture(
   const { secret: operatorToken } = await f.call(
     "/me/tokens",
     "POST",
-    { name: "Run operator", scopes: ["operator"] },
+    {
+      workflowRoles: await tokenRoles(service, operator),
+      name: "Run operator",
+      scopes: ["operator"],
+    },
     operator,
     201,
   );

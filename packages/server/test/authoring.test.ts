@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { reportLaneOutput } from "./fixtures/authoring.js";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -49,7 +50,11 @@ it("dispatches package implementation, reviews the patch, regenerates its exact 
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "Finding implementation", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Finding implementation",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -382,7 +387,11 @@ it("keeps mixed Plan and pinned Skill work independent, then imports the reviewe
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "Mixed package findings", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Mixed package findings",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -562,7 +571,11 @@ it("dispatches a finding about a Node's instructions to Skill Core with the orig
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "Lane revision", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Lane revision",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -680,7 +693,11 @@ it("reports Markdown findings for both pause-points leaves before handoff and re
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "pause-points author", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "pause-points author",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -768,7 +785,11 @@ it("retains concern details and requests a revision with the fixed handoff", asy
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "script author", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "script author",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -854,7 +875,11 @@ it("groups the finished wave into one claimable Plan repair, validates every fin
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "Wave agents", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Wave agents",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -1096,7 +1121,11 @@ it("links accepted Sources, Dossier, and Proposal findings to their exact inputs
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "stage follow-ups", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "stage follow-ups",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -1192,7 +1221,11 @@ it("offers only current Wave lanes as bounded Agent jobs and keeps submitted out
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "authoring", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "authoring",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -1324,7 +1357,11 @@ it.each(["skill-core", "skill-review"])(
     const { secret } = await call(
       "/me/tokens",
       "POST",
-      { name: "context", scopes: ["engineer"] },
+      {
+        workflowRoles: await tokenRoles(service, engineer),
+        name: "context",
+        scopes: ["engineer"],
+      },
       engineer,
       201,
     );
@@ -1382,7 +1419,11 @@ it("records accepted lanes in revision order, unlocks dependent jobs and review 
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "lanes", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "lanes",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -1512,7 +1553,11 @@ it("keeps server storage paths out of every package-stage read model a token can
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "paths", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "paths",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -1615,7 +1660,11 @@ it("returns a rejected lane with its reason, turns BLOCKED into a linked repair 
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "repair", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "repair",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );

@@ -1,3 +1,4 @@
+import { tokenRoles } from "./token-roles.js";
 import type { TestService } from "../../src/testing/index.js";
 import { initializedFixture } from "./packages.js";
 import { engineer } from "./planning.js";
@@ -29,6 +30,7 @@ export async function assembledFixture(
     "/me/tokens",
     "POST",
     {
+      workflowRoles: await tokenRoles(service, engineer),
       name: "evaluation-authoring",
       scopes: ["engineer"],
     },

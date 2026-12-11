@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import {
@@ -414,7 +415,11 @@ it("deletes a confirmed plan draft at its current revision", async () => {
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "Planner", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Planner",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -480,7 +485,11 @@ it("keeps an Agent's plan as a suggestion until an Engineer reviews and accepts 
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "Planner", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Planner",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );

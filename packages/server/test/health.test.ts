@@ -88,6 +88,7 @@ describe("the health endpoint", () => {
           "0056",
           "0057",
           "0058",
+          "0059",
         ],
         pending: [],
         drifted: [],

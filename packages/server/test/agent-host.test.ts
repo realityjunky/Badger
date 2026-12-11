@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, expect, it } from "vitest";
 import {
   startTestService,
@@ -32,7 +33,11 @@ async function createToken(as: TestPerson, scope: string) {
   return personRequest(
     "/me/tokens",
     "POST",
-    { name: "Agent", scopes: [scope] },
+    {
+      workflowRoles: await tokenRoles(service, as),
+      name: "Agent",
+      scopes: [scope],
+    },
     as,
   );
 }

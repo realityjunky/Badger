@@ -1,3 +1,4 @@
+import { tokenTestWorkflow } from "./fixtures/token-roles.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   startStubOidcProvider,
@@ -815,7 +816,9 @@ describe("OpenID Connect sign-in", () => {
   });
 
   it("accepts a personal access token beside the browser session", async () => {
-    const app = await start();
+    const app = await start({
+      BADGER_BOOTSTRAP_ADMINISTRATORS: "alice@example.com",
+    });
     const { cookie } = await signIn();
     const created = await app.request("/badger/api/v1/me/tokens", {
       method: "POST",
@@ -824,7 +827,19 @@ describe("OpenID Connect sign-in", () => {
         origin: "https://badger.example",
         "content-type": "application/json",
       },
-      body: JSON.stringify({ name: "Expert Agent", scopes: ["expert"] }),
+      body: JSON.stringify({
+        name: "Expert Agent",
+        workflowRoles: [
+          {
+            workflowId: await tokenTestWorkflow(app, {
+              cookie,
+              origin: "https://badger.example",
+            }),
+            roles: ["Field expert"],
+          },
+        ],
+        scopes: ["expert"],
+      }),
     });
     expect(created.status).toBe(201);
     const { secret } = await created.json();

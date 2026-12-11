@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, expect, it } from "vitest";
 import type { TestService } from "../src/testing/index.js";
 import {
@@ -95,7 +96,11 @@ it("requires a person's exact generation confirmation and refuses tokens, other 
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "Engineer Agent", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Engineer Agent",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );

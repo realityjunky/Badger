@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { reportLaneOutput } from "./fixtures/authoring.js";
@@ -431,7 +432,11 @@ async function runMappedBuild(
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "Mapped agent", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Mapped agent",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -2010,7 +2015,11 @@ describe("dossier versions", () => {
       const { secret } = await call(
         "/me/tokens",
         "POST",
-        { name: "Agent", scopes: ["engineer"] },
+        {
+          workflowRoles: await tokenRoles(service, person),
+          name: "Agent",
+          scopes: ["engineer"],
+        },
         person,
         201,
       );

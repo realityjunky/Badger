@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -426,6 +427,7 @@ describe("source study through the service", () => {
     ).toBe(403);
     const { secret } = await (
       await write("POST", "/me/tokens", {
+        workflowRoles: await tokenRoles(service, engineer),
         name: "Study Agent",
         scopes: ["engineer"],
       })

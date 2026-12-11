@@ -1,3 +1,7 @@
+import {
+  tokenRoles,
+  tokenTestWorkflow,
+} from "../../server/test/fixtures/token-roles.js";
 import { afterEach, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -72,7 +76,18 @@ it("offers only published workflow installation tools to an Operator token and k
   const response = await service.request("/api/v1/me/tokens", {
     method: "POST",
     headers: { origin: service.baseUrl, "content-type": "application/json" },
-    body: JSON.stringify({ name: "Local operator", scopes: ["operator"] }),
+    body: JSON.stringify({
+      name: "Local operator",
+      workflowRoles: [
+        {
+          workflowId: await tokenTestWorkflow(service, {
+            origin: service.baseUrl,
+          }),
+          roles: ["Operator"],
+        },
+      ],
+      scopes: ["operator"],
+    }),
   });
   const { secret } = await response.json();
   const server = createBadgerMcp({
@@ -166,7 +181,11 @@ it("installs and removes a real service publication through the local MCP client
   const { secret } = await fixture.call(
     "/me/tokens",
     "POST",
-    { name: "Operator host", scopes: ["operator"] },
+    {
+      workflowRoles: await tokenRoles(service, operator),
+      name: "Operator host",
+      scopes: ["operator"],
+    },
     operator,
     201,
   );

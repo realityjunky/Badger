@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   startTestService,
@@ -859,10 +860,26 @@ describe("WeCom notification channels", () => {
       (await call<{ deliveries: unknown[] }>("GET", route)).deliveries,
     ).toEqual(failed.deliveries);
     await call("GET", route, undefined, owner, 403);
+    await call(
+      "POST",
+      "/bindings",
+      {
+        scopeType: "workflow",
+        scopeId: workflowId,
+        email: lead.email,
+        role: "Observer",
+      },
+      admin,
+      201,
+    );
     const { secret } = await call<{ secret: string }>(
       "POST",
       "/me/tokens",
-      { name: "Lead Agent", scopes: ["engineer"] },
+      {
+        workflowRoles: await tokenRoles(service, lead),
+        name: "Lead Agent",
+        scopes: ["engineer"],
+      },
       lead,
       201,
     );
@@ -1449,7 +1466,11 @@ describe("WeCom notification channels", () => {
     const { secret } = await call<{ secret: string }>(
       "POST",
       "/me/tokens",
-      { name: "Expert Agent", scopes: ["expert"] },
+      {
+        workflowRoles: await tokenRoles(service, engineer),
+        name: "Expert Agent",
+        scopes: ["expert"],
+      },
       engineer,
       201,
     );

@@ -14,21 +14,13 @@ test("copies expert MCP configuration for each host under the deployment base pa
     name: "MCP configuration",
     exact: true,
   });
-  for (const host of ["Claude Code", "Codex", "WorkBuddy"]) {
+  for (const host of ["Claude Code", "Codex", "Antigravity", "WorkBuddy"]) {
     await page.getByRole("radio", { name: host, exact: true }).check();
     const config = await field.inputValue();
     expect(config).toContain(base);
-    // Claude Code's .mcp.json is often committed, so it names the variable.
-    if (host !== "Codex") {
-      expect(JSON.parse(config).mcpServers.badger.env.BADGER_TOKEN).toBe(
-        "${BADGER_TOKEN}",
-      );
-      expect(config).not.toContain("<YOUR_PERSONAL_ACCESS_TOKEN>");
-    }
     if (host === "Codex") {
       expect(config).toContain("[mcp_servers.badger.env]");
-      expect(config).toContain('env_vars = ["BADGER_TOKEN"]');
-      expect(config).not.toContain("BADGER_TOKEN =");
+      expect(config).toContain('BADGER_MCP_TOKEN = ""');
     } else
       expect(JSON.parse(config)).toMatchObject({
         mcpServers: {
@@ -36,7 +28,7 @@ test("copies expert MCP configuration for each host under the deployment base pa
             type: "stdio",
             command: "badger-mcp",
             args: [],
-            env: { BADGER_URL: base },
+            env: { BADGER_URL: base, BADGER_MCP_TOKEN: "" },
           },
         },
       });

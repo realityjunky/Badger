@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, describe, expect, it } from "vitest";
 import type { QuestionnaireLedgerItem } from "@realityjunky/badger";
 import {
@@ -917,7 +918,11 @@ describe("ledger drafts, links, and baselines after review", () => {
         await call(
           "/me/tokens",
           "POST",
-          { name: `${as.subject} Agent`, scopes },
+          {
+            workflowRoles: await tokenRoles(service, as),
+            name: `${as.subject} Agent`,
+            scopes,
+          },
           as,
           201,
         )

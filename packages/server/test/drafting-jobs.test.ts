@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, expect, it } from "vitest";
 import { canonicalHash } from "@realityjunky/badger";
 import {
@@ -103,7 +104,11 @@ async function setup() {
   const { secret, token } = await request(
     "/me/tokens",
     "POST",
-    { name: "Engineer", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Engineer",
+      scopes: ["engineer"],
+    },
     undefined,
     engineer,
     201,
@@ -629,6 +634,7 @@ it("recovers saved suggestions after a renewed drafting lease expires without ac
     "/me/tokens",
     "POST",
     {
+      workflowRoles: await tokenRoles(service, engineer),
       name: "Other session",
       scopes: ["engineer"],
     },
@@ -994,7 +1000,11 @@ it("serializes competing claims, binds leases to the token and host, and requeue
   const { secret: another } = await request(
     "/me/tokens",
     "POST",
-    { name: "Another Agent", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Another Agent",
+      scopes: ["engineer"],
+    },
     undefined,
     engineer,
     201,
@@ -1167,7 +1177,11 @@ it("filters roles and scopes and lets only a person discard reviewed suggestions
   const { secret: expertScope } = await request(
     "/me/tokens",
     "POST",
-    { name: "Expert scope", scopes: ["expert"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Expert scope",
+      scopes: ["expert"],
+    },
     undefined,
     engineer,
     201,

@@ -326,6 +326,13 @@ it.each([
   ["codex", "user", ".agents/skills", ".codex/config.toml"],
   ["workbuddy", "project", ".codebuddy/skills", ".mcp.json"],
   ["workbuddy", "user", ".codebuddy/skills", ".codebuddy/.mcp.json"],
+  ["antigravity", "project", ".agents/skills", ".agents/mcp_config.json"],
+  [
+    "antigravity",
+    "user",
+    ".gemini/config/skills",
+    ".gemini/config/mcp_config.json",
+  ],
 ] as const)(
   "installs and uninstalls %s at %s scope while preserving unrelated configuration",
   async (host, scope, skills, configuration) => {
@@ -852,6 +859,7 @@ it("refuses a Codex uninstall that would leave a Badger entry behind", async () 
   // A string quoting the exact managed block precedes the appended block, so
   // removing the first match would leave the real entry in place.
   const block = renderMcpConfiguration("codex", {
+    tokenSource: "environment",
     deploymentUrl: "https://badger.example",
   });
   await fs.writeFile(file, `notes = '''\n\n${block}'''\n`);

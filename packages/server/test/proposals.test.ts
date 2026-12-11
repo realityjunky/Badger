@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, expect, it } from "vitest";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -281,7 +282,11 @@ it("reserves proposal sign-off and initialization for the responsible signed-in 
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "Proposal Agent", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, owner),
+      name: "Proposal Agent",
+      scopes: ["engineer"],
+    },
     owner,
     201,
   );

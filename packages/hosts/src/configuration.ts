@@ -11,7 +11,6 @@ export interface McpConfiguration {
   platform?: "posix" | "win32";
   mcpCliPath?: string;
   tokenSource?: "keyring" | "environment";
-  token?: string;
 }
 
 export function parseMcpProfiles(value: string): McpProfile[] {
@@ -79,25 +78,28 @@ export function mcpEntry(host: AgentHost, options: McpConfiguration) {
     )
   )
     throw new Error("Set MCP arguments without control characters");
+  const keyring = options.tokenSource === "keyring";
+  if (keyring && profile !== "operator")
+    throw new Error("The installed credential is for the Operator profile");
   return {
     ...(host === "codex" ? {} : { type: "stdio" }),
     command,
     args: [...args],
-    ...(host === "codex" ? { env_vars: tokenFields(profiles) } : {}),
+    ...(host === "codex" && options.tokenSource
+      ? { env_vars: [keyring ? "DBUS_SESSION_BUS_ADDRESS" : "BADGER_TOKEN"] }
+      : {}),
     env: {
       BADGER_URL: deploymentUrl(options.deploymentUrl),
       BADGER_MCP_PROFILE: profiles.join(","),
-      ...Object.fromEntries(
-        tokenFields(profiles).map((field) => [field, options.token ?? ""]),
-      ),
+      ...(keyring
+        ? { BADGER_TOKEN_SOURCE: "keyring" as const }
+        : options.tokenSource === "environment"
+          ? host === "codex"
+            ? {}
+            : { BADGER_TOKEN: "${BADGER_TOKEN}" }
+          : { [profileTokenField(profiles)]: "" }),
     },
   };
-}
-
-export function tokenFields(profiles: readonly McpProfile[]): string[] {
-  return profiles[0] === "auto"
-    ? ["BADGER_ENGINEER_TOKEN", "BADGER_EXPERT_TOKEN", "BADGER_OPERATOR_TOKEN"]
-    : profiles.map((profile) => `BADGER_${profile.toUpperCase()}_TOKEN`);
 }
 
 export function renderMcpConfiguration(

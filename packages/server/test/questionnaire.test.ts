@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   startTestService,
@@ -444,6 +445,7 @@ describe("questionnaire rounds", () => {
     ).toBe(403);
     const { secret: engineerToken } = await json<{ secret: string }>(
       write("POST", "/me/tokens", engineer, {
+        workflowRoles: await tokenRoles(service, engineer),
         name: "Engineer Agent",
         scopes: ["engineer"],
       }),
@@ -451,6 +453,7 @@ describe("questionnaire rounds", () => {
     );
     const { secret: expertToken } = await json<{ secret: string }>(
       write("POST", "/me/tokens", expert, {
+        workflowRoles: await tokenRoles(service, expert),
         name: "Expert Agent",
         scopes: ["expert"],
       }),

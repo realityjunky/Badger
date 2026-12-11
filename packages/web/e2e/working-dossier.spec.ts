@@ -6,7 +6,6 @@ import type { WorkingDossierJob } from "@realityjunky/badger";
 import {
   base,
   cite,
-  createWorkflow,
   firstEdit,
   mcp,
   openPinSet,
@@ -137,11 +136,7 @@ test("the same Engineer prompt opens a dossier for single and reordered multi-Sk
 }, info) => {
   test.setTimeout(120_000);
   team = await openTeam(browser, deployment.provider);
-  const single = await createWorkflow(
-    team,
-    "checksum-note",
-    "Calculate a checksum for a note.",
-  );
+  const single = team.single;
   const checksum = await uploadSource(
     team.engineer,
     single.groupId,
@@ -202,11 +197,7 @@ test("the same Engineer prompt opens a dossier for single and reordered multi-Sk
     "The Workflow owner approves",
   );
 
-  const multi = await createWorkflow(
-    team,
-    "calendar-notice",
-    "Prepare and render a calendar notice.",
-  );
+  const multi = team.multi;
   const renderer = await uploadSource(
     team.engineer,
     multi.groupId,

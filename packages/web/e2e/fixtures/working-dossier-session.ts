@@ -118,6 +118,17 @@ export async function openTeam(browser: Browser, provider: StubOidcProvider) {
   const engineer = await signIn(browser, provider, people.engineer);
   const expert = await signIn(browser, provider, people.expert);
   const owner = await signIn(browser, provider, people.owner);
+  const members = { admin, engineer, expert, owner };
+  const single = await createWorkflow(
+    members,
+    "checksum-note",
+    "Calculate a checksum for a note.",
+  );
+  const multi = await createWorkflow(
+    members,
+    "calendar-notice",
+    "Prepare and render a calendar notice.",
+  );
   await engineer.goto(`${base}/settings/tokens`);
   await engineer
     .getByRole("button", { name: "Create token", exact: true })
@@ -126,6 +137,14 @@ export async function openTeam(browser: Browser, provider: StubOidcProvider) {
   await dialog
     .getByLabel("Name", { exact: true })
     .fill("Working dossier acceptance");
+  const grants = dialog.getByRole("combobox", { name: "Workflow roles" });
+  await grants.click();
+  for (const name of ["checksum-note", "calendar-notice"])
+    await engineer
+      .locator(".ant-select-item-option")
+      .filter({ hasText: name + " · Engineer" })
+      .click();
+  await grants.press("Escape");
   await dialog.getByRole("checkbox", { name: "Engineer", exact: true }).check();
   await dialog
     .getByRole("button", { name: "Create token", exact: true })
@@ -151,7 +170,7 @@ export async function openTeam(browser: Browser, provider: StubOidcProvider) {
       },
     }),
   );
-  return { admin, engineer, expert, owner, agent };
+  return { ...members, agent, single, multi };
 }
 
 export type Team = Awaited<ReturnType<typeof openTeam>>;
@@ -167,7 +186,11 @@ export async function mcp<Result>(
   return JSON.parse(text.find((item) => item.type === "text")!.text!) as Result;
 }
 
-export async function createWorkflow(team: Team, name: string, goal: string) {
+export async function createWorkflow(
+  team: { admin: Page },
+  name: string,
+  goal: string,
+) {
   const { group } = await api<{ group: { id: string } }>(
     team.admin,
     "POST",

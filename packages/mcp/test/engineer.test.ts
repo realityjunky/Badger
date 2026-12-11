@@ -1,3 +1,4 @@
+import { tokenRoles } from "../../server/test/fixtures/token-roles.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import http from "node:http";
@@ -110,6 +111,7 @@ async function connect(
   profile: "engineer" | "auto" = "engineer",
 ) {
   const { secret } = await request("/me/tokens", "POST", {
+    workflowRoles: await tokenRoles(service),
     name: "Engineer Agent",
     scopes,
   });

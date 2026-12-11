@@ -1,3 +1,4 @@
+import { tokenRoles } from "../../server/test/fixtures/token-roles.js";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -437,7 +438,11 @@ it("runs a verified publication through actual MCP tools and mirrors ordered eve
   const { secret } = await f.call(
     "/me/tokens",
     "POST",
-    { name: "Operator", scopes: ["operator"] },
+    {
+      workflowRoles: await tokenRoles(service, operator),
+      name: "Operator",
+      scopes: ["operator"],
+    },
     operator,
     201,
   );

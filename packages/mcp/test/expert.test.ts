@@ -1,3 +1,7 @@
+import {
+  tokenRoles,
+  tokenTestWorkflow,
+} from "../../server/test/fixtures/token-roles.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -87,7 +91,11 @@ async function connect(
   const { secret, token } = await write(
     "POST",
     "/me/tokens",
-    { name: "Test Agent", scopes },
+    {
+      workflowRoles: await tokenRoles(service, as),
+      name: "Test Agent",
+      scopes,
+    },
     as,
   );
   const server = createExpertMcp({
@@ -582,10 +590,32 @@ it("starts the real stdio entry point using environment settings under a deploym
     mode: "local",
     environment: { BADGER_BASE_PATH: "/badger" },
   });
+  const localWrite = async (path: string, body: unknown) => {
+    const response = await service.request(`/badger/api/v1${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: service.baseUrl },
+      body: JSON.stringify(body),
+    });
+    const value = await response.json();
+    expect(response.ok, JSON.stringify(value)).toBe(true);
+    return value;
+  };
+  const { group } = await localWrite("/groups", { name: "Stdio team" });
+  const { workflow, version } = await localWrite("/workflows", {
+    groupId: group.id,
+    name: "stdio-workflow",
+    goal: "Capture long expert questions.",
+    intent: "new-skill",
+    locale: "en",
+  });
   const response = await service.request("/badger/api/v1/me/tokens", {
     method: "POST",
     headers: { "content-type": "application/json", origin: service.baseUrl },
-    body: JSON.stringify({ name: "Stdio Agent", scopes: ["expert"] }),
+    body: JSON.stringify({
+      workflowRoles: await tokenRoles(service),
+      name: "Stdio Agent",
+      scopes: ["expert"],
+    }),
   });
   expect(response.status).toBe(201);
   const { secret } = await response.json();
@@ -609,24 +639,6 @@ it("starts the real stdio entry point using environment settings under a deploym
   expect((await client.listTools()).tools.map((tool) => tool.name)).toContain(
     "raise_concern",
   );
-  const localWrite = async (path: string, body: unknown) => {
-    const response = await service.request(`/badger/api/v1${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: service.baseUrl },
-      body: JSON.stringify(body),
-    });
-    const value = await response.json();
-    expect(response.ok, JSON.stringify(value)).toBe(true);
-    return value;
-  };
-  const { group } = await localWrite("/groups", { name: "Stdio team" });
-  const { workflow, version } = await localWrite("/workflows", {
-    groupId: group.id,
-    name: "stdio-workflow",
-    goal: "Capture long expert questions.",
-    intent: "new-skill",
-    locale: "en",
-  });
   const base = `/workflows/${workflow.id}/versions/${version.id}/questionnaire`;
   const { round } = await localWrite(`${base}/rounds`, {
     title: "Long question",
@@ -954,7 +966,18 @@ it("identifies the token owner through an in-memory MCP client", async () => {
   const response = await service.request("/api/v1/me/tokens", {
     method: "POST",
     headers: { "content-type": "application/json", origin: service.baseUrl },
-    body: JSON.stringify({ name: "Expert Agent", scopes: ["expert"] }),
+    body: JSON.stringify({
+      name: "Expert Agent",
+      workflowRoles: [
+        {
+          workflowId: await tokenTestWorkflow(service, {
+            origin: service.baseUrl,
+          }),
+          roles: ["Field expert"],
+        },
+      ],
+      scopes: ["expert"],
+    }),
   });
   expect(response.status).toBe(201);
   const { secret } = (await response.json()) as { secret: string };

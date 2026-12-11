@@ -4,6 +4,26 @@ test("a person creates a token, saves its secret once, and revokes it under a ba
   page,
 }, testInfo) => {
   const base = "http://127.0.0.1:4320/badger";
+  const headers = { origin: new URL(base).origin };
+  const groupName = "Token " + Date.now();
+  const group = await (
+    await page.request.post(base + "/api/v1/groups", {
+      headers,
+      data: { name: groupName },
+    })
+  ).json();
+  const workflowName = "token-access-" + Date.now();
+  const created = await page.request.post(base + "/api/v1/workflows", {
+    headers,
+    data: {
+      groupId: group.group.id,
+      name: workflowName,
+      goal: "Review token access",
+      locale: "en",
+      intent: "new-skill",
+    },
+  });
+  expect(created.ok()).toBe(true);
   await page.goto(`${base}/settings/tokens`);
   await page.getByTestId("language-switch").click();
   await page.getByRole("menuitem", { name: "English" }).click();
@@ -11,6 +31,13 @@ test("a person creates a token, saves its secret once, and revokes it under a ba
   const dialog = page.getByRole("dialog");
   const name = `CLI ${Date.now()}`;
   await dialog.getByLabel("Name", { exact: true }).fill(name);
+  const roles = dialog.getByRole("combobox", { name: "Workflow roles" });
+  await roles.click();
+  await page
+    .locator(".ant-select-item-option")
+    .filter({ hasText: workflowName + " · Engineer" })
+    .click();
+  await roles.press("Escape");
   await dialog.getByRole("checkbox", { name: "Engineer", exact: true }).check();
   await dialog
     .getByRole("button", { name: "Create token", exact: true })

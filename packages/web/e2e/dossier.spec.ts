@@ -308,6 +308,7 @@ for (const theme of ["light", "dark"] as const) {
       expect(drafts).toHaveLength(1);
       const job = drafts[0]!;
       const { secret } = await call<{ secret: string }>("POST", "/me/tokens", {
+        workflowRoles: [{ workflowId: workflow.id, roles: ["Engineer"] }],
         name: "Planning Agent",
         scopes: ["engineer"],
       });

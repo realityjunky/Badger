@@ -61,7 +61,13 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
     const { secret } = await call(
       "/me/tokens",
       "POST",
-      { name: "Package fixture", scopes: ["engineer"] },
+      {
+        workflowRoles: [
+          { workflowId: base.split("/")[2], roles: ["Engineer"] },
+        ],
+        name: "Package fixture",
+        scopes: ["engineer"],
+      },
       engineer,
       201,
     );

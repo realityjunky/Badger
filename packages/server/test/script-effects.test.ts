@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { createHash } from "node:crypto";
 import { afterEach, expect, it } from "vitest";
 import {
@@ -152,7 +153,11 @@ async function setup(legacy = false) {
   const { secret } = await call(
     "/me/tokens",
     "POST",
-    { name: "Study Agent", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Study Agent",
+      scopes: ["engineer"],
+    },
     201,
   );
   const suggestion = {
@@ -1106,7 +1111,11 @@ it("keeps partial and uncertain drafts pending, refuses unsupported declarations
   const { secret: uploaderToken } = await call(
     "/me/tokens",
     "POST",
-    { name: "Uploader Agent", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, uploader),
+      name: "Uploader Agent",
+      scopes: ["engineer"],
+    },
     201,
     uploader,
   );

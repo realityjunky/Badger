@@ -30,8 +30,7 @@ export async function availableTokenRoles(
   return result.rows;
 }
 
-export function parseTokenRoles(value: unknown): TokenWorkflowRole[] | null {
-  if (value === undefined) return null;
+export function parseTokenRoles(value: unknown): TokenWorkflowRole[] {
   if (!Array.isArray(value) || value.length === 0)
     throw new RequestError(400, "Select at least one workflow and role");
   const seen = new Set<string>();

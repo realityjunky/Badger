@@ -134,11 +134,10 @@ them from that host first, or use user scope.
 | WorkBuddy   | `.codebuddy/skills/badger-WORKFLOW_ID` | `~/.codebuddy/skills/badger-WORKFLOW_ID`     | `.mcp.json`               | `~/.codebuddy/.mcp.json`           |
 | Antigravity | `.agents/skills/badger-WORKFLOW_ID`    | `~/.gemini/config/skills/badger-WORKFLOW_ID` | `.agents/mcp_config.json` | `~/.gemini/config/mcp_config.json` |
 
-Dashboard setup generates a blank token field for direct entry in private host
-configuration. The manual installer forwards BADGER_TOKEN from the environment.
-The assisted Operator installer uses the operating system credential store.
-The same renderer handles
-escaping executable paths. WorkBuddy's documented CodeBuddy-compatible project
+Dashboard setup generates a blank token field for direct entry in a private host
+configuration. Manual installation supports environment forwarding. Assisted
+Operator installation uses the operating system credential store.
+WorkBuddy's documented CodeBuddy-compatible project
 mode and preferred `.mcp.json` locations are used; deprecated `mcp.json` files are
 not modified. Codex project MCP configuration requires a trusted project.
 

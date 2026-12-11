@@ -110,7 +110,11 @@ test("a shared drafting job link lets a Field expert edit suggestions before the
   const { secret } = await call(
     "POST",
     "/me/tokens",
-    { name: "Drafting Agent", scopes: ["engineer"] },
+    {
+      workflowRoles: [{ workflowId: workflow.id, roles: ["Engineer"] }],
+      name: "Drafting Agent",
+      scopes: ["engineer"],
+    },
     engineer,
   );
   const agent = async (action: string, body: unknown) => {

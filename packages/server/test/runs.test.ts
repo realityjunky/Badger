@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -85,7 +86,11 @@ it("authorizes Run observation and operation, fixes registration identity, and v
   const { secret: expert } = await f.call(
     "/me/tokens",
     "POST",
-    { name: "Wrong scope", scopes: ["expert"] },
+    {
+      workflowRoles: await tokenRoles(service, operator),
+      name: "Wrong scope",
+      scopes: ["expert"],
+    },
     operator,
     201,
   );
@@ -93,7 +98,11 @@ it("authorizes Run observation and operation, fixes registration identity, and v
   const { secret: engineerToken } = await f.call(
     "/me/tokens",
     "POST",
-    { name: "Test runner", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Test runner",
+      scopes: ["engineer"],
+    },
     engineer,
     201,
   );
@@ -243,7 +252,11 @@ it("authorizes Run observation and operation, fixes registration identity, and v
   const { secret: otherToken } = await f.call(
     "/me/tokens",
     "POST",
-    { name: "Other", scopes: ["operator"] },
+    {
+      workflowRoles: await tokenRoles(service, other),
+      name: "Other",
+      scopes: ["operator"],
+    },
     other,
     201,
   );

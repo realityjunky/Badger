@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import {
@@ -756,7 +757,11 @@ describe("reviewed SQL migrations", () => {
       const { secret } = await call(
         "/me/tokens",
         "POST",
-        { name: "Legacy planner", scopes: ["engineer"] },
+        {
+          workflowRoles: await tokenRoles(service, engineer),
+          name: "Legacy planner",
+          scopes: ["engineer"],
+        },
         engineer,
         201,
       );
@@ -1426,8 +1431,8 @@ describe("reviewed SQL migrations", () => {
       "0055",
       "0056",
       "0057",
-        "0058",
-        "0059",
+      "0058",
+      "0059",
     ]);
 
     const state = await applyMigrations(test.database, migrations, clock);
@@ -1682,8 +1687,8 @@ describe("reviewed SQL migrations", () => {
         "0055",
         "0056",
         "0057",
-      "0058",
-      "0059",
+        "0058",
+        "0059",
       ],
       pending: [],
       drifted: [],

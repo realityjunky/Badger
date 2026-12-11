@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -533,7 +534,11 @@ describe("structured answers", () => {
       call(
         "POST",
         "/me/tokens",
-        { name: "Expert Agent", scopes: ["expert"] },
+        {
+          workflowRoles: await tokenRoles(service, expert),
+          name: "Expert Agent",
+          scopes: ["expert"],
+        },
         expert,
       ),
       201,
@@ -581,7 +586,11 @@ describe("structured answers", () => {
       call(
         "POST",
         "/me/tokens",
-        { name: "Operator Agent", scopes: ["operator"] },
+        {
+          workflowRoles: await tokenRoles(service, engineer),
+          name: "Operator Agent",
+          scopes: ["operator"],
+        },
         engineer,
       ),
       201,

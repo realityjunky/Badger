@@ -1,3 +1,4 @@
+import { tokenTestWorkflow } from "./fixtures/token-roles.js";
 import http from "node:http";
 import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
@@ -130,6 +131,8 @@ describe("signing in through trusted headers", () => {
       mode: "service",
       environment: {
         ...environment,
+        BADGER_BOOTSTRAP_ADMINISTRATORS: "alice@example.com",
+        BADGER_TRUSTED_HEADER_EMAILS_VERIFIED: "true",
         BADGER_ALLOWED_ORIGINS: "http://localhost",
       },
     });
@@ -150,7 +153,19 @@ describe("signing in through trusted headers", () => {
         origin: "http://localhost",
         "content-type": "application/json",
       },
-      body: JSON.stringify({ name: "Expert Agent", scopes: ["expert"] }),
+      body: JSON.stringify({
+        name: "Expert Agent",
+        workflowRoles: [
+          {
+            workflowId: await tokenTestWorkflow(service, {
+              ...headers,
+              origin: "http://localhost",
+            }),
+            roles: ["Field expert"],
+          },
+        ],
+        scopes: ["expert"],
+      }),
     });
     expect(created.status).toBe(201);
     const { secret } = await created.json();

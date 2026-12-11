@@ -102,6 +102,7 @@ test("the Engineer reviews recommendations in chat and the uploader confirms the
   );
   await page.keyboard.press("Escape");
   const { secret } = await call(page, "POST", "/me/tokens", {
+    workflowRoles: [{ workflowId: workflow.id, roles: ["Engineer"] }],
     name: "Chat review",
     scopes: ["engineer"],
   });
@@ -340,6 +341,7 @@ test("an optional Agent draft opens in the Skill Library for personal uploader c
     (entry: { kind: string }) => entry.kind === "source-study",
   );
   const { secret } = await call(page, "POST", "/me/tokens", {
+    workflowRoles: [{ workflowId: workflow.id, roles: ["Engineer"] }],
     name: "Browser study Agent",
     scopes: ["engineer"],
   });
@@ -712,6 +714,7 @@ test("source-study suggestions wrap numbered tabs and keep edits without confirm
     confirmed: true,
   });
   const { secret } = await call(page, "POST", "/me/tokens", {
+    workflowRoles: [{ workflowId: workflow.id, roles: ["Engineer"] }],
     name: "Source review Agent",
     scopes: ["engineer"],
   });

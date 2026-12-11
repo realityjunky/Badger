@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, expect, it } from "vitest";
 import type { TestService } from "../src/testing/index.js";
 import { assembledFixture } from "./fixtures/evaluations.js";
@@ -51,7 +52,11 @@ it("shows composite readiness for the current assembled hash and requires a pass
   const { secret: ownerToken } = await call(
     "/me/tokens",
     "POST",
-    { name: "Owner Agent", scopes: ["engineer"] },
+    {
+      workflowRoles: await tokenRoles(service, owner),
+      name: "Owner Agent",
+      scopes: ["engineer"],
+    },
     owner,
     201,
   );
@@ -191,7 +196,11 @@ it("lets the same Workflow owner approve and publish, and exposes immutable publ
   const { secret: operatorToken } = await call(
     "/me/tokens",
     "POST",
-    { name: "Operator", scopes: ["operator"] },
+    {
+      workflowRoles: await tokenRoles(service, operator),
+      name: "Operator",
+      scopes: ["operator"],
+    },
     operator,
     201,
   );
@@ -243,7 +252,11 @@ it("lets the same Workflow owner approve and publish, and exposes immutable publ
   const { secret: unscoped } = await call(
     "/me/tokens",
     "POST",
-    { name: "No Operator scope", scopes: ["expert"] },
+    {
+      workflowRoles: await tokenRoles(service, operator),
+      name: "No Operator scope",
+      scopes: ["expert"],
+    },
     operator,
     201,
   );

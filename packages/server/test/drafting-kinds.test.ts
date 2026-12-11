@@ -1,3 +1,4 @@
+import { tokenRoles } from "./fixtures/token-roles.js";
 import { createHash } from "node:crypto";
 import { afterEach, expect, it } from "vitest";
 import {
@@ -159,6 +160,7 @@ async function setup(
     "/me/tokens",
     "POST",
     {
+      workflowRoles: await tokenRoles(service, engineer),
       name: "Drafting Agent",
       scopes: ["engineer"],
     },
@@ -332,7 +334,11 @@ it("shares saved source-study edits with Field experts and binds Engineer decisi
   const expertToken = await request(
     "/me/tokens",
     "POST",
-    { name: "Expert Agent", scopes: ["expert"] },
+    {
+      workflowRoles: await tokenRoles(service, expert),
+      name: "Expert Agent",
+      scopes: ["expert"],
+    },
     201,
     expert,
   );
@@ -910,14 +916,22 @@ it("reserves suggestion review for signed-in people and removes Agent review pro
   const expertToken = await request(
     "/me/tokens",
     "POST",
-    { name: "Expert Agent", scopes: ["expert"] },
+    {
+      workflowRoles: await tokenRoles(service, expert),
+      name: "Expert Agent",
+      scopes: ["expert"],
+    },
     201,
     expert,
   );
   const administratorToken = await request(
     "/me/tokens",
     "POST",
-    { name: "Administrator Agent", scopes: ["engineer", "expert"] },
+    {
+      workflowRoles: await tokenRoles(service, admin),
+      name: "Administrator Agent",
+      scopes: ["engineer", "expert"],
+    },
     201,
     admin,
   );
@@ -1162,7 +1176,11 @@ it("provides answer prompts only to current assignees and includes only their ow
   const token = await request(
     "/me/tokens",
     "POST",
-    { name: "Answer assistant", scopes: ["expert"] },
+    {
+      workflowRoles: await tokenRoles(service, expert),
+      name: "Answer assistant",
+      scopes: ["expert"],
+    },
     201,
     expert,
   );

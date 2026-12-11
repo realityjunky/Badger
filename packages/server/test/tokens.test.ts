@@ -1,3 +1,4 @@
+import { tokenRoles, tokenTestWorkflow } from "./fixtures/token-roles.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   startTestService,
@@ -45,8 +46,14 @@ interface Token {
 }
 
 async function createToken(as = alice, scopes = ["engineer"]) {
+  let grants = await tokenRoles(service, as);
+  if (!grants.length) {
+    await workflowForAlice();
+    grants = await tokenRoles(service, as);
+  }
   const response = await write("POST", "/me/tokens", as, {
     name: "My Agent",
+    workflowRoles: grants,
     scopes,
   });
   expect(response.status).toBe(201);
@@ -192,7 +199,10 @@ describe("personal access tokens", () => {
   it("authenticates beside the people-facing adapter when that provider is unavailable", async () => {
     let unavailable = false;
     service = await startTestService({
-      environment: { BADGER_ALLOWED_ORIGINS: "http://localhost" },
+      environment: {
+        BADGER_ALLOWED_ORIGINS: "http://localhost",
+        BADGER_BOOTSTRAP_ADMINISTRATORS: alice.email,
+      },
       identity: {
         resolve: async () =>
           unavailable
@@ -218,7 +228,18 @@ describe("personal access tokens", () => {
         origin: "http://localhost",
         "content-type": "application/json",
       },
-      body: JSON.stringify({ name: "CLI", scopes: ["operator"] }),
+      body: JSON.stringify({
+        name: "CLI",
+        workflowRoles: [
+          {
+            workflowId: await tokenTestWorkflow(service, {
+              origin: "http://localhost",
+            }),
+            roles: ["Operator"],
+          },
+        ],
+        scopes: ["operator"],
+      }),
     });
     expect(minted.status).toBe(201);
     const { secret } = (await minted.json()) as { secret: string };
@@ -289,6 +310,7 @@ describe("personal access tokens", () => {
     });
     const expires = await write("POST", "/me/tokens", alice, {
       name: "Short-lived CLI",
+      workflowRoles: await tokenRoles(service, alice),
       scopes: ["operator"],
       expiresAt: "2026-10-27T00:00:01.000Z",
     });
@@ -352,8 +374,13 @@ describe("personal access tokens", () => {
       "engineer",
     ]) {
       expect(
-        (await write("POST", "/me/tokens", alice, { name: "Agent", scopes }))
-          .status,
+        (
+          await write("POST", "/me/tokens", alice, {
+            name: "Agent",
+            workflowRoles: [{ workflowId: "sample", roles: ["Engineer"] }],
+            scopes,
+          })
+        ).status,
       ).toBe(400);
     }
     for (const expiresAt of [null, false, "invalid", "2026-10-27T00:00:00Z"]) {
@@ -361,6 +388,7 @@ describe("personal access tokens", () => {
         (
           await write("POST", "/me/tokens", alice, {
             name: "Agent",
+            workflowRoles: [{ workflowId: "sample", roles: ["Engineer"] }],
             scopes: ["expert"],
             expiresAt,
           })
