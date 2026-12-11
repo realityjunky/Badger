@@ -9,7 +9,7 @@ test("copies expert MCP configuration for each host under the deployment base pa
   await page.goto(`${base}/settings/tokens`);
   await page.getByTestId("language-switch").click();
   await page.getByRole("menuitem", { name: "English" }).click();
-  await page.getByRole("button", { name: "Connect your Agent" }).click();
+  await page.getByRole("tab", { name: "Connect your Agent" }).click();
   const field = page.getByRole("textbox", {
     name: "MCP configuration",
     exact: true,
@@ -50,7 +50,9 @@ test("copies expert MCP configuration for each host under the deployment base pa
     name: "Documentation",
     exact: true,
   });
-  await expect(page).toHaveURL(/\/badger\/settings\/tokens\?help=mcp$/u);
+  await expect(page).toHaveURL(
+    /\/badger\/settings\/tokens\?tab=connect&help=mcp$/u,
+  );
   await expect(
     guide.getByRole("heading", { name: "Badger MCP setup", exact: true }),
   ).toBeFocused();
@@ -58,7 +60,7 @@ test("copies expert MCP configuration for each host under the deployment base pa
   await expect(guide.locator("ol.documentation-actions > li")).toHaveCount(9);
   await expect(
     guide.getByRole("link", { name: "Connect your Agent", exact: true }),
-  ).toHaveAttribute("href", "/badger/settings/tokens");
+  ).toHaveAttribute("href", "/badger/settings/tokens?tab=connect");
   await guide.screenshot({
     path: testInfo.outputPath("badger-mcp-setup-guide.png"),
     animations: "disabled",
@@ -94,14 +96,16 @@ test("copies expert MCP configuration for each host under the deployment base pa
     animations: "disabled",
   });
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Connect your Agent" }).click();
+  await expect(
+    page.getByRole("tab", { name: "Connect your Agent" }),
+  ).toHaveAttribute("aria-selected", "true");
   await page.getByRole("radio", { name: "WorkBuddy", exact: true }).check();
   expect(await field.inputValue()).toBe(generatedConfiguration);
   for (const theme of ["Light", "Dark"]) {
     await page.goto(`${base}/settings/appearance`);
     await page.getByText(theme, { exact: true }).click();
     await page.goto(`${base}/settings/tokens`);
-    await page.getByRole("button", { name: "Connect your Agent" }).click();
+    await page.getByRole("tab", { name: "Connect your Agent" }).click();
     await expect(field).toBeVisible();
     await page.waitForLoadState("networkidle");
     expect(

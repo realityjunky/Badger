@@ -131,13 +131,16 @@ export async function openTeam(browser: Browser, provider: StubOidcProvider) {
   );
   await engineer.goto(`${base}/settings/tokens`);
   await engineer
-    .getByRole("button", { name: "Create token", exact: true })
+    .getByRole("tab", { name: "Create token", exact: true })
     .click();
-  const dialog = engineer.getByRole("dialog");
-  await dialog
+  const form = engineer.getByRole("tabpanel", {
+    name: "Create token",
+    exact: true,
+  });
+  await form
     .getByLabel("Name", { exact: true })
     .fill("Working dossier acceptance");
-  const grants = dialog.getByRole("combobox", { name: "Workflow roles" });
+  const grants = form.getByRole("combobox", { name: "Workflow roles" });
   await grants.click();
   for (const name of ["checksum-note", "calendar-notice"])
     await engineer
@@ -145,10 +148,9 @@ export async function openTeam(browser: Browser, provider: StubOidcProvider) {
       .filter({ hasText: name + " · Engineer" })
       .click();
   await grants.press("Escape");
-  await dialog.getByRole("checkbox", { name: "Engineer", exact: true }).check();
-  await dialog
-    .getByRole("button", { name: "Create token", exact: true })
-    .click();
+  await form.getByRole("checkbox", { name: "Engineer", exact: true }).check();
+  await form.getByRole("button", { name: "Create token", exact: true }).click();
+  const dialog = engineer.getByRole("dialog");
   const secret = await dialog
     .getByRole("textbox", { name: "Token secret" })
     .inputValue();

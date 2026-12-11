@@ -1954,6 +1954,11 @@ button.rail-link {
   padding: 8px 0;
 }
 
+.token-panel {
+  display: grid;
+  gap: 16px;
+}
+
 .personal-tokens {
   display: grid;
   gap: 16px;
@@ -1975,24 +1980,60 @@ button.rail-link {
 }
 
 .personal-token {
-  display: grid;
-  gap: 12px;
-  padding: 20px;
   border: 1px solid var(--badger-color-border);
   border-radius: var(--badger-radius-control);
+  background: var(--badger-color-background);
   overflow-wrap: anywhere;
+}
+
+.personal-token[data-status="revoked"] {
+  background: var(--badger-color-surface);
+  color: var(--badger-color-text-muted);
+}
+
+.personal-token[data-status="revoked"] .ant-tag {
+  color: var(--badger-color-text-muted);
 }
 
 .personal-token-heading {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
   align-items: center;
   gap: 12px;
+  padding: 14px 18px;
+  border-radius: var(--badger-radius-control);
+  cursor: pointer;
+  list-style: none;
 }
 
-.personal-token-heading h3 {
-  margin: 0;
+.personal-token-heading::-webkit-details-marker {
+  display: none;
+}
+
+.personal-token-heading:focus-visible {
+  outline: 2px solid var(--badger-color-accent);
+  outline-offset: -2px;
+}
+
+.personal-token-heading .anticon {
+  flex: none;
+  font-size: 12px;
+}
+
+.personal-token details[open] .personal-token-heading .anticon {
+  transform: rotate(90deg);
+}
+
+.personal-token-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.personal-token-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  border-top: 1px solid var(--badger-color-border);
 }
 
 .personal-token-details {

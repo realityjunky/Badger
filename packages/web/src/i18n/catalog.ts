@@ -1780,8 +1780,7 @@ const en = {
   "settings.notifications.description":
     "Choose which events reach you, and where.",
   "settings.tokens.title": "Personal access tokens",
-  "settings.tokens.description":
-    "Tokens let your Agents act with the scopes you choose.",
+  "tokens.list": "Tokens",
   "tokens.permissions":
     "Scopes narrow your current roles. Confirmations, acknowledgements, approvals, publication, and Run gate answers require you to sign in.",
   "tokens.create": "Create token",
@@ -1799,6 +1798,7 @@ const en = {
   "tokens.chooseScope": "Choose at least one scope.",
   "tokens.empty": "You have no personal access tokens.",
   "tokens.loadFailed": "Tokens could not be loaded.",
+  "tokens.workflowRolesLoadFailed": "Workflow roles could not be loaded.",
   "tokens.writeFailed":
     "The token change could not be saved. Review your choices and try again.",
   "tokens.conflict":
@@ -3562,7 +3562,7 @@ const zh: Record<MessageId, string> = {
   "settings.notifications.description":
     "选择哪些事件通知你，以及通过什么方式。",
   "settings.tokens.title": "个人访问令牌",
-  "settings.tokens.description": "令牌让你的 Agent 在你指定的权限范围内工作。",
+  "tokens.list": "令牌",
   "tokens.permissions":
     "权限范围仅限于你当前的角色。确认、确认复述、批准、发布及运行关卡回答需本人登录完成。",
   "tokens.create": "创建令牌",
@@ -3580,6 +3580,7 @@ const zh: Record<MessageId, string> = {
   "tokens.chooseScope": "请至少选择一个权限范围。",
   "tokens.empty": "你还没有个人访问令牌。",
   "tokens.loadFailed": "无法加载令牌。",
+  "tokens.workflowRolesLoadFailed": "无法加载工作流角色。",
   "tokens.writeFailed": "未能保存令牌更改。请检查后重试。",
   "tokens.conflict": "令牌已更改。请重新加载当前状态后再试。",
   "tokens.active": "有效",

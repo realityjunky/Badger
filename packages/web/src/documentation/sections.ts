@@ -257,7 +257,7 @@ export const documentationSections = [
       "documentation.mcp.step.verify",
     ],
     resources: [
-      { label: "mcp.title", href: "/settings/tokens" },
+      { label: "mcp.title", href: "/settings/tokens?tab=connect" },
       {
         label: "documentation.mcp.workbuddyDocs",
         href: "https://www.codebuddy.cn/docs/cli/mcp",
@@ -290,7 +290,7 @@ export const documentationSections = [
       "documentation.install.verify",
       "documentation.install.update",
     ],
-    resources: [{ label: "mcp.title", href: "/settings/tokens" }],
+    resources: [{ label: "mcp.title", href: "/settings/tokens?tab=connect" }],
   },
   {
     id: "questionnaire",
