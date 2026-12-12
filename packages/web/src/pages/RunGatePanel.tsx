@@ -170,8 +170,15 @@ export function RunGatePanel({
               disabled={busy}
               options={action.choices?.map((choice) => ({
                 value: choice.id,
-                label: choice.label,
+                label: (
+                  <span className="run-gate-choice-label">{choice.label}</span>
+                ),
               }))}
+              popupMatchSelectWidth={false}
+              classNames={{
+                content: "run-gate-choice-content",
+                popup: { root: "run-gate-choice-popup" },
+              }}
               onChange={(value) => {
                 setChoiceId(value);
                 setInputs({});
