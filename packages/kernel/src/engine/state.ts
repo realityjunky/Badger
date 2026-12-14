@@ -1187,6 +1187,7 @@ function parseWorkflowRuntime(
     "repairEpisode",
     "finalization",
     "externalRoots",
+    "phaseStart",
   ]);
   const unknown = Object.keys(runtime).find((key) => !keys.has(key));
   if (unknown) {
@@ -1350,6 +1351,24 @@ function parseWorkflowRuntime(
     }
   }
   const externalRoots = parseWorkflowExternalRoots(runtime.externalRoots);
+  const phaseStart = runtime.phaseStart as WorkflowRuntimeState["phaseStart"];
+  if (
+    phaseStart !== undefined &&
+    (!phaseStart ||
+      typeof phaseStart.entryPointId !== "string" ||
+      !/^[a-z][a-z0-9-]{0,63}$/u.test(phaseStart.entryPointId) ||
+      typeof phaseStart.previewHash !== "string" ||
+      !/^[a-f0-9]{64}$/u.test(phaseStart.previewHash) ||
+      !Array.isArray(phaseStart.sources) ||
+      phaseStart.sources.length > 32 ||
+      phaseStart.sources.some(
+        (id) =>
+          typeof id !== "string" ||
+          !/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u.test(id),
+      ) ||
+      new Set(phaseStart.sources).size !== phaseStart.sources.length)
+  )
+    throw new Error("Invalid phase start");
   const repairEpisode =
     runtime.repairEpisode === undefined
       ? undefined
@@ -1641,6 +1660,7 @@ function parseWorkflowRuntime(
     ...(repairEpisode ? { repairEpisode } : {}),
     ...(finalization ? { finalization } : {}),
     ...(externalRoots ? { externalRoots } : {}),
+    ...(phaseStart ? { phaseStart } : {}),
   };
 }
 

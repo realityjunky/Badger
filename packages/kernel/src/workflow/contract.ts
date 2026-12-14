@@ -1,4 +1,5 @@
 import { isWorkflowName } from "./name.js";
+import { validatePhaseHandoffs } from "./phase-handoffs.js";
 import {
   externalRootDeclarations,
   validateArtifactReceiptDeclarations,
@@ -859,6 +860,7 @@ function routingCondition(
 
 function phase3Enabled(input: WorkflowInput): boolean {
   return Boolean(
+    input.phaseHandoffs !== undefined ||
     input.capabilities?.version === 3 ||
     input.routing?.fields !== undefined ||
     input.routing?.routingFields !== undefined ||
@@ -909,6 +911,7 @@ function protocolCapabilities(
   const features = new Set(input.capabilities?.features ?? []);
   features.add("conditional-routing");
   features.add("revisioned-attempts");
+  if (input.phaseHandoffs) features.add("verified-phase-handoffs");
   if (input.customNodes.some((node) => node.kind === "decision")) {
     features.add("decision-nodes");
   }
@@ -1045,7 +1048,10 @@ export function normalizeWorkflow(input: WorkflowInput): NormalizedWorkflow {
   const edges = routingEdges(input, nodes, phase3);
   const routes = routeSummary(input, nodes);
   const protocol: WorkflowProtocol = {
-    schemaVersion: 1,
+    schemaVersion: input.phaseHandoffs ? 2 : 1,
+    ...(input.phaseHandoffs && {
+      phaseHandoffs: structuredClone(input.phaseHandoffs),
+    }),
     kind: "workflow-kernel",
     name: input.name,
     goal: input.goal,
@@ -1093,6 +1099,7 @@ export function normalizeWorkflow(input: WorkflowInput): NormalizedWorkflow {
       },
     ],
   };
+  validatePhaseHandoffs(protocol);
   const requiredSkills = [
     ...new Set(
       nodes.flatMap((node) => [

@@ -1,4 +1,12 @@
 import { promises as fs } from "node:fs";
+import { canonicalHash as phaseHash } from "../util.js";
+import {
+  collectPhaseInputs,
+  materializeAdmission,
+  checkImportedReview,
+  type PhasePreviewRequest,
+  type PhaseHost,
+} from "./phase-admission.js";
 import { withCheckedLocalModule } from "./local-checker.js";
 export { withCheckedLocalModule } from "./local-checker.js";
 import path from "node:path";
@@ -2029,6 +2037,15 @@ async function continuation(
   return {
     disposition,
     runId: result.state.runId,
+    ...(runtimeState?.phaseStart
+      ? {
+          phaseEntry: {
+            entryPointId: runtimeState.phaseStart.entryPointId,
+            previewHash: runtimeState.phaseStart.previewHash,
+            count: runtimeState.phaseStart.sources.length,
+          },
+        }
+      : {}),
     revision: runtimeState?.revision ?? 0,
     currentNode: currentNode(result.state, identity, result.action),
     cycleId: runtimeState?.currentCycle?.id ?? currentAttempt?.cycleId ?? null,
@@ -4766,7 +4783,7 @@ async function routeBlockers(
       ?.decision?.choices.find(
         (candidate) => candidate.id === submission.choiceId,
       );
-    if (choice?.eligibility) {
+    if (choice && (choice.eligibility || protocol.phaseHandoffs)) {
       const blockers = await choiceEligibilityBlockers(
         ...approvalArguments,
         prepared.node,
@@ -7192,7 +7209,42 @@ async function recoverCheckpointAwareRun(
   );
 }
 
-export function createWorkflowRuntime(): WorkflowRuntime {
+async function phaseInputs(
+  request: PhasePreviewRequest,
+  host: PhaseHost | undefined,
+  preview: boolean,
+) {
+  const identity = await verifyWorkflowProtocol(request.protocol);
+  return collectPhaseInputs(
+    request,
+    identity.protocolHash,
+    host,
+    async (source) => {
+      const report = await readWorkflowRunReport(source);
+      if (!report) throw new Error("Missing source report");
+      const verified = await verifyStoredRun(
+        resolveWorkflowRunLocation(source),
+      );
+      if (!sameExecutionIdentity(identity, verified.identity))
+        throw new Error("Different source protocol or package");
+      return { report, state: verified.state, runRoot: verified.runRoot };
+    },
+    preview,
+  );
+}
+
+export async function previewPhaseHandoff(
+  request: PhasePreviewRequest,
+  host: PhaseHost,
+) {
+  await bindWorkflowExternalRoots(
+    request.protocol.outputSchemas,
+    request.externalRoots,
+  );
+  return (await phaseInputs(request, host, true)).preview;
+}
+
+export function createWorkflowRuntime(phaseHost?: PhaseHost): WorkflowRuntime {
   return {
     async startRequirements(protocol) {
       return withStructuredRuntimeErrors(async () => {
@@ -7219,6 +7271,44 @@ export function createWorkflowRuntime(): WorkflowRuntime {
           options.protocol.outputSchemas,
           options.externalRoots,
         );
+        const phases = options.protocol.phaseHandoffs;
+        let phaseStart = phases
+          ? {
+              entryPointId: phases.fresh.id,
+              sources: [] as string[],
+              previewHash: phaseHash({
+                runId: resolved.runId,
+                protocolHash: compiled.identity.protocolHash,
+                entry: phases.fresh.id,
+              }),
+            }
+          : undefined;
+        if (options.handoff !== undefined) {
+          if (
+            !phases ||
+            !("location" in options) ||
+            options.location.kind !== "standalone"
+          )
+            throw new Error("This workflow has no connected handoff entry");
+          const sources = [...options.handoff.sources].sort();
+          const { preview } = await phaseInputs(
+            {
+              protocol: options.protocol,
+              location: options.location,
+              externalRoots,
+              sources,
+            },
+            phaseHost,
+            true,
+          );
+          if (preview.previewHash !== options.handoff.previewHash)
+            throw new Error("Handoff preview changed");
+          phaseStart = {
+            entryPointId: phases.intake.id,
+            sources,
+            previewHash: preview.previewHash,
+          };
+        }
         await resolved.location.prepareStart();
         return withWorkflowRunLock(
           resolved.location,
@@ -7273,6 +7363,7 @@ export function createWorkflowRuntime(): WorkflowRuntime {
                       verificationReceipts: [],
                       artifactVersions: [],
                       artifactSelections: [],
+                      ...(phaseStart ? { phaseStart } : {}),
                       ...(externalRoots ? { externalRoots } : {}),
                       ...(usesWorkflowContentSnapshots(
                         compiled.identity.durabilityProfile,
@@ -7424,6 +7515,72 @@ export function createWorkflowRuntime(): WorkflowRuntime {
                 return conflictContinuation(error.verified, error.finding);
               }
               throw error;
+            }
+            const protocol = prepared.verified.package.runtime!.protocol;
+            const phases = protocol.phaseHandoffs;
+            if (phases) {
+              const state = prepared.verified.state;
+              const runtime = state.workflowRuntime!;
+              const selection = runtime.phaseStart;
+              if (!selection) throw new Error("Missing phase selection");
+              const { intake } = phases;
+              if (
+                prepared.node === phases.dispatch &&
+                !isDecisionSubmission(submission)
+              ) {
+                if (submission.routing)
+                  throw new Error("Phase selection belongs to the runtime");
+                submission = {
+                  ...submission,
+                  routing: { "phase-entry": selection.entryPointId },
+                  evidence: { phasePreview: selection.previewHash },
+                };
+              }
+              if (
+                prepared.node === intake.firstNode &&
+                !isDecisionSubmission(submission) &&
+                submission.status === "succeeded"
+              ) {
+                if (
+                  typeof target === "string" ||
+                  target.kind !== "standalone" ||
+                  selection.entryPointId !== intake.id ||
+                  submission.artifacts ||
+                  submission.artifactVersions
+                )
+                  throw new Error(
+                    "Admission requires a verified selection, not submitted files",
+                  );
+                const inputs = await phaseInputs(
+                  {
+                    protocol,
+                    location: target,
+                    sources: selection.sources,
+                    externalRoots: runtime.externalRoots,
+                  },
+                  phaseHost,
+                  false,
+                );
+                submission = await materializeAdmission(
+                  location.runRoot,
+                  protocol,
+                  state,
+                  inputs,
+                  submission,
+                );
+              }
+              if (
+                selection.entryPointId === intake.id &&
+                [intake.prepare, intake.authorize, intake.destination].includes(
+                  prepared.node ?? "",
+                )
+              )
+                await checkImportedReview(
+                  location.runRoot,
+                  protocol,
+                  state,
+                  runtime,
+                );
             }
             const artifact = await artifactMutationForSubmission(
               prepared,

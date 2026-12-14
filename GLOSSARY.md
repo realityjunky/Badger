@@ -146,6 +146,18 @@ A state in which progress cannot safely continue until a missing dependency, con
 **Manual handoff**:
 A transfer of bounded work or evidence to a person or agent without implying that the recipient must choose between workflow outcomes.
 
+**Phase**:
+A named group of workflow Nodes that can produce a reusable deliverable or a terminal outcome. A Phase is not a Cycle: a Cycle repeats Nodes inside one Run, while a Phase defines a completion and reuse boundary.
+
+**Entry point**:
+A published way to start a Run that names its first Node and accepted input contract. An entry point is the only supported way to begin at a phase other than the workflow's fresh beginning.
+
+**Handoff bundle**:
+An immutable, content-addressed package of artifacts and upstream evidence exported at a declared Phase boundary. It is not a Run, Decision Receipt, or permission to execute the receiving workflow.
+
+**Handoff admission**:
+The target Run action that verifies a Handoff bundle, materializes its allowed artifacts under target ownership, and records their source provenance before downstream work is authorized.
+
 ## Questionnaire
 
 **Questionnaire subject**:

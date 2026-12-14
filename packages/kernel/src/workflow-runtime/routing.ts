@@ -1015,6 +1015,16 @@ export function resolveWorkflowTransition(
     );
   }
   if (selected.maxReturns !== undefined) {
+    const intake = protocol.phaseHandoffs?.intake;
+    if (
+      intake &&
+      runtime?.phaseStart?.entryPointId === intake.id &&
+      selected.to &&
+      intake.forbiddenReturns.includes(selected.to)
+    )
+      throw new WorkflowRouteResolutionError(
+        "Cannot reopen an imported source",
+      );
     if (
       outcome.kind !== "decision" ||
       !outcome.choiceId ||

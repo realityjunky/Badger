@@ -14,6 +14,8 @@ import {
 } from "@realityjunky/badger";
 import {
   createWorkflowRuntime,
+  previewPhaseHandoff,
+  type PhaseHost,
   requestWorkflowUpstreamReview,
   reopenWorkflowStage,
   validateWorkflowMachineVerification,
@@ -846,6 +848,73 @@ export function operatorTools(
   runs: LocalRuns,
   agentHost: string,
 ) {
+  function phaseHost(
+    projectRoot: string,
+    targetBinding: PublishedIdentity & { testRun: boolean },
+  ): PhaseHost {
+    return {
+      async attest(sourceId, report) {
+        const root = await runRoot({ projectRoot, runId: sourceId });
+        const source = await read<Binding>(root, BINDING);
+        if (
+          !source ||
+          source.localRunId !== sourceId ||
+          source.workflowId !== targetBinding.workflowId ||
+          source.publicationId !== targetBinding.publicationId ||
+          source.packageHash !== targetBinding.packageHash ||
+          source.testRun !== targetBinding.testRun ||
+          !/^[A-Za-z0-9_-]{1,200}$/u.test(source.registrationId)
+        )
+          throw new Error(
+            "Choose a registered source of this publication and Run mode",
+          );
+        await runs.authorize(source, false);
+        const { run } = await api.request<{
+          run: {
+            id: string;
+            personId: string;
+            agentHost: string;
+            workflowId: string;
+            publicationId: string;
+            packageHash: string;
+            localRunId: string;
+            testRun: boolean;
+            lastSequence: number;
+            needsRecovery: boolean;
+            integrityFindings: unknown[];
+            continuation: WorkflowContinuation;
+          };
+        }>(`/runs/${source.registrationId}/access`);
+        if (
+          run.id !== source.registrationId ||
+          run.personId !== source.personId ||
+          run.agentHost !== agentHost ||
+          run.localRunId !== sourceId ||
+          run.testRun !== source.testRun ||
+          run.workflowId !== source.workflowId ||
+          run.publicationId !== source.publicationId ||
+          run.packageHash !== source.packageHash ||
+          run.needsRecovery !== false ||
+          run.integrityFindings.length ||
+          run.lastSequence !== report.lastSequence ||
+          run.continuation?.disposition !== "done" ||
+          run.continuation.snapshotCompacted ||
+          report.continuation.snapshotCompacted ||
+          canonicalHash(run.continuation) !== canonicalHash(report.continuation)
+        )
+          throw new Error(
+            "Cannot admit an incomplete, unverified or stale Run mirror",
+          );
+        return {
+          registrationId: run.id,
+          workflowId: run.workflowId,
+          publicationId: run.publicationId,
+          publishedHash: run.packageHash,
+          testRun: run.testRun,
+        };
+      },
+    };
+  }
   async function published(
     identity: PublishedIdentity,
     projectRoot: string,
@@ -931,6 +1000,10 @@ export function operatorTools(
         hostLabel: z.string().min(1).max(200),
         // WorkflowRuntime alone refuses root bindings, in its own words.
         externalRoots: z.unknown().optional(),
+        handoff: z
+          .object({ sources: z.array(id).min(1).max(32), previewHash: hash })
+          .strict()
+          .optional(),
         testRun: z.boolean().default(false),
         confirmed: z.literal(true),
       },
@@ -974,9 +1047,12 @@ export function operatorTools(
         runs.remember(binding);
         let continuation;
         try {
-          continuation = await runtime.start({
+          continuation = await createWorkflowRuntime(
+            phaseHost(args.projectRoot, binding),
+          ).start({
             protocol,
             location: target(args),
+            ...(args.handoff ? { handoff: args.handoff } : {}),
             ...(args.externalRoots === undefined
               ? {}
               : {
@@ -1008,15 +1084,28 @@ export function operatorTools(
     ),
     tool(
       "status",
-      "Read this Run. Before it starts, choose its publication to see the exact external directories and outputs to ask the person for.",
+      "Read this Run or its published entry points. Before starting from results, preview handoffSources with testRun and externalRoots. Show the source set and preview hash and obtain confirmation for start.",
       {
         ...local,
         workflowId: id.optional(),
         publicationId: id.optional(),
         packageHash: hash.optional(),
+        handoffSources: z.array(id).min(1).max(32).optional(),
+        externalRoots: z.record(z.string(), z.string()).optional(),
+        testRun: z.boolean().optional(),
       },
       async (args) => {
         let current = await runtime.inspect(target(args));
+        if (
+          args.handoffSources ||
+          args.externalRoots !== undefined ||
+          args.testRun !== undefined
+        ) {
+          if (current || !args.handoffSources)
+            throw new Error(
+              "Handoff parameters are only valid when previewing sources for a new Run",
+            );
+        }
         if (!current) {
           if (!args.workflowId || !args.publicationId || !args.packageHash)
             throw new Error(
@@ -1031,9 +1120,24 @@ export function operatorTools(
             args.projectRoot,
             false,
           );
-          return {
-            startRequirements: await runtime.startRequirements(protocol),
-          };
+          const startRequirements = await runtime.startRequirements(protocol);
+          if (!args.handoffSources) return { startRequirements };
+          const host = phaseHost(args.projectRoot, {
+            workflowId: args.workflowId,
+            publicationId: args.publicationId,
+            packageHash: args.packageHash,
+            testRun: args.testRun ?? false,
+          });
+          const preview = await previewPhaseHandoff(
+            {
+              protocol,
+              location: target(args),
+              sources: args.handoffSources,
+              externalRoots: args.externalRoots,
+            },
+            host,
+          );
+          return { startRequirements, preview };
         }
         const { binding } = await runs.binding(args);
         try {
@@ -1090,10 +1194,9 @@ export function operatorTools(
         );
         let continuation;
         try {
-          continuation = await runtime.submit(
-            target(args),
-            args.submission as WorkflowMachineSubmission,
-          );
+          continuation = await createWorkflowRuntime(
+            phaseHost(args.projectRoot, binding),
+          ).submit(target(args), args.submission as WorkflowMachineSubmission);
         } finally {
           await runs.capture(args);
         }

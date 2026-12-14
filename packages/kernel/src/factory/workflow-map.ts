@@ -36,6 +36,7 @@ export type MappedNode = Pick<
   >;
 };
 export interface WorkflowMapContract {
+  phaseHandoffs?: WorkflowInput["phaseHandoffs"];
   nodes: Record<string, MappedNode>;
   outputSchemas: OutputSchema[];
   fields?: NonNullable<WorkflowInput["routing"]>["fields"];
@@ -306,6 +307,7 @@ export function compileWorkflowMap(
     ...(contract.cycles && { cycles: contract.cycles }),
     ...(contract.capabilities && { capabilities: contract.capabilities }),
     ...(contract.finalization && { finalization: contract.finalization }),
+    ...(contract.phaseHandoffs && { phaseHandoffs: contract.phaseHandoffs }),
   });
 }
 
@@ -330,6 +332,7 @@ export function workflowMapFromPlan(
     capabilities: workflow.capabilities,
     patches: workflow.nodes,
     finalization: workflow.finalization,
+    ...(workflow.phaseHandoffs && { phaseHandoffs: workflow.phaseHandoffs }),
   };
   const fields: WorkingDossierContent["fields"] = {};
   for (const node of workflow.customNodes) {

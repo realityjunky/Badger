@@ -182,7 +182,12 @@ export function validateUpstreamReturns(protocol: WorkflowProtocol) {
                   !protocol.nodes
                     .find((source) => source.id === edge.from)
                     ?.decision?.scope?.artifacts?.some(
-                      (ref) => ref.required && ref.id === id,
+                      (ref) =>
+                        ref.id === id &&
+                        (ref.required ||
+                          protocol.phaseHandoffs?.intake.forbiddenReturns.includes(
+                            node.id,
+                          )),
                     ),
               ),
           ))) ||

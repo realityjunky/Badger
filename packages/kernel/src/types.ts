@@ -373,7 +373,39 @@ export interface NodePatch {
   disabled?: boolean;
 }
 
+export interface PhaseHandoffs {
+  version: 1;
+  dispatch: string;
+  phases: { id: string; nodes: string[] }[];
+  boundaries: {
+    id: string;
+    node: string;
+    artifact: string;
+    attachesTo?: string;
+    requiredDecisions: { decisionId: string; choiceId: string }[];
+  }[];
+  terminals: { node: string; choiceId?: string; evidence?: string }[];
+  fresh: { id: string; firstNode: string };
+  intake: {
+    id: string;
+    firstNode: string;
+    boundary: string;
+    artifact: string;
+    maxSources: number;
+    maxBytes: number;
+    reconcile: string;
+    review: string;
+    accept: string;
+    prepare: string;
+    authorize: string;
+    proceed: string;
+    destination: string;
+    forbiddenReturns: string[];
+  };
+}
+
 export interface WorkflowInput {
+  phaseHandoffs?: PhaseHandoffs;
   kind: "workflow-kernel";
   name: string;
   goal: string;
@@ -449,6 +481,7 @@ export type WorkflowProtocolCapability =
   | "decision-nodes"
   | "bounded-cycles"
   | "bounded-returns"
+  | "verified-phase-handoffs"
   | "versioned-artifacts";
 
 export type WorkflowDurabilityCapability =
@@ -1137,7 +1170,8 @@ export interface NodeProtocol extends Omit<
 }
 
 export interface WorkflowProtocol {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
+  phaseHandoffs?: PhaseHandoffs;
   kind: "workflow-kernel";
   name: string;
   goal: string;

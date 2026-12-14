@@ -1,18 +1,52 @@
 // src/workflow-runtime/index.ts
-import { promises as fs18 } from "node:fs";
+import { promises as fs19 } from "node:fs";
 
-// src/workflow-runtime/local-checker.ts
-import { promises as fs3 } from "node:fs";
-import { tmpdir } from "node:os";
-import path3 from "node:path";
-import { pathToFileURL } from "node:url";
+// src/util.ts
+import { createHash, randomUUID } from "node:crypto";
+import path from "node:path";
+function sha256(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, item]) => [key, stableValue(item)])
+    );
+  }
+  return value;
+}
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).map(([key, item]) => [key, canonicalize(item)])
+    );
+  }
+  return value;
+}
+function canonicalJson(value) {
+  return JSON.stringify(canonicalize(value));
+}
+function canonicalHash(value) {
+  return sha256(canonicalJson(value));
+}
+function slug(value) {
+  return value.toLowerCase().replace(/[^a-z0-9._-]+/gu, "-").replace(/^-+|-+$/gu, "");
+}
+function isWithin(root, candidate) {
+  const relative = path.relative(path.resolve(root), path.resolve(candidate));
+  return relative === "" || !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
+}
 
-// src/engine/protected-project-path.ts
-import { promises as fs2 } from "fs";
-import path2 from "path";
+// src/workflow-runtime/phase-admission.ts
+import { promises as fs6 } from "node:fs";
+import path8 from "node:path";
 
-// src/engine/race-safe-read.ts
+// src/engine/contained-atomic-write.ts
+import { randomUUID as randomUUID2 } from "crypto";
 import { constants as fsConstants, promises as fs } from "fs";
+import path2 from "path";
 
 // src/engine/file-identity.ts
 function hasPlatformIdentity(value) {
@@ -30,7 +64,377 @@ function sameFileObject(left, right) {
   return left.birthtime === right.birthtime;
 }
 
+// src/engine/contained-atomic-write.ts
+async function publishFileExclusively(source, destination) {
+  try {
+    await fs.link(source, destination);
+    return { linked: true };
+  } catch (error) {
+    const code = error.code;
+    if (code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw error;
+  }
+  await fs.copyFile(source, destination, fsConstants.COPYFILE_EXCL);
+  return { linked: false };
+}
+function isInside(parent, target) {
+  const relative = path2.relative(parent, target);
+  return relative === "" || !path2.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path2.sep}`);
+}
+function statsIdentity(stat) {
+  return {
+    dev: stat.dev,
+    ino: stat.ino,
+    birthtime: stat.birthtimeMs
+  };
+}
+function sameDirectoryIdentity(identity, stat) {
+  return sameFileObject(identity, statsIdentity(stat));
+}
+function sameFileIdentity(left, right) {
+  return sameFileObject(statsIdentity(left), statsIdentity(right));
+}
+function sameUnchangedFile(left, right) {
+  return sameFileIdentity(left, right) && left.birthtimeMs === right.birthtimeMs && left.ctimeMs === right.ctimeMs && left.mtimeMs === right.mtimeMs && left.size === right.size;
+}
+async function captureDirectoryIdentity(directory) {
+  const stat = await fs.lstat(directory);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) {
+    throw new Error(
+      `Contained atomic write parent must be a real directory: ${directory}`
+    );
+  }
+  return {
+    path: directory,
+    realPath: await fs.realpath(directory),
+    ...statsIdentity(stat)
+  };
+}
+async function verifyDirectoryChain(chain) {
+  for (const identity of chain) {
+    const stat = await fs.lstat(identity.path);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || !sameDirectoryIdentity(identity, stat) || await fs.realpath(identity.path) !== identity.realPath) {
+      throw new Error(
+        `Contained atomic write parent changed before commit: ${identity.path}`
+      );
+    }
+  }
+}
+async function prepareContainedDirectoryChain(root, directory) {
+  const lexicalRoot = path2.resolve(root);
+  const lexicalDirectory = path2.resolve(directory);
+  if (!isInside(lexicalRoot, lexicalDirectory)) {
+    throw new Error(
+      `Contained atomic write parent is outside its managed root: ${directory}`
+    );
+  }
+  const chain = [
+    await captureDirectoryIdentity(lexicalRoot)
+  ];
+  const segments = path2.relative(lexicalRoot, lexicalDirectory).split(path2.sep).filter(Boolean);
+  let cursor = lexicalRoot;
+  for (const segment of segments) {
+    await verifyDirectoryChain(chain);
+    cursor = path2.join(cursor, segment);
+    try {
+      await fs.mkdir(cursor);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+    const identity = await captureDirectoryIdentity(cursor);
+    if (!isInside(chain[0].realPath, identity.realPath)) {
+      throw new Error(
+        `Contained atomic write parent resolves outside its managed root: ${cursor}`
+      );
+    }
+    chain.push(identity);
+  }
+  await verifyDirectoryChain(chain);
+  return chain;
+}
+async function captureExistingContainedDirectoryChain(root, directory) {
+  const lexicalRoot = path2.resolve(root);
+  const lexicalDirectory = path2.resolve(directory);
+  if (!isInside(lexicalRoot, lexicalDirectory)) {
+    throw new Error(
+      `Contained file parent is outside its managed root: ${directory}`
+    );
+  }
+  const chain = [
+    await captureDirectoryIdentity(lexicalRoot)
+  ];
+  const segments = path2.relative(lexicalRoot, lexicalDirectory).split(path2.sep).filter(Boolean);
+  let cursor = lexicalRoot;
+  for (const segment of segments) {
+    cursor = path2.join(cursor, segment);
+    try {
+      const identity = await captureDirectoryIdentity(cursor);
+      if (!isInside(chain[0].realPath, identity.realPath)) {
+        throw new Error(
+          `Contained file parent resolves outside its managed root: ${cursor}`
+        );
+      }
+      chain.push(identity);
+    } catch (error) {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    }
+  }
+  await verifyDirectoryChain(chain);
+  return chain;
+}
+async function syncDirectory(directory) {
+  let handle;
+  try {
+    handle = await fs.open(directory, "r");
+    await handle.sync();
+  } catch (error) {
+    const code = error.code;
+    if (!["EACCES", "EBADF", "EINVAL", "EISDIR", "ENOTSUP", "EPERM"].includes(
+      code ?? ""
+    )) {
+      throw error;
+    }
+  } finally {
+    await handle?.close();
+  }
+}
+async function atomicWriteContained(file, content, options) {
+  const directory = path2.dirname(file);
+  const directoryChain = await prepareContainedDirectoryChain(
+    options.containedRoot,
+    directory
+  );
+  const temporary = path2.join(
+    directory,
+    `.${path2.basename(file)}.${randomUUID2()}.tmp`
+  );
+  let handle;
+  let temporaryIdentity;
+  let writtenIdentity;
+  try {
+    await options.beforeTemporaryOpen?.();
+    handle = await fs.open(temporary, "wx", options.mode);
+    if (options.mode !== void 0) await handle.chmod(options.mode);
+    temporaryIdentity = await handle.stat();
+    const [temporaryPathStat, temporaryRealPath] = await Promise.all([
+      fs.lstat(temporary),
+      fs.realpath(temporary)
+    ]);
+    await verifyDirectoryChain(directoryChain);
+    if (!temporaryPathStat.isFile() || temporaryPathStat.isSymbolicLink() || !sameFileIdentity(temporaryIdentity, temporaryPathStat) || !isInside(directoryChain[0].realPath, temporaryRealPath)) {
+      throw new Error(
+        "Contained atomic write temporary file opened outside its managed parent"
+      );
+    }
+    if (typeof content === "string") await handle.writeFile(content, "utf8");
+    else await handle.writeFile(content);
+    await handle.sync();
+    writtenIdentity = await handle.stat();
+    if (!sameFileIdentity(temporaryIdentity, writtenIdentity)) {
+      throw new Error(
+        "Contained atomic write temporary file changed while writing"
+      );
+    }
+    await handle.close();
+    handle = void 0;
+    await options.beforeCommit?.();
+    await verifyDirectoryChain(directoryChain);
+    const temporaryStat = await fs.lstat(temporary);
+    if (!temporaryStat.isFile() || temporaryStat.isSymbolicLink() || !writtenIdentity || !sameUnchangedFile(temporaryStat, writtenIdentity)) {
+      throw new Error(
+        "Contained atomic write temporary file changed before commit"
+      );
+    }
+    if (options.exclusive) {
+      await publishFileExclusively(temporary, file);
+      await fs.unlink(temporary);
+    } else {
+      await fs.rename(temporary, file);
+    }
+    await syncDirectory(directory);
+  } catch (error) {
+    await handle?.close();
+    try {
+      await verifyDirectoryChain(directoryChain);
+      await fs.rm(temporary, { force: true });
+    } catch {
+    }
+    throw error;
+  }
+}
+async function atomicWriteContainedText(file, content, options) {
+  await atomicWriteContained(file, content, options);
+}
+async function atomicWriteContainedBytes(file, content, options) {
+  await atomicWriteContained(file, content, options);
+}
+async function removeContainedFile(file, options) {
+  const directory = path2.dirname(file);
+  const directoryChain = await captureExistingContainedDirectoryChain(
+    options.containedRoot,
+    directory
+  );
+  if (!directoryChain) return false;
+  let identity;
+  let realPath;
+  try {
+    identity = await fs.lstat(file);
+    realPath = await fs.realpath(file);
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+  if (!identity.isFile() || identity.isSymbolicLink() || !isInside(directoryChain[0].realPath, realPath)) {
+    throw new Error(
+      "Contained file removal target must be a regular file inside its managed root"
+    );
+  }
+  await options.beforeRemove?.();
+  await verifyDirectoryChain(directoryChain);
+  const [current, currentRealPath] = await Promise.all([
+    fs.lstat(file),
+    fs.realpath(file)
+  ]);
+  if (!current.isFile() || current.isSymbolicLink() || !sameUnchangedFile(identity, current) || currentRealPath !== realPath) {
+    throw new Error("Contained file removal target changed before removal");
+  }
+  await fs.unlink(file);
+  await verifyDirectoryChain(directoryChain);
+  await syncDirectory(directory);
+  return true;
+}
+async function moveContainedFile(source, destination, options) {
+  const lexicalRoot = path2.resolve(options.containedRoot);
+  const lexicalSource = path2.resolve(source);
+  const lexicalDestination = path2.resolve(destination);
+  if (!isInside(lexicalRoot, lexicalSource)) {
+    throw new Error("Contained file move source is outside its managed root");
+  }
+  if (!isInside(lexicalRoot, lexicalDestination)) {
+    throw new Error(
+      "Contained file move destination is outside its managed root"
+    );
+  }
+  const sourceDirectoryChain = await captureExistingContainedDirectoryChain(
+    lexicalRoot,
+    path2.dirname(lexicalSource)
+  );
+  if (!sourceDirectoryChain) return false;
+  const destinationDirectoryChain = await captureExistingContainedDirectoryChain(
+    lexicalRoot,
+    path2.dirname(lexicalDestination)
+  );
+  if (!destinationDirectoryChain) {
+    throw new Error("Contained file move destination parent is missing");
+  }
+  let sourceIdentity;
+  let sourceRealPath;
+  try {
+    sourceIdentity = await fs.lstat(lexicalSource);
+    sourceRealPath = await fs.realpath(lexicalSource);
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+  if (!sourceIdentity.isFile() || sourceIdentity.isSymbolicLink() || !isInside(sourceDirectoryChain[0].realPath, sourceRealPath)) {
+    throw new Error(
+      "Contained file move source must be a regular file inside its managed root"
+    );
+  }
+  try {
+    await fs.lstat(lexicalDestination);
+    throw new Error("Contained file move destination must be missing");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  await options.beforeMove?.();
+  try {
+    await verifyDirectoryChain(sourceDirectoryChain);
+    await verifyDirectoryChain(destinationDirectoryChain);
+  } catch (error) {
+    throw new Error("Contained file move parent changed before move", {
+      cause: error
+    });
+  }
+  const [currentSource, currentSourceRealPath] = await Promise.all([
+    fs.lstat(lexicalSource),
+    fs.realpath(lexicalSource)
+  ]);
+  if (!currentSource.isFile() || currentSource.isSymbolicLink() || !sameUnchangedFile(sourceIdentity, currentSource) || currentSourceRealPath !== sourceRealPath) {
+    throw new Error("Contained file move source changed before move");
+  }
+  try {
+    await fs.lstat(lexicalDestination);
+    throw new Error("Contained file move destination changed before move");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  let linked = false;
+  try {
+    await fs.link(lexicalSource, lexicalDestination);
+    linked = true;
+  } catch (error) {
+    const code = error.code;
+    if (!["ENOTSUP", "EOPNOTSUPP", "EPERM", "EXDEV"].includes(code ?? "")) {
+      throw error;
+    }
+    await fs.copyFile(
+      lexicalSource,
+      lexicalDestination,
+      fsConstants.COPYFILE_EXCL
+    );
+  }
+  const [destinationStat, destinationRealPath, currentSourceAfterLink] = await Promise.all([
+    fs.lstat(lexicalDestination),
+    fs.realpath(lexicalDestination),
+    fs.lstat(lexicalSource)
+  ]);
+  if (!destinationStat.isFile() || destinationStat.isSymbolicLink() || !sameFileIdentity(sourceIdentity, currentSourceAfterLink) || (linked ? !sameFileIdentity(sourceIdentity, destinationStat) : !sameUnchangedFile(sourceIdentity, currentSourceAfterLink)) || !isInside(sourceDirectoryChain[0].realPath, destinationRealPath)) {
+    throw new Error("Contained file move destination changed after move");
+  }
+  await options.beforeSourceUnlink?.();
+  try {
+    await verifyDirectoryChain(sourceDirectoryChain);
+    await verifyDirectoryChain(destinationDirectoryChain);
+  } catch (error) {
+    throw new Error(
+      "Contained file move parent changed before source removal",
+      {
+        cause: error
+      }
+    );
+  }
+  const [sourceBeforeUnlink, destinationBeforeUnlink] = await Promise.all([
+    fs.lstat(lexicalSource),
+    fs.lstat(lexicalDestination)
+  ]);
+  if (!sameUnchangedFile(currentSourceAfterLink, sourceBeforeUnlink) || !sameUnchangedFile(destinationStat, destinationBeforeUnlink)) {
+    throw new Error(
+      "Contained file move identity changed before source removal"
+    );
+  }
+  await fs.unlink(lexicalSource);
+  try {
+    await verifyDirectoryChain(sourceDirectoryChain);
+    await verifyDirectoryChain(destinationDirectoryChain);
+  } catch (error) {
+    throw new Error("Contained file move parent changed after source removal", {
+      cause: error
+    });
+  }
+  await syncDirectory(path2.dirname(lexicalSource));
+  if (path2.dirname(lexicalSource) !== path2.dirname(lexicalDestination)) {
+    await syncDirectory(path2.dirname(lexicalDestination));
+  }
+  return true;
+}
+
+// src/engine/protected-project-path.ts
+import { promises as fs3 } from "fs";
+import path4 from "path";
+
 // src/engine/race-safe-read.ts
+import { constants as fsConstants2, promises as fs2 } from "fs";
 var RaceSafeReadError = class extends Error {
   reason;
   constructor(reason, message, options) {
@@ -60,35 +464,35 @@ async function readFileRaceSafe(file, maxBytes, options = {}) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
     throw new Error("race-safe read byte limit must be a positive integer");
   }
-  const label = options.label ?? "file";
+  const label2 = options.label ?? "file";
   const bigint = options.bigint === true;
-  const before = await fs.lstat(file, { bigint });
+  const before = await fs2.lstat(file, { bigint });
   if (!before.isFile() || before.isSymbolicLink()) {
     throw new RaceSafeReadError(
       "not-regular-file",
-      `${label} must be a regular file`
+      `${label2} must be a regular file`
     );
   }
   if (BigInt(before.size) > BigInt(maxBytes)) {
     throw new RaceSafeReadError(
       "too-large",
-      `${label} exceeds ${maxBytes} bytes`
+      `${label2} exceeds ${maxBytes} bytes`
     );
   }
-  const beforeRealPath = await fs.realpath(file);
+  const beforeRealPath = await fs2.realpath(file);
   await options.verify?.("pre-open", {
     realPath: beforeRealPath,
     identity: identityOf(before)
   });
-  const flags = process.platform === "win32" ? fsConstants.O_RDONLY : fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK;
+  const flags = process.platform === "win32" ? fsConstants2.O_RDONLY : fsConstants2.O_RDONLY | fsConstants2.O_NOFOLLOW | fsConstants2.O_NONBLOCK;
   let handle;
   try {
-    handle = await fs.open(file, flags);
+    handle = await fs2.open(file, flags);
   } catch (error) {
     if (error.code === "ELOOP") {
       throw new RaceSafeReadError(
         "not-regular-file",
-        `${label} must be a regular file`,
+        `${label2} must be a regular file`,
         {
           cause: error
         }
@@ -99,11 +503,11 @@ async function readFileRaceSafe(file, maxBytes, options = {}) {
   try {
     const [opened, pathAfterOpen, realPathAfterOpen] = await Promise.all([
       handle.stat({ bigint }),
-      fs.lstat(file, { bigint }),
-      fs.realpath(file)
+      fs2.lstat(file, { bigint }),
+      fs2.realpath(file)
     ]);
     if (!opened.isFile() || !pathAfterOpen.isFile() || pathAfterOpen.isSymbolicLink() || realPathAfterOpen !== beforeRealPath || !sameStatIdentity(before, opened) || !sameStatIdentity(before, pathAfterOpen)) {
-      throw new RaceSafeReadError("changed", `${label} changed while opening`);
+      throw new RaceSafeReadError("changed", `${label2} changed while opening`);
     }
     await options.verify?.("post-open", {
       realPath: realPathAfterOpen,
@@ -126,7 +530,7 @@ async function readFileRaceSafe(file, maxBytes, options = {}) {
       if (total > maxBytes) {
         throw new RaceSafeReadError(
           "too-large",
-          `${label} exceeds ${maxBytes} bytes`
+          `${label2} exceeds ${maxBytes} bytes`
         );
       }
       chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
@@ -134,11 +538,11 @@ async function readFileRaceSafe(file, maxBytes, options = {}) {
     await options.hooks?.beforeFinalCheck?.();
     const [afterHandle, afterPath, afterRealPath] = await Promise.all([
       handle.stat({ bigint }),
-      fs.lstat(file, { bigint }),
-      fs.realpath(file)
+      fs2.lstat(file, { bigint }),
+      fs2.realpath(file)
     ]);
     if (!afterPath.isFile() || afterPath.isSymbolicLink() || afterRealPath !== beforeRealPath || !sameStatIdentity(before, afterHandle) || !sameStatIdentity(before, afterPath)) {
-      throw new RaceSafeReadError("changed", `${label} changed while reading`);
+      throw new RaceSafeReadError("changed", `${label2} changed while reading`);
     }
     await options.verify?.("post-read", {
       realPath: afterRealPath,
@@ -166,22 +570,22 @@ async function retryChangedRead(read, maxAttempts) {
 }
 
 // src/engine/project-config.ts
-import path from "node:path";
-function normalizeWorkflowRelativePath(value, label) {
-  if (typeof value !== "string") throw new Error(`${label} must be a string`);
+import path3 from "node:path";
+function normalizeWorkflowRelativePath(value, label2) {
+  if (typeof value !== "string") throw new Error(`${label2} must be a string`);
   const trimmed = value.trim().replaceAll("\\", "/");
-  if (trimmed.length === 0 || path.posix.isAbsolute(trimmed) || path.win32.isAbsolute(trimmed) || /^(?:~|[\\/])/u.test(trimmed)) {
-    throw new Error(`${label} must be relative to its declared path base`);
+  if (trimmed.length === 0 || path3.posix.isAbsolute(trimmed) || path3.win32.isAbsolute(trimmed) || /^(?:~|[\\/])/u.test(trimmed)) {
+    throw new Error(`${label2} must be relative to its declared path base`);
   }
   const segments = trimmed.split("/");
   if (segments.some((segment) => segment === "..")) {
-    throw new Error(`${label} must stay inside its declared path base`);
+    throw new Error(`${label2} must stay inside its declared path base`);
   }
   if (segments.some((segment) => segment === "" || segment === ".")) {
-    throw new Error(`${label} must not contain empty or dot path segments`);
+    throw new Error(`${label2} must not contain empty or dot path segments`);
   }
   if (/[*?]/u.test(trimmed)) {
-    throw new Error(`${label} cannot contain wildcards`);
+    throw new Error(`${label2} cannot contain wildcards`);
   }
   return segments.join("/");
 }
@@ -191,30 +595,30 @@ function isMissingPath(error) {
   const code = error?.code;
   return code === "ENOENT" || code === "ENOTDIR";
 }
-function isInside(root, target) {
-  const relative = path2.relative(root, target);
-  return relative === "" || !path2.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path2.sep}`);
+function isInside2(root, target) {
+  const relative = path4.relative(root, target);
+  return relative === "" || !path4.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path4.sep}`);
 }
-async function assertRealProjectRoot(projectRoot, label) {
-  const lexicalRoot = path2.resolve(projectRoot);
-  const stat = await fs2.lstat(lexicalRoot);
+async function assertRealProjectRoot(projectRoot, label2) {
+  const lexicalRoot = path4.resolve(projectRoot);
+  const stat = await fs3.lstat(lexicalRoot);
   if (!stat.isDirectory() || stat.isSymbolicLink()) {
-    throw new Error(`${label} project root must be a real directory`);
+    throw new Error(`${label2} project root must be a real directory`);
   }
-  return fs2.realpath(lexicalRoot);
+  return fs3.realpath(lexicalRoot);
 }
 async function inspectExistingChain(lexicalRoot, realRoot, segments, options) {
   let cursor = lexicalRoot;
   for (let index = 0; index < segments.length; index++) {
-    cursor = path2.join(cursor, segments[index]);
+    cursor = path4.join(cursor, segments[index]);
     let stat;
     try {
-      stat = await fs2.lstat(cursor);
+      stat = await fs3.lstat(cursor);
     } catch (error) {
       if (isMissingPath(error)) return { exists: false, kind: "missing" };
       throw error;
     }
-    const display = path2.relative(lexicalRoot, cursor).replaceAll("\\", "/");
+    const display = path4.relative(lexicalRoot, cursor).replaceAll("\\", "/");
     if (stat.isSymbolicLink()) {
       throw new Error(
         `${options.label} crosses a symbolic link or junction at ${display}`
@@ -229,8 +633,8 @@ async function inspectExistingChain(lexicalRoot, realRoot, segments, options) {
     if (final && (options.expected === "file" && !stat.isFile() || options.expected === "directory" && !stat.isDirectory() || options.expected === "any" && !stat.isFile() && !stat.isDirectory())) {
       throw new Error(`${options.label} must be a real ${options.expected}`);
     }
-    const realCursor = await fs2.realpath(cursor);
-    if (!isInside(realRoot, realCursor)) {
+    const realCursor = await fs3.realpath(cursor);
+    if (!isInside2(realRoot, realCursor)) {
       throw new Error(`${options.label} resolves outside the project root`);
     }
     if (final) {
@@ -244,11 +648,11 @@ async function inspectExistingChain(lexicalRoot, realRoot, segments, options) {
 }
 async function inspectProtectedProjectPath(projectRoot, relativePath2, options) {
   const relative = normalizeWorkflowRelativePath(relativePath2, options.label);
-  const lexicalRoot = path2.resolve(projectRoot);
+  const lexicalRoot = path4.resolve(projectRoot);
   const realRoot = await assertRealProjectRoot(lexicalRoot, options.label);
   const segments = relative.split("/");
-  const target = path2.resolve(lexicalRoot, ...segments);
-  if (!isInside(lexicalRoot, target)) {
+  const target = path4.resolve(lexicalRoot, ...segments);
+  if (!isInside2(lexicalRoot, target)) {
     throw new Error(`${options.label} must stay inside the project root`);
   }
   const result = await inspectExistingChain(
@@ -267,26 +671,26 @@ async function inspectProtectedProjectPath(projectRoot, relativePath2, options) 
 }
 async function ensureProtectedProjectDirectory(projectRoot, relativePath2, options) {
   const relative = normalizeWorkflowRelativePath(relativePath2, options.label);
-  const lexicalRoot = path2.resolve(projectRoot);
+  const lexicalRoot = path4.resolve(projectRoot);
   const realRoot = await assertRealProjectRoot(lexicalRoot, options.label);
   const segments = relative.split("/");
   let cursor = lexicalRoot;
   for (const segment of segments) {
-    cursor = path2.join(cursor, segment);
+    cursor = path4.join(cursor, segment);
     let stat;
     try {
-      stat = await fs2.lstat(cursor);
+      stat = await fs3.lstat(cursor);
     } catch (error) {
       if (!isMissingPath(error)) throw error;
       try {
-        await fs2.mkdir(cursor);
+        await fs3.mkdir(cursor);
       } catch (mkdirError) {
         if (mkdirError.code !== "EEXIST")
           throw mkdirError;
       }
-      stat = await fs2.lstat(cursor);
+      stat = await fs3.lstat(cursor);
     }
-    const display = path2.relative(lexicalRoot, cursor).replaceAll("\\", "/");
+    const display = path4.relative(lexicalRoot, cursor).replaceAll("\\", "/");
     if (stat.isSymbolicLink()) {
       throw new Error(
         `${options.label} crosses a symbolic link or junction at ${display}`
@@ -297,8 +701,8 @@ async function ensureProtectedProjectDirectory(projectRoot, relativePath2, optio
         `${options.label} directory ${display} must be a real directory`
       );
     }
-    const realCursor = await fs2.realpath(cursor);
-    if (!isInside(realRoot, realCursor)) {
+    const realCursor = await fs3.realpath(cursor);
+    if (!isInside2(realRoot, realCursor)) {
       throw new Error(`${options.label} resolves outside the project root`);
     }
   }
@@ -331,7 +735,7 @@ async function readProtectedProjectFile(projectRoot, relativePath2, maxBytes, op
   return readFileRaceSafe(inspection.target, maxBytes, {
     ...options,
     verify: async (_checkpoint, context) => {
-      if (!isInside(realRoot, context.realPath)) {
+      if (!isInside2(realRoot, context.realPath)) {
         throw new Error(`${options.label} resolves outside the project root`);
       }
       await inspectExistingChain(
@@ -347,444 +751,238 @@ async function readProtectedProjectFile(projectRoot, relativePath2, maxBytes, op
   });
 }
 
-// src/util.ts
-import { createHash, randomUUID } from "node:crypto";
-function sha256(value) {
-  return createHash("sha256").update(value).digest("hex");
-}
-function stableValue(value) {
-  if (Array.isArray(value)) return value.map(stableValue);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, item]) => [key, stableValue(item)])
-    );
-  }
-  return value;
-}
-function canonicalize(value) {
-  if (Array.isArray(value)) return value.map(canonicalize);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).map(([key, item]) => [key, canonicalize(item)])
-    );
-  }
-  return value;
-}
-function canonicalJson(value) {
-  return JSON.stringify(canonicalize(value));
-}
-function canonicalHash(value) {
-  return sha256(canonicalJson(value));
-}
-function slug(value) {
-  return value.toLowerCase().replace(/[^a-z0-9._-]+/gu, "-").replace(/^-+|-+$/gu, "");
-}
+// src/workflow-runtime/artifacts.ts
+import { promises as fs5 } from "node:fs";
 
-// src/workflow-runtime/local-checker.ts
-async function withCheckedLocalModule(packageRoot, checker, invoke) {
-  const directory = await fs3.mkdtemp(
-    path3.join(tmpdir(), "badger-local-checker-")
+// src/workflow-runtime/upstream-return.ts
+function supersededWorkflowAttempts(runtime) {
+  return new Set(
+    runtime?.decisionReceipts.flatMap(
+      (receipt) => receipt.upstreamReturn?.supersededAttempts ?? []
+    ) ?? []
   );
-  try {
-    for (const source of [checker, ...checker.dependencies ?? []]) {
-      if (!source.path.startsWith("implementation/") || !source.path.endsWith(".mjs"))
-        throw new Error("Expected a packaged checker module");
-      const { bytes } = await readProtectedProjectFile(
-        packageRoot,
-        source.path,
-        8 * 1024 * 1024,
-        { label: "Packaged local checker" }
-      );
-      if (sha256(bytes) !== source.sha256)
-        throw new Error(
-          "Installed local checker bytes changed: " + source.path
-        );
-      const copy = path3.join(directory, source.path);
-      await fs3.mkdir(path3.dirname(copy), { recursive: true, mode: 448 });
-      await fs3.writeFile(copy, bytes, { flag: "wx", mode: 384 });
-    }
-    const helpers = await import(pathToFileURL(path3.join(directory, checker.path)).href);
-    return await invoke(helpers);
-  } finally {
-    await fs3.rm(directory, { recursive: true, force: true });
-  }
 }
-
-// src/workflow-runtime/index.ts
-import path23 from "node:path";
-
-// src/engine/contained-atomic-write.ts
-import { randomUUID as randomUUID2 } from "crypto";
-import { constants as fsConstants2, promises as fs4 } from "fs";
-import path4 from "path";
-async function publishFileExclusively(source, destination) {
-  try {
-    await fs4.link(source, destination);
-    return { linked: true };
-  } catch (error) {
-    const code = error.code;
-    if (code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw error;
-  }
-  await fs4.copyFile(source, destination, fsConstants2.COPYFILE_EXCL);
-  return { linked: false };
-}
-function isInside2(parent, target) {
-  const relative = path4.relative(parent, target);
-  return relative === "" || !path4.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path4.sep}`);
-}
-function statsIdentity(stat) {
-  return {
-    dev: stat.dev,
-    ino: stat.ino,
-    birthtime: stat.birthtimeMs
-  };
-}
-function sameDirectoryIdentity(identity, stat) {
-  return sameFileObject(identity, statsIdentity(stat));
-}
-function sameFileIdentity(left, right) {
-  return sameFileObject(statsIdentity(left), statsIdentity(right));
-}
-function sameUnchangedFile(left, right) {
-  return sameFileIdentity(left, right) && left.birthtimeMs === right.birthtimeMs && left.ctimeMs === right.ctimeMs && left.mtimeMs === right.mtimeMs && left.size === right.size;
-}
-async function captureDirectoryIdentity(directory) {
-  const stat = await fs4.lstat(directory);
-  if (!stat.isDirectory() || stat.isSymbolicLink()) {
-    throw new Error(
-      `Contained atomic write parent must be a real directory: ${directory}`
+function downstream(protocol, start) {
+  const reachable = /* @__PURE__ */ new Set();
+  const pending = [start];
+  while (pending.length) {
+    const current = pending.pop();
+    if (reachable.has(current)) continue;
+    reachable.add(current);
+    const outgoing = protocol.edges.filter(
+      (edge) => edge.from === current && edge.condition === "success"
     );
-  }
-  return {
-    path: directory,
-    realPath: await fs4.realpath(directory),
-    ...statsIdentity(stat)
-  };
-}
-async function verifyDirectoryChain(chain) {
-  for (const identity of chain) {
-    const stat = await fs4.lstat(identity.path);
-    if (!stat.isDirectory() || stat.isSymbolicLink() || !sameDirectoryIdentity(identity, stat) || await fs4.realpath(identity.path) !== identity.realPath) {
-      throw new Error(
-        `Contained atomic write parent changed before commit: ${identity.path}`
-      );
-    }
-  }
-}
-async function prepareContainedDirectoryChain(root, directory) {
-  const lexicalRoot = path4.resolve(root);
-  const lexicalDirectory = path4.resolve(directory);
-  if (!isInside2(lexicalRoot, lexicalDirectory)) {
-    throw new Error(
-      `Contained atomic write parent is outside its managed root: ${directory}`
-    );
-  }
-  const chain = [
-    await captureDirectoryIdentity(lexicalRoot)
-  ];
-  const segments = path4.relative(lexicalRoot, lexicalDirectory).split(path4.sep).filter(Boolean);
-  let cursor = lexicalRoot;
-  for (const segment of segments) {
-    await verifyDirectoryChain(chain);
-    cursor = path4.join(cursor, segment);
-    try {
-      await fs4.mkdir(cursor);
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-    }
-    const identity = await captureDirectoryIdentity(cursor);
-    if (!isInside2(chain[0].realPath, identity.realPath)) {
-      throw new Error(
-        `Contained atomic write parent resolves outside its managed root: ${cursor}`
-      );
-    }
-    chain.push(identity);
-  }
-  await verifyDirectoryChain(chain);
-  return chain;
-}
-async function captureExistingContainedDirectoryChain(root, directory) {
-  const lexicalRoot = path4.resolve(root);
-  const lexicalDirectory = path4.resolve(directory);
-  if (!isInside2(lexicalRoot, lexicalDirectory)) {
-    throw new Error(
-      `Contained file parent is outside its managed root: ${directory}`
-    );
-  }
-  const chain = [
-    await captureDirectoryIdentity(lexicalRoot)
-  ];
-  const segments = path4.relative(lexicalRoot, lexicalDirectory).split(path4.sep).filter(Boolean);
-  let cursor = lexicalRoot;
-  for (const segment of segments) {
-    cursor = path4.join(cursor, segment);
-    try {
-      const identity = await captureDirectoryIdentity(cursor);
-      if (!isInside2(chain[0].realPath, identity.realPath)) {
-        throw new Error(
-          `Contained file parent resolves outside its managed root: ${cursor}`
-        );
-      }
-      chain.push(identity);
-    } catch (error) {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    }
-  }
-  await verifyDirectoryChain(chain);
-  return chain;
-}
-async function syncDirectory(directory) {
-  let handle;
-  try {
-    handle = await fs4.open(directory, "r");
-    await handle.sync();
-  } catch (error) {
-    const code = error.code;
-    if (!["EACCES", "EBADF", "EINVAL", "EISDIR", "ENOTSUP", "EPERM"].includes(
-      code ?? ""
-    )) {
-      throw error;
-    }
-  } finally {
-    await handle?.close();
-  }
-}
-async function atomicWriteContained(file, content, options) {
-  const directory = path4.dirname(file);
-  const directoryChain = await prepareContainedDirectoryChain(
-    options.containedRoot,
-    directory
-  );
-  const temporary = path4.join(
-    directory,
-    `.${path4.basename(file)}.${randomUUID2()}.tmp`
-  );
-  let handle;
-  let temporaryIdentity;
-  let writtenIdentity;
-  try {
-    await options.beforeTemporaryOpen?.();
-    handle = await fs4.open(temporary, "wx", options.mode);
-    if (options.mode !== void 0) await handle.chmod(options.mode);
-    temporaryIdentity = await handle.stat();
-    const [temporaryPathStat, temporaryRealPath] = await Promise.all([
-      fs4.lstat(temporary),
-      fs4.realpath(temporary)
-    ]);
-    await verifyDirectoryChain(directoryChain);
-    if (!temporaryPathStat.isFile() || temporaryPathStat.isSymbolicLink() || !sameFileIdentity(temporaryIdentity, temporaryPathStat) || !isInside2(directoryChain[0].realPath, temporaryRealPath)) {
-      throw new Error(
-        "Contained atomic write temporary file opened outside its managed parent"
-      );
-    }
-    if (typeof content === "string") await handle.writeFile(content, "utf8");
-    else await handle.writeFile(content);
-    await handle.sync();
-    writtenIdentity = await handle.stat();
-    if (!sameFileIdentity(temporaryIdentity, writtenIdentity)) {
-      throw new Error(
-        "Contained atomic write temporary file changed while writing"
-      );
-    }
-    await handle.close();
-    handle = void 0;
-    await options.beforeCommit?.();
-    await verifyDirectoryChain(directoryChain);
-    const temporaryStat = await fs4.lstat(temporary);
-    if (!temporaryStat.isFile() || temporaryStat.isSymbolicLink() || !writtenIdentity || !sameUnchangedFile(temporaryStat, writtenIdentity)) {
-      throw new Error(
-        "Contained atomic write temporary file changed before commit"
-      );
-    }
-    if (options.exclusive) {
-      await publishFileExclusively(temporary, file);
-      await fs4.unlink(temporary);
+    if (outgoing.length) {
+      for (const edge of outgoing)
+        if (edge.to && edge.maxReturns === void 0) pending.push(edge.to);
     } else {
-      await fs4.rename(temporary, file);
-    }
-    await syncDirectory(directory);
-  } catch (error) {
-    await handle?.close();
-    try {
-      await verifyDirectoryChain(directoryChain);
-      await fs4.rm(temporary, { force: true });
-    } catch {
-    }
-    throw error;
-  }
-}
-async function atomicWriteContainedText(file, content, options) {
-  await atomicWriteContained(file, content, options);
-}
-async function removeContainedFile(file, options) {
-  const directory = path4.dirname(file);
-  const directoryChain = await captureExistingContainedDirectoryChain(
-    options.containedRoot,
-    directory
-  );
-  if (!directoryChain) return false;
-  let identity;
-  let realPath;
-  try {
-    identity = await fs4.lstat(file);
-    realPath = await fs4.realpath(file);
-  } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw error;
-  }
-  if (!identity.isFile() || identity.isSymbolicLink() || !isInside2(directoryChain[0].realPath, realPath)) {
-    throw new Error(
-      "Contained file removal target must be a regular file inside its managed root"
-    );
-  }
-  await options.beforeRemove?.();
-  await verifyDirectoryChain(directoryChain);
-  const [current, currentRealPath] = await Promise.all([
-    fs4.lstat(file),
-    fs4.realpath(file)
-  ]);
-  if (!current.isFile() || current.isSymbolicLink() || !sameUnchangedFile(identity, current) || currentRealPath !== realPath) {
-    throw new Error("Contained file removal target changed before removal");
-  }
-  await fs4.unlink(file);
-  await verifyDirectoryChain(directoryChain);
-  await syncDirectory(directory);
-  return true;
-}
-async function moveContainedFile(source, destination, options) {
-  const lexicalRoot = path4.resolve(options.containedRoot);
-  const lexicalSource = path4.resolve(source);
-  const lexicalDestination = path4.resolve(destination);
-  if (!isInside2(lexicalRoot, lexicalSource)) {
-    throw new Error("Contained file move source is outside its managed root");
-  }
-  if (!isInside2(lexicalRoot, lexicalDestination)) {
-    throw new Error(
-      "Contained file move destination is outside its managed root"
-    );
-  }
-  const sourceDirectoryChain = await captureExistingContainedDirectoryChain(
-    lexicalRoot,
-    path4.dirname(lexicalSource)
-  );
-  if (!sourceDirectoryChain) return false;
-  const destinationDirectoryChain = await captureExistingContainedDirectoryChain(
-    lexicalRoot,
-    path4.dirname(lexicalDestination)
-  );
-  if (!destinationDirectoryChain) {
-    throw new Error("Contained file move destination parent is missing");
-  }
-  let sourceIdentity;
-  let sourceRealPath;
-  try {
-    sourceIdentity = await fs4.lstat(lexicalSource);
-    sourceRealPath = await fs4.realpath(lexicalSource);
-  } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw error;
-  }
-  if (!sourceIdentity.isFile() || sourceIdentity.isSymbolicLink() || !isInside2(sourceDirectoryChain[0].realPath, sourceRealPath)) {
-    throw new Error(
-      "Contained file move source must be a regular file inside its managed root"
-    );
-  }
-  try {
-    await fs4.lstat(lexicalDestination);
-    throw new Error("Contained file move destination must be missing");
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  await options.beforeMove?.();
-  try {
-    await verifyDirectoryChain(sourceDirectoryChain);
-    await verifyDirectoryChain(destinationDirectoryChain);
-  } catch (error) {
-    throw new Error("Contained file move parent changed before move", {
-      cause: error
-    });
-  }
-  const [currentSource, currentSourceRealPath] = await Promise.all([
-    fs4.lstat(lexicalSource),
-    fs4.realpath(lexicalSource)
-  ]);
-  if (!currentSource.isFile() || currentSource.isSymbolicLink() || !sameUnchangedFile(sourceIdentity, currentSource) || currentSourceRealPath !== sourceRealPath) {
-    throw new Error("Contained file move source changed before move");
-  }
-  try {
-    await fs4.lstat(lexicalDestination);
-    throw new Error("Contained file move destination changed before move");
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  let linked = false;
-  try {
-    await fs4.link(lexicalSource, lexicalDestination);
-    linked = true;
-  } catch (error) {
-    const code = error.code;
-    if (!["ENOTSUP", "EOPNOTSUPP", "EPERM", "EXDEV"].includes(code ?? "")) {
-      throw error;
-    }
-    await fs4.copyFile(
-      lexicalSource,
-      lexicalDestination,
-      fsConstants2.COPYFILE_EXCL
-    );
-  }
-  const [destinationStat, destinationRealPath, currentSourceAfterLink] = await Promise.all([
-    fs4.lstat(lexicalDestination),
-    fs4.realpath(lexicalDestination),
-    fs4.lstat(lexicalSource)
-  ]);
-  if (!destinationStat.isFile() || destinationStat.isSymbolicLink() || !sameFileIdentity(sourceIdentity, currentSourceAfterLink) || (linked ? !sameFileIdentity(sourceIdentity, destinationStat) : !sameUnchangedFile(sourceIdentity, currentSourceAfterLink)) || !isInside2(sourceDirectoryChain[0].realPath, destinationRealPath)) {
-    throw new Error("Contained file move destination changed after move");
-  }
-  await options.beforeSourceUnlink?.();
-  try {
-    await verifyDirectoryChain(sourceDirectoryChain);
-    await verifyDirectoryChain(destinationDirectoryChain);
-  } catch (error) {
-    throw new Error(
-      "Contained file move parent changed before source removal",
-      {
-        cause: error
+      const node = protocol.nodes.find((candidate) => candidate.id === current);
+      for (const choice of node?.decision?.choices ?? []) {
+        const target = choice.to ?? choice.target ?? choice.transition;
+        if (target) pending.push(target);
       }
+    }
+  }
+  return reachable;
+}
+function returnEdge(protocol, nodeId, choiceId) {
+  const choice = protocol.nodes.find((node) => node.id === nodeId)?.decision?.choices.find((item) => item.id === choiceId);
+  const destination = choice?.to ?? choice?.target ?? choice?.transition;
+  return protocol.edges.find(
+    (edge) => edge.from === nodeId && edge.to === destination && edge.maxReturns !== void 0
+  );
+}
+function remainingReturns(protocol, nodeId, choiceId, runtime) {
+  const edge = returnEdge(protocol, nodeId, choiceId);
+  if (!edge) return void 0;
+  return edge.maxReturns - (runtime?.decisionReceipts.filter(
+    (receipt) => receipt.upstreamReturn?.destination === edge.to
+  ).length ?? 0);
+}
+function upstreamReturnRecord(protocol, nodeToStep, runtime, nodeId, choiceId) {
+  const edge = returnEdge(protocol, nodeId, choiceId);
+  if (!edge?.to) return void 0;
+  const remaining = remainingReturns(protocol, nodeId, choiceId, runtime);
+  if (remaining < 1)
+    throw new Error("Upstream return allowance exhausted for " + edge.to);
+  const affected = new Set(
+    [...downstream(protocol, edge.to)].map((node) => nodeToStep[node])
+  );
+  const superseded = supersededWorkflowAttempts(runtime);
+  const origin = protocol.nodes.find(
+    (node) => node.returnCheckpoint?.gate === nodeId
+  );
+  let spent;
+  if (origin?.returnCheckpoint?.budget) {
+    const sourceVisit = [...runtime.visits].reverse().find(
+      (visit) => visit.stepId === nodeToStep[origin.id] && !superseded.has(visit.attemptId)
+    );
+    const source = sourceVisit?.outcomes.at(-1);
+    const usage = source?.evidence?.["upstream-budget"];
+    if (!recoveryCheckpoint(origin, source?.routing) || !usage || typeof usage !== "object" || Array.isArray(usage))
+      throw new Error(
+        "The current return checkpoint has no measured operation budget"
+      );
+    spent = Object.fromEntries(
+      origin.returnCheckpoint.budget.counters.map((counter) => {
+        const count = usage[counter.id];
+        if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
+          throw new Error("Invalid checkpoint operation count");
+        return [counter.id, count];
+      })
     );
   }
-  const [sourceBeforeUnlink, destinationBeforeUnlink] = await Promise.all([
-    fs4.lstat(lexicalSource),
-    fs4.lstat(lexicalDestination)
-  ]);
-  if (!sameUnchangedFile(currentSourceAfterLink, sourceBeforeUnlink) || !sameUnchangedFile(destinationStat, destinationBeforeUnlink)) {
+  return {
+    destination: edge.to,
+    remaining: remaining - 1,
+    supersededAttempts: runtime.visits.filter(
+      (visit) => affected.has(visit.stepId) && !superseded.has(visit.attemptId)
+    ).map((visit) => visit.attemptId),
+    ...spent && { spent }
+  };
+}
+function validateUpstreamReturns(protocol) {
+  const edges = protocol.edges.filter((edge) => edge.maxReturns !== void 0);
+  for (const node of protocol.nodes) {
+    const native = node.nativeReopen;
+    if (!native) continue;
+    const pathIsSafe = (file) => typeof file === "string" && file.length <= 512 && file.split("/").every((segment) => /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/u.test(segment));
+    if (!edges.some((edge) => edge.to === node.id) || !/^[a-f0-9]{64}$/u.test(native.skillHash) || !pathIsSafe(native.entrypoint) || !native.entrypoint.endsWith(".py") || !protocol.outputSchemas.some(
+      (schema) => Object.hasOwn(schema.externalRoots ?? {}, native.root)
+    ) || !Array.isArray(native.absentPaths) || !native.absentPaths.length || native.absentPaths.length > 64 || !native.absentPaths.every(pathIsSafe) || native.fixedArtifacts !== void 0 && (!Array.isArray(native.fixedArtifacts) || native.fixedArtifacts.length > 32 || native.fixedArtifacts.some(
+      (id) => !protocol.outputSchemas.some(
+        (schema) => node.outputSchemas.includes(schema.id) && schema.artifacts.some(
+          (artifact) => artifact.required && id === schema.id + "." + artifact.id
+        )
+      ) || edges.some(
+        (edge) => edge.to === node.id && !protocol.nodes.find((source) => source.id === edge.from)?.decision?.scope?.artifacts?.some(
+          (ref) => ref.id === id && (ref.required || protocol.phaseHandoffs?.intake.forbiddenReturns.includes(
+            node.id
+          ))
+        )
+      )
+    )) || !pathIsSafe(native.settings?.path) || !Array.isArray(native.settings.flags) || !native.settings.flags.every(
+      (flag) => typeof flag === "string" && /^[A-Za-z][A-Za-z0-9_-]*$/u.test(flag)
+    ))
+      throw new Error(
+        "A native reopen needs a bounded return, pinned entry point and declared episode state: " + node.id
+      );
+  }
+  if (!edges.length) return;
+  if (!protocol.capabilities?.features.includes("bounded-returns") || !protocol.capabilities.features.includes("versioned-artifacts"))
     throw new Error(
-      "Contained file move identity changed before source removal"
+      "Upstream returns require bounded-returns and versioned-artifacts"
     );
+  const perDestination = /* @__PURE__ */ new Map();
+  for (const edge of edges) {
+    const source = protocol.nodes.find(
+      (node) => node.id === edge.from && !node.disabled
+    );
+    const decision = source?.decision;
+    const choice = decision?.choices.find(
+      (item) => (item.to ?? item.target ?? item.transition) === edge.to
+    );
+    if (edge.condition !== "success" || !edge.to || edge.to === edge.from || !Number.isSafeInteger(edge.maxReturns) || edge.maxReturns < 1 || !choice || !decision?.scope?.artifacts?.some((item) => item.required) || !decision.rationale?.required || !(choice.inputs ?? decision.inputs)?.fields.some(
+      (field) => field.id === "new-scope" && field.type === "string" && field.required
+    ) || !(decision.reviewer?.authorities?.length || decision.reviewer?.subjects?.length) || !downstream(protocol, edge.to).has(edge.from))
+      throw new Error(
+        "A bounded upstream return needs a scoped reviewer Decision, rationale, new scope and an upstream destination"
+      );
+    if (perDestination.has(edge.to) && perDestination.get(edge.to) !== edge.maxReturns)
+      throw new Error(
+        "All upstream returns to " + edge.to + " must share the same allowance"
+      );
+    perDestination.set(edge.to, edge.maxReturns);
   }
-  await fs4.unlink(lexicalSource);
-  try {
-    await verifyDirectoryChain(sourceDirectoryChain);
-    await verifyDirectoryChain(destinationDirectoryChain);
-  } catch (error) {
-    throw new Error("Contained file move parent changed after source removal", {
-      cause: error
-    });
+}
+function recoveryCheckpoint(node, routing) {
+  const checkpoint = node?.returnCheckpoint;
+  return checkpoint && routing?.[checkpoint.when.field] === checkpoint.when.equals ? checkpoint : void 0;
+}
+function checkpointProtocol(protocol, nodeId, checkpoint) {
+  return {
+    ...protocol,
+    nodes: protocol.nodes.map(
+      (node) => node.id !== nodeId ? node : {
+        ...node,
+        outputSchemas: [checkpoint.outputSchema],
+        guardrails: [],
+        requiredSkillCalls: [],
+        augmentations: []
+      }
+    )
+  };
+}
+function validateReturnCheckpoints(protocol) {
+  for (const node of protocol.nodes) {
+    const checkpoint = node.returnCheckpoint;
+    if (!checkpoint) continue;
+    const schema = protocol.outputSchemas.find(
+      (item) => item.id === checkpoint.outputSchema
+    );
+    const gate = protocol.nodes.find(
+      (item) => item.id === checkpoint.gate && !item.disabled
+    )?.decision;
+    const outgoing = protocol.edges.filter(
+      (edge) => edge.from === node.id && edge.condition === "success"
+    );
+    const matching = outgoing.filter(
+      (edge) => edge.when && !Array.isArray(edge.when) && typeof edge.when === "object" && "field" in edge.when && edge.when.field === checkpoint.when?.field && edge.when.equals === checkpoint.when?.equals
+    );
+    if (!schema || node.kind === "decision" || !gate || !gate.choices.length || !gate.choices.every(
+      (choice) => returnEdge(protocol, checkpoint.gate, choice.id)
+    ) || !protocol.capabilities?.features.includes("bounded-returns") || matching.length !== 1 || matching[0].to !== checkpoint.gate || node.outputSchemas.includes(checkpoint.outputSchema) || !schema.artifacts.length || !schema.artifacts.every(
+      (artifact) => artifact.required && artifact.lifetime === "run" && gate.scope?.artifacts?.some(
+        (ref) => ref.required && ref.id === schema.id + "." + artifact.id
+      )
+    ))
+      throw new Error(
+        "An upstream checkpoint must bind its current artifacts to a human return gate and a unique conditional transition"
+      );
+    const trigger = checkpoint.trigger;
+    if (trigger && (!schema.artifacts.some(
+      (item) => schema.id + "." + item.id === trigger.artifact
+    ) || !schema.artifacts.some(
+      (item) => schema.id + "." + item.id === trigger.logArtifact
+    ) || !trigger.resultKey || !trigger.passedKey || trigger.runnerChange && (!schema.artifacts.find((item) => schema.id + "." + item.id === trigger.artifact)?.paths.includes(trigger.runnerChange.path) || !protocol.outputSchemas.some(
+      (output) => output.artifacts.some(
+        (item) => output.id + "." + item.id === trigger.runnerChange.scopeArtifact
+      )
+    ))))
+      throw new Error(
+        "An upstream checkpoint trigger must name declared report, log and scope artifacts"
+      );
+    const budget = checkpoint.budget;
+    if (!budget) continue;
+    const log = schema.artifacts.find(
+      (artifact) => schema.id + "." + artifact.id === budget.logArtifact
+    );
+    const policy = protocol.nodes.find(
+      (item) => item.decision?.id === budget.decisionId
+    )?.decision;
+    const scopes = policy?.choices.flatMap(
+      (choice) => (choice.inputs ?? policy.inputs)?.fields.find(
+        (field) => field.id === budget.scopeInput && field.required
+      )?.values ?? []
+    );
+    if (!log || log.kind !== "file" || log.paths.length !== 1 || /[*?]/u.test(log.paths[0]) || !scopes?.length || !Array.isArray(budget.counters) || !budget.counters.length || budget.counters.length > 16 || new Set(budget.counters.map((counter) => counter.id)).size !== budget.counters.length || budget.counters.some(
+      (counter) => !counter.id || !Array.isArray(counter.present) || !counter.present.length || !Array.isArray(counter.absent) || !Array.isArray(counter.operations) || !counter.operations.length || !counter.limits || scopes.some(
+        (scope) => typeof scope !== "string" || !Number.isSafeInteger(counter.limits[scope]) || counter.limits[scope] < 1
+      )
+    ))
+      throw new Error(
+        "Upstream checkpoint requires a versioned log and a finite budget for each approved scope"
+      );
   }
-  await syncDirectory(path4.dirname(lexicalSource));
-  if (path4.dirname(lexicalSource) !== path4.dirname(lexicalDestination)) {
-    await syncDirectory(path4.dirname(lexicalDestination));
-  }
-  return true;
 }
 
-// src/skill-runtime/snapshot.ts
-import { createHash as createHash3, randomUUID as randomUUID3 } from "crypto";
-import { promises as fs6 } from "fs";
-import path9 from "path";
+// src/workflow-runtime/artifacts.ts
+import path7 from "node:path";
 
-// src/skill-runtime/load.ts
-import path7 from "path";
+// src/workflow-runtime/artifact-receipts.ts
+import { constants, promises as fs4 } from "node:fs";
+import { createHash as createHash2 } from "node:crypto";
+import path6 from "node:path";
 
 // src/workflow-runtime/findings.ts
 import path5 from "node:path";
@@ -1059,39 +1257,39 @@ function createWorkflowFinding(input) {
     ...input.currentActionId !== void 0 ? { currentActionId: input.currentActionId } : {}
   };
 }
-function snapshotIncompleteFinding(message, path24) {
+function snapshotIncompleteFinding(message, path26) {
   return createWorkflowFinding({
     code: "snapshot-incomplete",
     severity: "error",
     message,
-    ...path24 ? { path: path24 } : {},
+    ...path26 ? { path: path26 } : {},
     requiredAction: "stop"
   });
 }
-function snapshotStorageFailedFinding(message, path24) {
+function snapshotStorageFailedFinding(message, path26) {
   return createWorkflowFinding({
     code: "snapshot-storage-failed",
     severity: "error",
     message,
-    ...path24 ? { path: path24 } : {},
+    ...path26 ? { path: path26 } : {},
     requiredAction: "stop"
   });
 }
-function snapshotUnsafeScopeFinding(message, path24) {
+function snapshotUnsafeScopeFinding(message, path26) {
   return createWorkflowFinding({
     code: "snapshot-unsafe-scope",
     severity: "error",
     message,
-    ...path24 ? { path: path24 } : {},
+    ...path26 ? { path: path26 } : {},
     requiredAction: "stop"
   });
 }
-function snapshotUnstableFinding(message, path24) {
+function snapshotUnstableFinding(message, path26) {
   return createWorkflowFinding({
     code: "snapshot-unstable",
     severity: "error",
     message,
-    ...path24 ? { path: path24 } : {},
+    ...path26 ? { path: path26 } : {},
     requiredAction: "stop"
   });
 }
@@ -1972,21 +2170,21 @@ function recoveryRequiredFinding(currentRevision, currentActionId, recoveryPath 
     ...currentActionId === void 0 ? {} : { currentActionId }
   });
 }
-function checkpointInvalidFinding(message, path24, severity = "error") {
+function checkpointInvalidFinding(message, path26, severity = "error") {
   return createWorkflowFinding({
     code: "checkpoint-invalid",
     severity,
     message,
-    path: path24,
+    path: path26,
     requiredAction: severity === "warning" ? "none" : "stop"
   });
 }
-function checkpointHistoryAmbiguousFinding(message, path24) {
+function checkpointHistoryAmbiguousFinding(message, path26) {
   return createWorkflowFinding({
     code: "checkpoint-history-ambiguous",
     severity: "error",
     message,
-    path: path24,
+    path: path26,
     requiredAction: "stop"
   });
 }
@@ -2039,6 +2237,1476 @@ function legacyBlockersFromFindings(disposition, findings) {
   return disposition === "blocked" ? findings.map((finding) => finding.message) : [];
 }
 
+// src/workflow-runtime/artifact-receipts.ts
+var MAX_EXTERNAL_ROOTS = 32;
+function validateArtifactReceiptDeclarations(schema) {
+  if (schema.externalRoots !== void 0) {
+    if (!schema.externalRoots || typeof schema.externalRoots !== "object" || Array.isArray(schema.externalRoots) || Object.keys(schema.externalRoots).length > MAX_EXTERNAL_ROOTS) {
+      throw new Error(
+        `Output Schema ${schema.id} artifact external roots must be a bounded map`
+      );
+    }
+    for (const [id, root] of Object.entries(schema.externalRoots)) {
+      if (!id || id.length > 128 || !root || typeof root !== "object" || Array.isArray(root) || Object.keys(root).some((key) => key !== "description") || typeof root.description !== "string" || !root.description.trim() || root.description.length > 1e3) {
+        throw new Error(
+          `Output Schema ${schema.id} artifact external root ${id} must declare only a description; the host binds its directory when a Run starts`
+        );
+      }
+      if (!schema.artifacts.some((artifact) => artifact.root === id)) {
+        throw new Error(
+          `Output Schema ${schema.id} declares external root ${id}, but no artifact uses it`
+        );
+      }
+    }
+  }
+  for (const artifact of schema.artifacts) {
+    const label2 = `Workflow artifact ${schema.id}.${artifact.id}`;
+    if (artifact.verification !== void 0 && artifact.verification !== "content" && artifact.verification !== "receipt" || artifact.requireCurrentAttempt !== void 0 && typeof artifact.requireCurrentAttempt !== "boolean") {
+      throw new Error(`${label2} has an invalid receipt policy`);
+    }
+    if (artifact.verification !== "receipt") {
+      if (artifact.root !== void 0 || artifact.requireCurrentAttempt !== void 0) {
+        throw new Error(
+          `${label2} external roots and Attempt freshness require receipt verification`
+        );
+      }
+      continue;
+    }
+    if (artifact.root !== void 0 && (typeof artifact.root !== "string" || !Object.hasOwn(schema.externalRoots ?? {}, artifact.root))) {
+      throw new Error(`${label2} has an undeclared external root`);
+    }
+    for (const pattern of artifact.paths) {
+      const normalized = pattern.trim().replaceAll("\\", "/");
+      if (!normalized || path6.posix.isAbsolute(normalized) || path6.win32.isAbsolute(normalized) || /^(?:~|[\\/])/u.test(normalized) || normalized.includes("?") || normalized.includes("\0") || normalized.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
+        throw new Error(
+          `${label2} receipt paths must stay relative to the declared root and support only * wildcards`
+        );
+      }
+    }
+  }
+}
+function externalRootDeclarations(schemas) {
+  const declared = /* @__PURE__ */ new Map();
+  for (const schema of schemas) {
+    const roots = schema?.externalRoots;
+    if (!roots || typeof roots !== "object" || Array.isArray(roots)) continue;
+    for (const [name, root] of Object.entries(roots)) {
+      if (!root || typeof root !== "object") continue;
+      const existing = declared.get(name);
+      if (existing && existing.description !== root.description) {
+        throw new Error(
+          `Output Schemas declare external root ${name} with different descriptions`
+        );
+      }
+      declared.set(name, root);
+    }
+  }
+  if (declared.size > MAX_EXTERNAL_ROOTS) {
+    throw new Error(
+      `A workflow declares at most ${MAX_EXTERNAL_ROOTS} external roots`
+    );
+  }
+  return declared;
+}
+function receiptDeclarationsForNode(protocol, nodeId) {
+  const node = protocol.nodes.find((item) => item.id === nodeId);
+  return (node?.outputSchemas ?? []).flatMap((schemaId) => {
+    const schema = protocol.outputSchemas.find((item) => item.id === schemaId);
+    return schema.artifacts.filter((artifact) => artifact.verification === "receipt").map((artifact) => ({
+      schema,
+      artifact,
+      requirement: {
+        artifactId: `${schema.id}.${artifact.id}`,
+        paths: [...artifact.paths],
+        requireCurrentAttempt: artifact.requireCurrentAttempt === true
+      }
+    }));
+  });
+}
+function workflowStartRequirements(protocol) {
+  const phases = protocol.phaseHandoffs;
+  return {
+    ...phases ? {
+      entryPoints: [
+        { id: phases.fresh.id, minSources: 0, maxSources: 0 },
+        {
+          id: phases.intake.id,
+          minSources: 1,
+          maxSources: phases.intake.maxSources
+        }
+      ]
+    } : {},
+    externalRoots: [...externalRootDeclarations(protocol.outputSchemas)].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).map(([name, root]) => ({
+      name,
+      description: root.description,
+      artifacts: protocol.nodes.flatMap(
+        (node) => receiptDeclarationsForNode(protocol, node.id).filter(({ artifact }) => artifact.root === name).map(({ requirement }) => ({ nodeId: node.id, ...requirement }))
+      )
+    }))
+  };
+}
+function workflowReceiptOutputs(protocol, nodeId, runRoot, externalRoots) {
+  return receiptDeclarationsForNode(protocol, nodeId).map(
+    ({ schema, artifact, requirement }) => ({
+      ...requirement,
+      root: {
+        name: artifact.root ?? null,
+        path: artifactStorageRoot(runRoot, externalRoots, schema, artifact)
+      }
+    })
+  );
+}
+function externalRootBindingError(message) {
+  return Object.assign(new Error(message), {
+    finding: createWorkflowFinding({
+      code: "external-root-binding-required",
+      severity: "warning",
+      message,
+      requiredAction: "execute",
+      operation: { id: "workflow.start", args: [] },
+      requiresUserDecision: true
+    })
+  });
+}
+async function bindWorkflowExternalRoots(schemas, supplied) {
+  const declared = externalRootDeclarations(schemas);
+  if (supplied !== void 0 && (!supplied || typeof supplied !== "object" || Array.isArray(supplied))) {
+    throw externalRootBindingError(
+      "Workflow artifact external roots must be a map"
+    );
+  }
+  for (const name of Object.keys(supplied ?? {})) {
+    if (!declared.has(name)) {
+      throw externalRootBindingError(
+        `Workflow artifact external root ${name} is not declared by this workflow: ${supplied[name]}`
+      );
+    }
+  }
+  if (declared.size === 0) return void 0;
+  const unbound = [...declared.keys()].sort().filter(
+    (name) => !Object.hasOwn(supplied ?? {}, name) || supplied?.[name] === void 0
+  );
+  if (unbound.length > 0) {
+    throw externalRootBindingError(
+      unbound.map(
+        (name) => `Workflow artifact external root ${name} needs a directory when the Run starts: ${declared.get(name).description}`
+      ).join("\n")
+    );
+  }
+  const bound = {};
+  for (const name of [...declared.keys()].sort()) {
+    const value = supplied?.[name];
+    if (typeof value !== "string" || !path6.isAbsolute(value) || value.includes("\0")) {
+      throw externalRootBindingError(
+        `Workflow artifact external root ${name} must be bound to an absolute directory: ${value}`
+      );
+    }
+    const directory = path6.resolve(value);
+    let stat;
+    try {
+      stat = await fs4.lstat(directory);
+    } catch {
+      throw externalRootBindingError(
+        `Workflow artifact external root ${name} directory does not exist: ${directory}`
+      );
+    }
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      throw externalRootBindingError(
+        `Workflow artifact external root ${name} must be a real directory, not a link: ${directory}`
+      );
+    }
+    bound[name] = directory;
+  }
+  return bound;
+}
+function artifactStorageRoot(runRoot, externalRoots, schema, artifact) {
+  if (artifact.root === void 0) return runRoot;
+  if (artifact.verification !== "receipt" || !Object.hasOwn(schema.externalRoots ?? {}, artifact.root)) {
+    throw new Error(
+      `Workflow artifact ${schema.id}.${artifact.id} has an undeclared external root`
+    );
+  }
+  const root = externalRoots?.[artifact.root];
+  if (typeof root !== "string" || !path6.isAbsolute(root)) {
+    throw new Error(
+      `Workflow artifact external root ${artifact.root} is not bound for this Run`
+    );
+  }
+  return root;
+}
+function sameStat(left, right) {
+  return left.dev === right.dev && left.ino === right.ino && left.birthtimeNs === right.birthtimeNs && left.size === right.size && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
+}
+function receiptRoot(options) {
+  return options.rootName === void 0 ? {} : {
+    root: {
+      name: options.rootName,
+      path: path6.resolve(options.storageRoot)
+    }
+  };
+}
+function assertFresh(stat, options) {
+  if (options.attemptStartedAt !== void 0 && stat.mtimeNs < BigInt(options.attemptStartedAt) * 1000000n) {
+    throw new Error(
+      `Workflow artifact ${options.artifactId} is stale for this Attempt: ${options.relativePath}`
+    );
+  }
+}
+function mtimeMs(stat) {
+  return Number(stat.mtimeNs / 1000000n) + Number(stat.mtimeNs % 1000000n) / 1e6;
+}
+async function captureDirectoryReceipt(options) {
+  const label2 = `Workflow artifact ${options.artifactId}`;
+  const manifest = [];
+  const observed = [];
+  let size = 0;
+  let fileCount = 0;
+  async function walk(relativePath2) {
+    const inspection = await inspectProtectedProjectPath(
+      options.storageRoot,
+      relativePath2,
+      { label: label2, expected: "any" }
+    );
+    if (!inspection.exists) throw new Error(`${label2} does not exist`);
+    const stat = await fs4.lstat(inspection.target, { bigint: true });
+    observed.push({ relativePath: relativePath2, stat });
+    if (observed.length > 256)
+      throw new Error(`${label2} exceeds 256 receipt entries`);
+    const manifestPath = path6.posix.relative(
+      options.relativePath,
+      relativePath2
+    );
+    if (stat.isDirectory()) {
+      if (manifestPath)
+        manifest.push({ path: manifestPath, kind: "directory" });
+      const entries = await fs4.readdir(inspection.target);
+      for (const entry of entries.sort())
+        await walk(path6.posix.join(relativePath2, entry));
+    } else {
+      const receipt = await captureArtifactReceipt({
+        ...options,
+        relativePath: relativePath2
+      });
+      manifest.push({
+        path: manifestPath,
+        kind: "file",
+        sha256: receipt.sha256
+      });
+      size += receipt.size;
+      if (!Number.isSafeInteger(size))
+        throw new Error(`${label2} receipt size is not a safe integer`);
+      fileCount += 1;
+    }
+  }
+  await walk(options.relativePath);
+  for (const entry of observed) {
+    const inspection = await inspectProtectedProjectPath(
+      options.storageRoot,
+      entry.relativePath,
+      { label: label2, expected: "any" }
+    );
+    if (!inspection.exists || !sameStat(entry.stat, await fs4.lstat(inspection.target, { bigint: true }))) {
+      throw new Error(`${label2} changed during receipt verification`);
+    }
+  }
+  const directoryStat = observed[0].stat;
+  if (fileCount === 0) assertFresh(directoryStat, options);
+  return {
+    artifactId: options.artifactId,
+    ...receiptRoot(options),
+    path: path6.resolve(options.storageRoot, options.relativePath),
+    size,
+    sha256: createHash2("sha256").update(JSON.stringify({ kind: "directory", manifest })).digest("hex"),
+    mtimeMs: mtimeMs(directoryStat),
+    producer: structuredClone(options.producer)
+  };
+}
+async function captureArtifactReceipt(options) {
+  const label2 = `Workflow artifact ${options.artifactId}`;
+  const inspect = () => inspectProtectedProjectPath(options.storageRoot, options.relativePath, {
+    label: label2,
+    expected: "any"
+  });
+  const inspection = await inspect();
+  if (!inspection.exists) throw new Error(`${label2} does not exist`);
+  if (inspection.kind === "directory") return captureDirectoryReceipt(options);
+  const before = await fs4.lstat(inspection.target, { bigint: true });
+  if (before.size > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new Error(`${label2} receipt size is not a safe integer`);
+  assertFresh(before, options);
+  const realPath = await fs4.realpath(inspection.target);
+  const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const handle = await fs4.open(inspection.target, flags);
+  try {
+    const assertUnchanged = async () => {
+      await inspect();
+      const opened = await handle.stat({ bigint: true });
+      const current = await fs4.lstat(inspection.target, { bigint: true });
+      if (!opened.isFile() || !current.isFile() || current.isSymbolicLink() || !sameStat(before, opened) || !sameStat(before, current) || await fs4.realpath(inspection.target) !== realPath) {
+        throw new Error(`${label2} changed during receipt verification`);
+      }
+    };
+    await assertUnchanged();
+    const hash4 = createHash2("sha256");
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let size = 0;
+    for (; ; ) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) break;
+      size += bytesRead;
+      if (BigInt(size) > before.size) {
+        throw new Error(`${label2} changed during receipt verification`);
+      }
+      hash4.update(buffer.subarray(0, bytesRead));
+    }
+    await assertUnchanged();
+    if (BigInt(size) !== before.size) {
+      throw new Error(`${label2} changed during receipt verification`);
+    }
+    return {
+      artifactId: options.artifactId,
+      ...receiptRoot(options),
+      path: path6.resolve(inspection.target),
+      size,
+      sha256: hash4.digest("hex"),
+      mtimeMs: mtimeMs(before),
+      producer: structuredClone(options.producer)
+    };
+  } finally {
+    await handle.close();
+  }
+}
+
+// src/workflow-runtime/artifacts.ts
+var ARTIFACT_MAX_BYTES = 2 * 1024 * 1024;
+var ARTIFACT_MAX_ENTRIES = 256;
+var WorkflowArtifactValidationError = class extends Error {
+  blockers;
+  constructor(blockers) {
+    super(blockers.join("\n"));
+    this.name = "WorkflowArtifactValidationError";
+    this.blockers = [...blockers];
+  }
+};
+function fail(message) {
+  throw new WorkflowArtifactValidationError([message]);
+}
+function versioningEnabled(protocol) {
+  return Boolean(
+    protocol.capabilities?.features.includes("versioned-artifacts")
+  );
+}
+function declarations(protocol) {
+  return protocol.outputSchemas.flatMap(
+    (schema) => schema.artifacts.map((artifact) => ({
+      artifactId: `${schema.id}.${artifact.id}`,
+      schemaId: schema.id,
+      schema,
+      artifact
+    }))
+  );
+}
+function declarationsForNode(protocol, nodeId) {
+  const node = protocol.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) fail(`Workflow artifact producer Node is unknown: ${nodeId}`);
+  const schemaIds = new Set(node.outputSchemas);
+  return declarations(protocol).filter((item) => schemaIds.has(item.schemaId));
+}
+function declarationFor(key, candidates) {
+  const exact = candidates.filter((candidate) => candidate.artifactId === key);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) fail(`Workflow artifact id is ambiguous: ${key}`);
+  const short = candidates.filter((candidate) => candidate.artifact.id === key);
+  if (short.length === 1) return short[0];
+  if (short.length > 1) {
+    fail(`Workflow artifact id requires a schema-qualified name: ${key}`);
+  }
+  fail(`Workflow artifact id is not declared: ${key}`);
+}
+function artifactPatternSegments(value, label2) {
+  const normalized = value.trim().replaceAll("\\", "/");
+  if (normalized.length === 0 || path7.posix.isAbsolute(normalized) || path7.win32.isAbsolute(normalized) || /^(?:~|[\\/])/u.test(normalized)) {
+    throw new Error(`${label2} must be relative to the Run root`);
+  }
+  const segments = normalized.split("/");
+  if (segments.some((segment) => segment === "..")) {
+    throw new Error(`${label2} must stay inside the Run root`);
+  }
+  if (segments.some((segment) => segment.length === 0 || segment === ".")) {
+    throw new Error(`${label2} must not contain empty or dot path segments`);
+  }
+  if (segments.some((segment) => segment.includes("?"))) {
+    throw new Error(`${label2} supports only * wildcards`);
+  }
+  return segments;
+}
+function patternMatcher(pattern) {
+  return new RegExp(
+    `^${pattern.split("*").map((part) => part.replace(/[|\\{}()[\]^$+?.]/gu, "\\$&")).join(".*")}$`,
+    "u"
+  );
+}
+function artifactPathMatches(artifactPath, patterns) {
+  const candidateSegments = artifactPatternSegments(
+    artifactPath,
+    "Workflow artifact path"
+  );
+  return patterns.some((pattern) => {
+    const patternSegments = artifactPatternSegments(
+      pattern,
+      "Workflow artifact declaration"
+    );
+    return candidateSegments.length === patternSegments.length && candidateSegments.every(
+      (segment, index) => patternMatcher(patternSegments[index]).test(segment)
+    );
+  });
+}
+function workflowArtifactExpectedKind(artifact) {
+  return artifact.kind === "directory" ? "directory" : "file";
+}
+async function realRunRoot(runRoot, label2) {
+  const stat = await fs5.lstat(runRoot);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) {
+    throw new Error(`${label2} Run root must be a real directory`);
+  }
+  return path7.resolve(runRoot);
+}
+async function matchingWorkflowArtifactPaths(runRoot, artifactPath, expected, label2, options = { maxMatches: ARTIFACT_MAX_ENTRIES }) {
+  const segments = artifactPatternSegments(artifactPath, label2);
+  const root = await realRunRoot(runRoot, label2);
+  async function walk(relative, index) {
+    if (index >= segments.length) {
+      const inspection = await inspectProtectedProjectPath(runRoot, relative, {
+        label: label2,
+        expected
+      });
+      return inspection.exists ? [inspection.relative] : [];
+    }
+    const current = relative.length === 0 ? root : path7.join(root, relative);
+    if (relative.length > 0) {
+      const inspection = await inspectProtectedProjectPath(runRoot, relative, {
+        label: label2,
+        expected: "directory"
+      });
+      if (!inspection.exists) return [];
+    }
+    const segment = segments[index];
+    if (!segment.includes("*")) {
+      return walk(
+        relative.length === 0 ? segment : path7.posix.join(relative, segment),
+        index + 1
+      );
+    }
+    let entries;
+    try {
+      entries = await fs5.readdir(current, { withFileTypes: true });
+    } catch (error) {
+      const code = error.code;
+      if (code === "ENOENT" || code === "ENOTDIR") return [];
+      throw error;
+    }
+    const matcher = patternMatcher(segment);
+    const matches = [];
+    for (const entry of entries.sort(
+      (left, right) => left.name.localeCompare(right.name)
+    )) {
+      if (entry.isSymbolicLink()) {
+        throw new Error(
+          `${label2} crosses a symbolic link or junction at ${path7.join(current, entry.name)}`
+        );
+      }
+      if (!matcher.test(entry.name)) continue;
+      const final = index === segments.length - 1;
+      if (!final && !entry.isDirectory()) continue;
+      if (final && (expected === "file" && !entry.isFile() || expected === "directory" && !entry.isDirectory())) {
+        continue;
+      }
+      const next = relative.length === 0 ? entry.name : path7.posix.join(relative, entry.name);
+      matches.push(...await walk(next, index + 1));
+      if (options.maxMatches !== void 0 && matches.length > options.maxMatches) {
+        throw new Error(
+          `${label2} exceeds ${options.maxMatches} matching paths`
+        );
+      }
+    }
+    return matches;
+  }
+  return walk("", 0);
+}
+async function resolveArtifactPath(runRoot, externalRoots, declaration, requestedPath) {
+  const label2 = `Workflow artifact ${declaration.artifactId}`;
+  if (!artifactPathMatches(requestedPath, declaration.artifact.paths)) {
+    fail(`${label2} path is outside its declaration: ${requestedPath}`);
+  }
+  const normalized = artifactPatternSegments(requestedPath, label2).join("/");
+  if (normalized.includes("*")) {
+    fail(`${label2} update path must identify one physical artifact`);
+  }
+  const storageRoot = artifactStorageRoot(
+    runRoot,
+    externalRoots,
+    declaration.schema,
+    declaration.artifact
+  );
+  const inspection = await inspectProtectedProjectPath(
+    storageRoot,
+    normalized,
+    {
+      label: label2,
+      expected: workflowArtifactExpectedKind(declaration.artifact)
+    }
+  );
+  return inspection.exists ? inspection.relative : null;
+}
+async function hashDirectoryArtifact(runRoot, relativePath2, label2) {
+  const manifest = [];
+  let totalBytes = 0;
+  async function walk(directory) {
+    const inspection = await inspectProtectedProjectPath(runRoot, directory, {
+      label: label2,
+      expected: "directory"
+    });
+    if (!inspection.exists) throw new Error(`${label2} does not exist`);
+    const entries = (await fs5.readdir(inspection.target, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name));
+    for (const entry of entries) {
+      const relative = path7.posix.join(directory, entry.name);
+      if (entry.isSymbolicLink()) {
+        throw new Error(
+          `${label2} crosses a symbolic link or junction at ${relative}`
+        );
+      }
+      if (entry.isDirectory()) {
+        await walk(relative);
+        continue;
+      }
+      if (!entry.isFile()) {
+        throw new Error(
+          `${label2} contains an unsupported object at ${relative}`
+        );
+      }
+      const result = await readProtectedProjectFile(
+        runRoot,
+        relative,
+        ARTIFACT_MAX_BYTES,
+        { label: label2 }
+      );
+      totalBytes += result.bytes.length;
+      if (totalBytes > ARTIFACT_MAX_BYTES) {
+        throw new Error(`${label2} exceeds ${ARTIFACT_MAX_BYTES} bytes`);
+      }
+      manifest.push({ path: relative, contentHash: sha256(result.bytes) });
+      if (manifest.length > ARTIFACT_MAX_ENTRIES) {
+        throw new Error(`${label2} exceeds ${ARTIFACT_MAX_ENTRIES} entries`);
+      }
+    }
+  }
+  await walk(relativePath2);
+  return sha256(JSON.stringify(stableValue({ kind: "directory", manifest })));
+}
+async function hashArtifactPath(runRoot, externalRoots, declaration, relativePath2, producer, attemptStartedAt) {
+  const label2 = `Workflow artifact ${declaration.artifactId}`;
+  if (!artifactPathMatches(relativePath2, declaration.artifact.paths)) {
+    fail(`${label2} path is outside its declaration: ${relativePath2}`);
+  }
+  if (declaration.artifact.verification === "receipt") {
+    if (!producer) fail(`${label2} receipt requires a producer`);
+    const receipt = await captureArtifactReceipt({
+      storageRoot: artifactStorageRoot(
+        runRoot,
+        externalRoots,
+        declaration.schema,
+        declaration.artifact
+      ),
+      ...declaration.artifact.root !== void 0 ? { rootName: declaration.artifact.root } : {},
+      relativePath: relativePath2,
+      artifactId: declaration.artifactId,
+      producer,
+      ...declaration.artifact.requireCurrentAttempt ? { attemptStartedAt } : {}
+    });
+    return { contentHash: receipt.sha256, receipt };
+  }
+  if (declaration.artifact.kind === "directory") {
+    return {
+      contentHash: await hashDirectoryArtifact(runRoot, relativePath2, label2)
+    };
+  }
+  const result = await readProtectedProjectFile(
+    runRoot,
+    relativePath2,
+    ARTIFACT_MAX_BYTES,
+    { label: label2 }
+  );
+  return { contentHash: sha256(result.bytes) };
+}
+async function validateWorkflowArtifactVersion(runRoot, protocol, version) {
+  const declaration = declarationFor(
+    version.artifactId,
+    declarations(protocol)
+  );
+  if (version.schemaId !== declaration.schemaId || version.lifetime !== artifactLifetime(declaration) || !artifactPathMatches(version.path, declaration.artifact.paths)) {
+    fail(`Workflow artifact version identity is invalid: ${version.id}`);
+  }
+  const root = version.receipt?.root;
+  const current = await hashArtifactPath(
+    runRoot,
+    root ? { [root.name]: root.path } : void 0,
+    declaration,
+    version.path,
+    version.producer
+  );
+  if (current.contentHash !== version.contentHash || version.receipt && (current.receipt?.path !== version.receipt.path || current.receipt.size !== version.receipt.size)) {
+    fail(`Workflow artifact content drift detected: ${version.id}`);
+  }
+}
+function artifactLifetime(declaration) {
+  return declaration.artifact.lifetime ?? "attempt";
+}
+function artifactScopeId(lifetime, state) {
+  const attempt = state.workflowRuntime?.currentAttempt;
+  if (!attempt) fail("Workflow artifact update requires a current Attempt");
+  if (lifetime === "attempt") return attempt.id;
+  if (lifetime === "cycle") {
+    if (!attempt.cycleId) {
+      fail("Cycle-persistent artifact update requires a current Cycle");
+    }
+    return attempt.cycleId;
+  }
+  return state.runId;
+}
+function selection(artifactId, versionId, state, nodeId, actionId2, timestamp6) {
+  const runtime = state.workflowRuntime;
+  const attempt = runtime?.currentAttempt;
+  if (!runtime || !attempt) {
+    fail("Workflow artifact selection requires a current Attempt");
+  }
+  return {
+    artifactId,
+    versionId,
+    runId: state.runId,
+    nodeId,
+    cycleId: attempt.cycleId,
+    attemptId: attempt.id,
+    actionId: actionId2,
+    revision: runtime.revision,
+    timestamp: timestamp6
+  };
+}
+function artifactVersionId(artifactId, contentHash2, pathValue, producer, scopeId, receipt) {
+  return `artifact-version-${sha256(
+    JSON.stringify(
+      stableValue({
+        artifactId,
+        contentHash: contentHash2,
+        path: pathValue,
+        producer,
+        scopeId,
+        ...receipt ? { receipt } : {}
+      })
+    )
+  ).slice(0, 24)}`;
+}
+function assertSelectionScope(version, state) {
+  const attempt = state.workflowRuntime?.currentAttempt;
+  if (!attempt) fail("Workflow artifact selection requires a current Attempt");
+  if (version.producer.runId !== state.runId) {
+    fail(`Workflow artifact version belongs to another Run: ${version.id}`);
+  }
+  if (version.lifetime === "attempt" && version.scopeId !== attempt.id) {
+    fail(`Attempt artifact version is stale for this Attempt: ${version.id}`);
+  }
+  if (version.lifetime === "cycle" && version.scopeId !== attempt.cycleId) {
+    fail(`Cycle artifact version is stale for this Cycle: ${version.id}`);
+  }
+  if (version.lifetime === "run" && version.scopeId !== state.runId) {
+    fail(`Run artifact version has an invalid scope: ${version.id}`);
+  }
+}
+function requestedDeclarations(values, candidates, label2) {
+  const result = /* @__PURE__ */ new Map();
+  for (const [key, value] of Object.entries(values)) {
+    const declaration = declarationFor(key, candidates);
+    if (result.has(declaration.artifactId)) {
+      fail(`${label2} repeats artifact ${declaration.artifactId}`);
+    }
+    result.set(declaration.artifactId, { declaration, value });
+  }
+  return result;
+}
+async function prepareWorkflowArtifactMutation(options) {
+  const empty = {
+    versions: [],
+    selections: [],
+    artifactPaths: {},
+    selectedVersionIds: {}
+  };
+  if (!versioningEnabled(options.protocol)) {
+    if (Object.keys(options.artifactVersions ?? {}).length > 0) {
+      fail(
+        "Workflow artifact selections require versioned-artifacts capability"
+      );
+    }
+    return empty;
+  }
+  const runtime = options.state.workflowRuntime;
+  const attempt = runtime?.currentAttempt;
+  if (!runtime || !attempt) {
+    fail("Versioned artifact submission requires revisioned Run state");
+  }
+  const allDeclarations = declarations(options.protocol);
+  const outputDeclarations = declarationsForNode(
+    options.protocol,
+    options.nodeId
+  );
+  const requestedUpdates = requestedDeclarations(
+    options.artifacts ?? {},
+    outputDeclarations,
+    "Workflow artifact updates"
+  );
+  const requestedSelections = requestedDeclarations(
+    options.artifactVersions ?? {},
+    allDeclarations,
+    "Workflow artifact selections"
+  );
+  for (const artifactId of requestedSelections.keys()) {
+    if (requestedUpdates.has(artifactId)) {
+      fail(
+        `Workflow artifact cannot be updated and carried forward: ${artifactId}`
+      );
+    }
+  }
+  for (const declaration of outputDeclarations) {
+    if (declaration.artifact.required && !requestedUpdates.has(declaration.artifactId) && !requestedSelections.has(declaration.artifactId)) {
+      fail(
+        `Required Workflow artifact needs an explicit update or version: ${declaration.artifactId}`
+      );
+    }
+  }
+  const mutation = structuredClone(empty);
+  const timestamp6 = (/* @__PURE__ */ new Date()).toISOString();
+  for (const { declaration, value: requested } of requestedUpdates.values()) {
+    const artifactPath = await resolveArtifactPath(
+      options.runRoot,
+      runtime.externalRoots,
+      declaration,
+      requested
+    );
+    if (!artifactPath) {
+      fail(
+        `Workflow artifact update does not exist: ${declaration.artifactId}`
+      );
+    }
+    const lifetime = artifactLifetime(declaration);
+    if (lifetime === "attempt" && !artifactPath.split("/").includes(attempt.id)) {
+      fail(
+        `Attempt artifact path must include the current Attempt id: ${declaration.artifactId}`
+      );
+    }
+    const scopeId = artifactScopeId(lifetime, options.state);
+    const producer = {
+      runId: options.state.runId,
+      nodeId: options.nodeId,
+      cycleId: attempt.cycleId,
+      attemptId: attempt.id,
+      actionId: options.actionId,
+      revision: runtime.revision
+    };
+    if (declaration.artifact.requireCurrentAttempt && options.attemptStartedAt === void 0) {
+      fail(
+        `Workflow artifact ${declaration.artifactId} requires persisted Attempt start evidence`
+      );
+    }
+    let material;
+    try {
+      material = await hashArtifactPath(
+        options.runRoot,
+        runtime.externalRoots,
+        declaration,
+        artifactPath,
+        producer,
+        options.attemptStartedAt
+      );
+    } catch (error) {
+      fail(error.message);
+    }
+    const { contentHash: contentHash2, receipt } = material;
+    const id = artifactVersionId(
+      declaration.artifactId,
+      contentHash2,
+      artifactPath,
+      producer,
+      scopeId,
+      receipt
+    );
+    if (runtime.artifactVersions.some((version2) => version2.id === id)) {
+      fail(`Workflow artifact version already exists: ${id}`);
+    }
+    const version = {
+      id,
+      artifactId: declaration.artifactId,
+      schemaId: declaration.schemaId,
+      lifetime,
+      scopeId,
+      contentHash: contentHash2,
+      path: artifactPath,
+      producer,
+      timestamp: timestamp6,
+      ...receipt ? { receipt } : {}
+    };
+    mutation.versions.push(version);
+    mutation.selections.push(
+      selection(
+        declaration.artifactId,
+        id,
+        options.state,
+        options.nodeId,
+        options.actionId,
+        timestamp6
+      )
+    );
+    mutation.artifactPaths[declaration.artifactId] = artifactPath;
+    mutation.selectedVersionIds[declaration.artifactId] = id;
+  }
+  for (const {
+    declaration,
+    value: versionId
+  } of requestedSelections.values()) {
+    const version = runtime.artifactVersions.find(
+      (candidate) => candidate.id === versionId
+    );
+    if (!version) fail(`Workflow artifact version is unknown: ${versionId}`);
+    if (supersededWorkflowAttempts(runtime).has(version.producer.attemptId))
+      fail("Workflow artifact belongs to a superseded Attempt: " + versionId);
+    if (version.artifactId !== declaration.artifactId) {
+      fail(
+        `Workflow artifact version ${versionId} does not belong to ${declaration.artifactId}`
+      );
+    }
+    if (version.lifetime !== artifactLifetime(declaration)) {
+      fail(
+        `Workflow artifact lifetime is incompatible: ${declaration.artifactId}`
+      );
+    }
+    assertSelectionScope(version, options.state);
+    if (declaration.artifact.requireCurrentAttempt && version.producer.attemptId !== attempt.id) {
+      fail(
+        `Workflow artifact ${declaration.artifactId} is stale for this Attempt`
+      );
+    }
+    await validateWorkflowArtifactVersion(
+      options.runRoot,
+      options.protocol,
+      version
+    );
+    mutation.selections.push(
+      selection(
+        declaration.artifactId,
+        version.id,
+        options.state,
+        options.nodeId,
+        options.actionId,
+        timestamp6
+      )
+    );
+    mutation.artifactPaths[declaration.artifactId] = version.path;
+    mutation.selectedVersionIds[declaration.artifactId] = version.id;
+  }
+  return mutation;
+}
+function currentWorkflowArtifactVersions(runtime) {
+  const current = {};
+  const superseded = supersededWorkflowAttempts(runtime);
+  for (const selection2 of runtime?.artifactSelections ?? []) {
+    const version = runtime?.artifactVersions?.find(
+      (candidate) => candidate.id === selection2.versionId
+    );
+    if (!version || superseded.has(version.producer.attemptId) || superseded.has(selection2.attemptId))
+      continue;
+    if (version.lifetime === "attempt" && version.scopeId !== runtime?.currentAttempt?.id || version.lifetime === "cycle" && version.scopeId !== runtime?.currentCycle?.id) {
+      continue;
+    }
+    current[selection2.artifactId] = selection2.versionId;
+  }
+  return current;
+}
+function validateWorkflowExternalRootBinding(protocol, runtime) {
+  const declared = [...externalRootDeclarations(protocol.outputSchemas).keys()].sort().join("\n");
+  const bound = Object.keys(runtime.externalRoots ?? {}).sort().join("\n");
+  if (declared !== bound || Object.values(runtime.externalRoots ?? {}).some(
+    (directory) => !path7.isAbsolute(directory)
+  )) {
+    throw new Error(
+      "WorkflowRuntime external roots do not match the declared roots"
+    );
+  }
+}
+function validateWorkflowArtifactState(protocol, runId, nodeToStep, runtime) {
+  validateWorkflowExternalRootBinding(protocol, runtime);
+  const versions = runtime.artifactVersions ?? [];
+  const selections = runtime.artifactSelections ?? [];
+  if (!versioningEnabled(protocol)) {
+    if (versions.length > 0 || selections.length > 0) {
+      throw new Error(
+        "WorkflowRuntime artifact state requires versioned-artifacts capability"
+      );
+    }
+    return;
+  }
+  const declared = declarations(protocol);
+  const versionsById = new Map(
+    versions.map((version) => [version.id, version])
+  );
+  for (const version of versions) {
+    const declaration = declarationFor(version.artifactId, declared);
+    const receipt = version.receipt;
+    const rootName = declaration.artifact.root;
+    const boundRoot = rootName === void 0 ? void 0 : runtime.externalRoots?.[rootName];
+    const receiptMatches = receipt !== void 0 && receipt.artifactId === version.artifactId && receipt.sha256 === version.contentHash && (rootName === void 0 ? receipt.root === void 0 : boundRoot !== void 0 && receipt.root?.name === rootName && receipt.root.path === boundRoot && receipt.path === path7.resolve(boundRoot, version.path)) && JSON.stringify(stableValue(receipt.producer)) === JSON.stringify(stableValue(version.producer));
+    if (declaration.artifact.verification === "receipt" ? !receiptMatches : receipt !== void 0) {
+      throw new Error(
+        `WorkflowRuntime artifact receipt identity is invalid: ${version.id}`
+      );
+    }
+    if (version.schemaId !== declaration.schemaId || version.lifetime !== artifactLifetime(declaration) || !artifactPathMatches(version.path, declaration.artifact.paths) || version.producer.runId !== runId || version.producer.revision >= runtime.revision) {
+      throw new Error(
+        `WorkflowRuntime artifact version identity is invalid: ${version.id}`
+      );
+    }
+    const stepId2 = nodeToStep[version.producer.nodeId];
+    const visit = runtime.visits.find(
+      (candidate) => candidate.attemptId === version.producer.attemptId
+    );
+    const outcome = visit?.outcomes.find(
+      (candidate) => candidate.actionId === version.producer.actionId
+    );
+    if (!stepId2 || !visit || visit.stepId !== stepId2 || visit.cycleId !== version.producer.cycleId || !outcome || outcome.status !== "succeeded" || outcome.artifactVersions?.[version.artifactId] !== version.id) {
+      throw new Error(
+        `WorkflowRuntime artifact producer is invalid: ${version.id}`
+      );
+    }
+    if (version.id !== artifactVersionId(
+      version.artifactId,
+      version.contentHash,
+      version.path,
+      version.producer,
+      version.scopeId,
+      version.receipt
+    )) {
+      throw new Error(
+        `WorkflowRuntime artifact version identity is invalid: ${version.id}`
+      );
+    }
+    if (!selections.some(
+      (item) => item.artifactId === version.artifactId && item.versionId === version.id && item.attemptId === version.producer.attemptId && item.actionId === version.producer.actionId
+    )) {
+      throw new Error(
+        `WorkflowRuntime artifact version has no accepted selection: ${version.id}`
+      );
+    }
+  }
+  for (const item of selections) {
+    const version = versionsById.get(item.versionId);
+    const stepId2 = nodeToStep[item.nodeId];
+    const visit = runtime.visits.find(
+      (candidate) => candidate.attemptId === item.attemptId
+    );
+    const outcome = visit?.outcomes.find(
+      (candidate) => candidate.actionId === item.actionId
+    );
+    if (!version || version.artifactId !== item.artifactId || item.runId !== runId || item.revision >= runtime.revision || !stepId2 || !visit || visit.stepId !== stepId2 || visit.cycleId !== item.cycleId || !outcome || outcome.status !== "succeeded" || outcome.artifactVersions?.[item.artifactId] !== item.versionId || version.lifetime === "attempt" && version.scopeId !== item.attemptId || version.lifetime === "cycle" && version.scopeId !== item.cycleId || version.lifetime === "run" && version.scopeId !== runId) {
+      throw new Error(
+        `WorkflowRuntime artifact selection is invalid: ${item.versionId}`
+      );
+    }
+  }
+  for (const visit of runtime.visits) {
+    for (const outcome of visit.outcomes) {
+      for (const [artifactId, versionId] of Object.entries(
+        outcome.artifactVersions ?? {}
+      )) {
+        if (!selections.some(
+          (item) => item.artifactId === artifactId && item.versionId === versionId && item.attemptId === visit.attemptId && item.actionId === outcome.actionId
+        )) {
+          throw new Error(
+            `WorkflowRuntime outcome has an unknown artifact selection: ${versionId}`
+          );
+        }
+      }
+    }
+  }
+}
+
+// src/workflow-runtime/approval-requirements.ts
+function approvalRequirementProblems(nodes, schemas) {
+  const artifacts = new Map(
+    schemas.flatMap(
+      (schema) => schema.artifacts.map(
+        (artifact) => [`${schema.id}.${artifact.id}`, artifact]
+      )
+    )
+  );
+  const active = nodes.filter((node) => !node.disabled);
+  const problems = [];
+  for (const node of active) {
+    const report = (message) => problems.push({ nodeId: node.id, message: `${node.id}: ${message}` });
+    const declarations2 = node.approvalRequirements === void 0 ? [] : [node.approvalRequirements];
+    for (const choice of node.decision?.choices ?? []) {
+      const rule = choice.eligibility;
+      if (rule === void 0) continue;
+      if (!rule || typeof rule !== "object" || Object.keys(rule).some(
+        (key) => !["approvals", "outcomes"].includes(key)
+      ) || !Array.isArray(rule.outcomes) || rule.outcomes.length > 32 || !Array.isArray(rule.approvals) || !rule.outcomes.length && !rule.approvals.length) {
+        report(`Invalid eligibility for choice ${choice.id}`);
+        continue;
+      }
+      if (rule.approvals.length) declarations2.push(rule.approvals);
+      for (const condition of rule.outcomes) {
+        const producer = active.find(
+          (candidate) => candidate.id === condition?.nodeId
+        );
+        if (!producer || producer === node || Object.keys(condition).some(
+          (key) => !["nodeId", "routing", "artifacts", "evidence"].includes(key)
+        ) || condition.evidence !== void 0 && (!Array.isArray(condition.evidence) || condition.evidence.length > 32 || condition.evidence.some(
+          (test) => !test || typeof test.key !== "string" || !test.key || !["string", "boolean"].includes(typeof test.equals) || test.whenMissing !== void 0 && typeof test.whenMissing !== "boolean" || !schemas.some(
+            (schema) => producer.outputSchemas?.includes(schema.id) && schema.evidence?.some((field) => field.id === test.field)
+          )
+        )) || condition.routing !== void 0 && (!condition.routing || typeof condition.routing !== "object" || Array.isArray(condition.routing) || Object.values(condition.routing).some(
+          (value) => typeof value !== "string"
+        )) || condition.artifacts !== void 0 && (!Array.isArray(condition.artifacts) || condition.artifacts.length > 32 || condition.artifacts.some(
+          (id) => !producer.outputSchemas?.some(
+            (schema) => typeof id === "string" && id.startsWith(schema + ".") && artifacts.has(id)
+          ) || !["run", "cycle"].includes(artifacts.get(id)?.lifetime ?? "")
+        ))) {
+          report(
+            `Choice ${choice.id} requires an active producer and its versioned artifacts`
+          );
+        }
+      }
+    }
+    for (const requirements of declarations2) {
+      if (!Array.isArray(requirements) || !requirements.length || requirements.length > 32) {
+        report("approvalRequirements must list one to 32 scoped decisions");
+        continue;
+      }
+      if (node === active[0])
+        report("the entry Node cannot require a prior approval");
+      const seen = /* @__PURE__ */ new Set();
+      for (const requirement of requirements) {
+        const reviewer = active.find(
+          (candidate) => candidate.kind === "decision" && candidate.decision?.id === requirement?.decisionId
+        );
+        const decision = reviewer?.decision;
+        if (!requirement || typeof requirement !== "object" || Object.keys(requirement).some(
+          (key) => !["decisionId", "choiceId", "artifacts"].includes(key)
+        ) || !decision || reviewer === node || seen.has(requirement.decisionId) || !decision.choices.some((choice) => choice.id === requirement.choiceId)) {
+          report(
+            "an approval must name an active prior Decision and its declared choice once"
+          );
+          continue;
+        }
+        seen.add(requirement.decisionId);
+        if (!Array.isArray(requirement.artifacts) || !requirement.artifacts.length || requirement.artifacts.length > 32 || new Set(requirement.artifacts).size !== requirement.artifacts.length || requirement.artifacts.some(
+          (id) => !["run", "cycle"].includes(artifacts.get(id)?.lifetime ?? "") || !decision.scope?.artifacts?.some(
+            (entry) => entry.id === id && entry.required
+          )
+        ))
+          report(
+            `approval ${requirement.decisionId} requires declared Run or Cycle artifacts in the Decision's required scope`
+          );
+      }
+    }
+  }
+  return problems;
+}
+async function workflowApprovalBlockers(runRoot, protocol, nodeToStep, nodeId, runtime, outcome, explicitRequirements) {
+  const requirements = explicitRequirements ?? protocol.nodes.find(({ id }) => id === nodeId)?.approvalRequirements;
+  if (!requirements) return [];
+  const current = currentWorkflowArtifactVersions(runtime);
+  const superseded = supersededWorkflowAttempts(runtime);
+  const versions = new Map(
+    runtime?.artifactVersions.map((version) => [version.id, version])
+  );
+  const visits = new Map(
+    runtime?.visits.filter((visit) => !superseded.has(visit.attemptId)).map((visit) => [visit.stepId, visit.attemptId])
+  );
+  if (runtime?.currentAttempt)
+    visits.set(runtime.currentAttempt.stepId, runtime.currentAttempt.id);
+  const receipts = new Map(
+    runtime?.decisionReceipts.filter((receipt) => !superseded.has(receipt.attemptId)).map((receipt) => [receipt.decisionId, receipt])
+  );
+  const blockers = [];
+  for (const { decisionId, choiceId, artifacts } of requirements) {
+    const latest = outcome?.kind === "decision" && outcome.decisionId === decisionId ? outcome : receipts.get(decisionId);
+    if (!latest || latest.choiceId !== choiceId || !latest.nodeId || latest.attemptId !== visits.get(nodeToStep[latest.nodeId])) {
+      blockers.push(
+        `Approval required for ${nodeId}: ${decisionId} must record ${choiceId} in the current Attempt`
+      );
+      continue;
+    }
+    for (const artifactId of artifacts) {
+      const version = versions.get(current[artifactId]);
+      const approved = latest.scope?.artifacts.find(
+        ({ id }) => id === artifactId
+      );
+      if (!version || !approved || approved.versionId !== version.id || approved.contentHash !== version.contentHash || version.producer.attemptId !== visits.get(nodeToStep[version.producer.nodeId])) {
+        blockers.push(
+          `Approval required for ${nodeId}: ${decisionId} must cover the current ${artifactId}`
+        );
+        continue;
+      }
+      try {
+        await validateWorkflowArtifactVersion(runRoot, protocol, version);
+      } catch (error) {
+        blockers.push(
+          `Approval required for ${nodeId}: ${artifactId} has changed (${error.message})`
+        );
+      }
+    }
+  }
+  return blockers;
+}
+async function choiceEligibilityBlockers(runRoot, protocol, nodeToStep, nodeId, choice, runtime) {
+  const rule = choice.eligibility;
+  const intake = protocol.phaseHandoffs?.intake;
+  const destination = choice.to ?? choice.target ?? choice.transition;
+  if (intake && runtime?.phaseStart?.entryPointId === intake.id && destination && intake.forbiddenReturns.includes(destination))
+    return ["Imported evidence must be corrected in a new source Run"];
+  const allowance = remainingReturns(protocol, nodeId, choice.id, runtime);
+  if (allowance !== void 0 && destination && intake?.forbiddenReturns.includes(destination)) {
+    const fixed = protocol.nodes.find((item) => item.id === destination)?.nativeReopen?.fixedArtifacts ?? [];
+    const current = currentWorkflowArtifactVersions(runtime);
+    if (fixed.some((id) => !current[id]))
+      return ["Missing fixed upstream inputs"];
+  }
+  if (allowance !== void 0 && allowance < 1)
+    return [
+      "Upstream return allowance exhausted for " + (choice.to ?? choice.target ?? choice.transition)
+    ];
+  if (!rule) return [];
+  const blockers = await workflowApprovalBlockers(
+    runRoot,
+    protocol,
+    nodeToStep,
+    nodeId,
+    runtime,
+    void 0,
+    rule.approvals
+  );
+  const selected = currentWorkflowArtifactVersions(runtime);
+  const superseded = supersededWorkflowAttempts(runtime);
+  for (const condition of rule.outcomes) {
+    const visit = runtime?.visits.slice().reverse().find(
+      (entry) => entry.stepId === nodeToStep[condition.nodeId] && !superseded.has(entry.attemptId)
+    );
+    const latest = visit?.outcomes.at(-1);
+    const evidenceMatches = (condition.evidence ?? []).every((test) => {
+      const record = latest?.evidence?.[test.field];
+      if (!record || typeof record !== "object" || Array.isArray(record))
+        return false;
+      return (Object.hasOwn(record, test.key) ? record[test.key] : test.whenMissing) === test.equals;
+    });
+    if (!visit || !latest || latest.status !== "succeeded" || !evidenceMatches || Object.entries(condition.routing ?? {}).some(
+      ([key, value]) => latest.routing?.[key] !== value
+    )) {
+      blockers.push(
+        `Choice ${choice.id} requires a current successful outcome from ${condition.nodeId}`
+      );
+      continue;
+    }
+    for (const artifactId of condition.artifacts ?? []) {
+      const version = runtime?.artifactVersions.find(
+        (candidate) => candidate.id === selected[artifactId]
+      );
+      if (!version || version.producer.nodeId !== condition.nodeId || version.producer.attemptId !== visit.attemptId || version.producer.actionId !== latest.actionId || latest.artifactVersions?.[artifactId] !== version.id) {
+        blockers.push(`Choice ${choice.id} requires the current ${artifactId}`);
+        continue;
+      }
+      try {
+        await validateWorkflowArtifactVersion(runRoot, protocol, version);
+      } catch {
+        blockers.push(
+          `Choice ${choice.id} requires unchanged bytes for ${artifactId}`
+        );
+      }
+    }
+  }
+  return blockers;
+}
+
+// src/workflow-runtime/phase-admission.ts
+var label = "Workflow phase handoff";
+var requireProof = (valid, message) => {
+  if (!valid) throw new Error(`${label}: ${message}`);
+};
+async function collectPhaseInputs(request, protocolHash, host, load, preview) {
+  const { protocol, location, sources, externalRoots } = request;
+  const contract = protocol.phaseHandoffs;
+  if (!contract || !host || location.kind !== "standalone")
+    throw new Error("A connected phase-enabled installation is required");
+  const { intake } = contract;
+  requireProof(
+    Array.isArray(sources) && sources.length > 0 && sources.length <= intake.maxSources && new Set(sources).size === sources.length && sources.every(
+      (id) => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u.test(id) && id !== location.runId
+    ),
+    "invalid or duplicate source selection"
+  );
+  const targetRoots = Object.entries(externalRoots ?? {});
+  const roots = [];
+  for (const [name, root] of targetRoots) {
+    requireProof(
+      path8.isAbsolute(root) && await fs6.realpath(root) === root,
+      "unsafe output root"
+    );
+    const info = await fs6.lstat(root, { bigint: true });
+    requireProof(
+      info.isDirectory() && (!preview || !(await fs6.readdir(root)).length),
+      "choose an empty output root"
+    );
+    roots.push({ name, root, dev: String(info.dev), ino: String(info.ino) });
+  }
+  const members = [];
+  let remaining = intake.maxBytes;
+  for (const runId of [...sources].sort()) {
+    const { state, report, runRoot } = await load({ ...location, runId });
+    const runtime = state.workflowRuntime;
+    const identity = state.runtimeIdentity;
+    if (!runtime || !identity || runtime.phaseStart?.entryPointId !== contract.fresh.id || runtime.phaseStart.sources.length || state.status !== "completed" || state.runId !== runId || identity.protocolHash !== protocolHash || report.continuation.disposition !== "done" || report.continuation.findings.length || report.continuation.revision !== runtime.revision)
+      throw new Error(
+        "Ineligible source: require a completed fresh Run of this exact protocol"
+      );
+    for (const root of [runRoot, ...Object.values(runtime.externalRoots ?? {})])
+      for (const output of roots)
+        requireProof(
+          !isWithin(root, output.root) && !isWithin(output.root, root),
+          "overlapping roots"
+        );
+    const registration = await host.attest(runId, report);
+    requireProof(
+      !members.some(
+        (member) => member.manifest.registration.registrationId === registration.registrationId
+      ),
+      "duplicate registration"
+    );
+    const skipped = supersededWorkflowAttempts(runtime);
+    const receipts = runtime.decisionReceipts.filter(
+      (receipt) => !skipped.has(receipt.attemptId)
+    );
+    const last = runtime.visits.at(-1);
+    const outcome = last?.outcomes.at(-1);
+    requireProof(
+      outcome?.status === "succeeded" && contract.terminals.some(
+        (end) => last?.stepId === identity.nodeToStep[end.node] && (end.choiceId ? receipts.some(
+          (item) => item.actionId === outcome.actionId && item.choiceId === end.choiceId
+        ) : !!end.evidence && outcome.evidence?.[end.evidence] === true)
+      ),
+      "terminal outcome does not permit export"
+    );
+    const current = currentWorkflowArtifactVersions(runtime);
+    const payload = {};
+    const slots = [];
+    for (const boundary of contract.boundaries) {
+      const version = runtime.artifactVersions.find(
+        (item) => item.id === current[boundary.artifact]
+      );
+      const visit = runtime.visits.slice().reverse().find(
+        (item) => item.stepId === identity.nodeToStep[boundary.node] && !skipped.has(item.attemptId)
+      );
+      if (!visit && !version && boundary.attachesTo) continue;
+      if (!version || version.producer.nodeId !== boundary.node || version.producer.attemptId !== visit?.attemptId || version.producer.runId !== runId)
+        throw new Error("Missing current sealed artifact");
+      for (const rule of boundary.requiredDecisions) {
+        const receipt = receipts.slice().reverse().find((item) => item.decisionId === rule.decisionId);
+        requireProof(
+          receipt?.choiceId === rule.choiceId && receipt.resultingRevision <= version.producer.revision && receipt.scope?.artifacts.length && receipt.scope.artifacts.every(
+            (item) => item.versionId === current[item.id]
+          ),
+          "missing current source permission"
+        );
+      }
+      await validateWorkflowArtifactVersion(runRoot, protocol, version);
+      const root = version.receipt?.root?.path ?? runRoot;
+      const { bytes } = await readProtectedProjectFile(
+        root,
+        version.path,
+        remaining,
+        { label }
+      );
+      remaining -= bytes.length;
+      requireProof(
+        remaining >= 0 && sha256(bytes) === version.contentHash,
+        "source content drift or size limit"
+      );
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      const data = JSON.parse(text);
+      const compact = text.replace(
+        /"(?:[^"\\]|\\.)*"|\s+/gu,
+        (token) => token.startsWith('"') ? token : ""
+      );
+      requireProof(
+        JSON.stringify(data) === compact,
+        "ambiguous or lossy JSON seal"
+      );
+      payload[boundary.id] = data;
+      slots.push({
+        boundary: boundary.id,
+        id: version.artifactId,
+        versionId: version.id,
+        producer: version.producer,
+        contentHash: version.contentHash,
+        payloadHash: canonicalHash(data),
+        size: bytes.length
+      });
+    }
+    const manifest = {
+      schemaVersion: 1,
+      registration,
+      runId,
+      revision: runtime.revision,
+      protocolHash,
+      packageHash: identity.packageHash,
+      snapshotHash: identity.snapshotHash,
+      terminalAction: outcome.actionId,
+      decisions: receipts.map((item) => canonicalHash(item)),
+      checks: runtime.verificationReceipts.map((item) => canonicalHash(item)),
+      slots
+    };
+    members.push({ manifest, bundleHash: canonicalHash(manifest), payload });
+  }
+  members.sort((left, right) => left.bundleHash < right.bundleHash ? -1 : 1);
+  const summaries = members.map(({ manifest, bundleHash }) => ({
+    runId: manifest.runId,
+    revision: manifest.revision,
+    bundleHash,
+    boundaries: manifest.slots.map((slot) => slot.boundary)
+  }));
+  const previewHash = canonicalHash({
+    entry: intake.id,
+    protocolHash,
+    location,
+    roots: roots.sort((left, right) => left.name < right.name ? -1 : 1),
+    summaries
+  });
+  return {
+    preview: { previewHash, entryPointId: intake.id, sources: summaries },
+    members
+  };
+}
+async function materializeAdmission(runRoot, protocol, state, inputs, submission) {
+  const runtime = state.workflowRuntime;
+  const { intake } = protocol.phaseHandoffs;
+  requireProof(
+    runtime.phaseStart?.previewHash === inputs.preview.previewHash,
+    "selection or proof changed; request a new preview"
+  );
+  const slot = protocol.outputSchemas.flatMap(
+    (schema) => schema.artifacts.filter(
+      (item) => schema.id + "." + item.id === intake.artifact
+    )
+  )[0];
+  const root = slot.root ? runtime.externalRoots[slot.root] : runRoot;
+  const relative = slot.paths[0];
+  const material = Buffer.from(
+    canonicalJson({
+      schemaVersion: 1,
+      previewHash: inputs.preview.previewHash,
+      runId: state.runId,
+      attemptId: runtime.currentAttempt.id,
+      actionId: submission.actionId,
+      revision: runtime.revision,
+      members: inputs.members
+    })
+  );
+  if (path8.posix.dirname(relative) !== ".")
+    await ensureProtectedProjectDirectory(root, path8.posix.dirname(relative), {
+      label
+    });
+  const target = await inspectProtectedProjectPath(root, relative, {
+    label,
+    expected: "file"
+  });
+  if (!target.exists)
+    await atomicWriteContainedBytes(target.target, material, {
+      containedRoot: root,
+      exclusive: true,
+      mode: 384
+    });
+  const { bytes } = await readProtectedProjectFile(
+    root,
+    relative,
+    material.length,
+    { label }
+  );
+  requireProof(bytes.equals(material), "conflicting admission file");
+  return {
+    ...submission,
+    artifacts: { [intake.artifact]: relative },
+    evidence: {
+      phaseAdmission: { ...inputs.preview, sha256: sha256(material) }
+    }
+  };
+}
+async function checkImportedReview(root, protocol, state, runtime) {
+  const intake = protocol.phaseHandoffs.intake;
+  const review = protocol.nodes.find(
+    (node) => node.id === intake.review
+  ).decision;
+  const artifacts = review.scope.artifacts.filter((item) => item.required).map((item) => item.id);
+  const problems = await workflowApprovalBlockers(
+    root,
+    protocol,
+    state.runtimeIdentity.nodeToStep,
+    intake.prepare,
+    runtime,
+    void 0,
+    [{ decisionId: review.id, choiceId: intake.accept, artifacts }]
+  );
+  requireProof(!problems.length, problems.join("; "));
+}
+
+// src/workflow-runtime/local-checker.ts
+import { promises as fs7 } from "node:fs";
+import { tmpdir } from "node:os";
+import path9 from "node:path";
+import { pathToFileURL } from "node:url";
+async function withCheckedLocalModule(packageRoot, checker, invoke) {
+  const directory = await fs7.mkdtemp(
+    path9.join(tmpdir(), "badger-local-checker-")
+  );
+  try {
+    for (const source of [checker, ...checker.dependencies ?? []]) {
+      if (!source.path.startsWith("implementation/") || !source.path.endsWith(".mjs"))
+        throw new Error("Expected a packaged checker module");
+      const { bytes } = await readProtectedProjectFile(
+        packageRoot,
+        source.path,
+        8 * 1024 * 1024,
+        { label: "Packaged local checker" }
+      );
+      if (sha256(bytes) !== source.sha256)
+        throw new Error(
+          "Installed local checker bytes changed: " + source.path
+        );
+      const copy = path9.join(directory, source.path);
+      await fs7.mkdir(path9.dirname(copy), { recursive: true, mode: 448 });
+      await fs7.writeFile(copy, bytes, { flag: "wx", mode: 384 });
+    }
+    const helpers = await import(pathToFileURL(path9.join(directory, checker.path)).href);
+    return await invoke(helpers);
+  } finally {
+    await fs7.rm(directory, { recursive: true, force: true });
+  }
+}
+
+// src/workflow-runtime/index.ts
+import path25 from "node:path";
+
+// src/skill-runtime/snapshot.ts
+import { createHash as createHash4, randomUUID as randomUUID3 } from "crypto";
+import { promises as fs9 } from "fs";
+import path13 from "path";
+
+// src/skill-runtime/load.ts
+import path11 from "path";
+
 // src/workflow-runtime/repair.ts
 var WORKFLOW_REPAIR_SCHEMA_VERSION = 1;
 var WORKFLOW_REPAIR_MAX_HISTORY_RECORDS = 256;
@@ -2076,65 +3744,65 @@ function isRecord2(value) {
 function sameStableValue(left, right) {
   return JSON.stringify(stableValue(left)) === JSON.stringify(stableValue(right));
 }
-function boundedText(value, label) {
+function boundedText(value, label2) {
   if (typeof value !== "string" || !TOKEN_PATTERN.test(value)) {
-    throw new Error(`${label} must be a bounded non-empty string`);
+    throw new Error(`${label2} must be a bounded non-empty string`);
   }
   return value;
 }
-function boundedHash(value, label) {
-  const result = boundedText(value, label);
+function boundedHash(value, label2) {
+  const result = boundedText(value, label2);
   if (!HASH_PATTERN.test(result))
-    throw new Error(`${label} must be a SHA-256 hash`);
+    throw new Error(`${label2} must be a SHA-256 hash`);
   return result;
 }
-function nullableText(value, label) {
+function nullableText(value, label2) {
   if (value === void 0 || value === null) return null;
-  return boundedText(value, label);
+  return boundedText(value, label2);
 }
-function nonNegativeInteger(value, label) {
+function nonNegativeInteger(value, label2) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`${label} must be a non-negative integer`);
+    throw new Error(`${label2} must be a non-negative integer`);
   }
   return value;
 }
-function positiveInteger(value, label) {
+function positiveInteger(value, label2) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
-    throw new Error(`${label} must be a positive integer`);
+    throw new Error(`${label2} must be a positive integer`);
   }
   return value;
 }
-function hashText(value, label) {
+function hashText(value, label2) {
   if (Buffer.byteLength(value, "utf8") > WORKFLOW_REPAIR_MAX_TEXT_BYTES) {
-    throw new Error(`${label} exceeds its byte bound`);
+    throw new Error(`${label2} exceeds its byte bound`);
   }
-  return sha256(normalizeWorkflowRepairText(value, label));
+  return sha256(normalizeWorkflowRepairText(value, label2));
 }
-function normalizeWorkflowRepairText(value, label = "Workflow repair text", maxBytes = WORKFLOW_REPAIR_MAX_TEXT_BYTES) {
+function normalizeWorkflowRepairText(value, label2 = "Workflow repair text", maxBytes = WORKFLOW_REPAIR_MAX_TEXT_BYTES) {
   const normalized = value.replace(/\s+/gu, " ").trim();
   if (normalized.length === 0 || Buffer.byteLength(normalized, "utf8") > maxBytes) {
-    throw new Error(`${label} is outside its bound`);
+    throw new Error(`${label2} is outside its bound`);
   }
   return normalized;
 }
-function hashWorkflowRepairText(value, label = "Workflow repair text", maxBytes = WORKFLOW_REPAIR_MAX_TEXT_BYTES) {
-  return sha256(normalizeWorkflowRepairText(value, label, maxBytes));
+function hashWorkflowRepairText(value, label2 = "Workflow repair text", maxBytes = WORKFLOW_REPAIR_MAX_TEXT_BYTES) {
+  return sha256(normalizeWorkflowRepairText(value, label2, maxBytes));
 }
 function hashValue(value) {
   return sha256(JSON.stringify(stableValue(value)));
 }
-function normalizedValues(values, label) {
+function normalizedValues(values, label2) {
   if (values === void 0) return [];
   if (!Array.isArray(values) || values.length > WORKFLOW_REPAIR_MAX_COVERAGE_ENTRIES) {
-    throw new Error(`${label} exceeds its count boundary`);
+    throw new Error(`${label2} exceeds its count boundary`);
   }
   const normalized = values.map((value) => {
     if (typeof value === "string") {
-      const bounded = boundedText(value, label);
+      const bounded = boundedText(value, label2);
       return SAFE_IDENTITY_PATTERN.test(bounded) ? bounded : hashValue(bounded);
     }
     if (!isRecord2(value) && !Array.isArray(value)) {
-      throw new Error(`${label} contains an invalid identity`);
+      throw new Error(`${label2} contains an invalid identity`);
     }
     return hashValue(value);
   });
@@ -2142,10 +3810,10 @@ function normalizedValues(values, label) {
     (left, right) => left.localeCompare(right)
   );
 }
-function combinedValues(values, label) {
+function combinedValues(values, label2) {
   return normalizedValues(
     values.flatMap((value) => value ?? []),
-    label
+    label2
   );
 }
 function identityHash(execution, explicit) {
@@ -2290,20 +3958,20 @@ function normalizeChoice(value, index) {
   if (outcome !== "retry" && outcome !== "stop" && outcome !== "contract-change") {
     throw new Error(`Repair policy choice ${id} has an invalid outcome`);
   }
-  const label = value.label ?? value.description ?? choiceLabel(id);
+  const label2 = value.label ?? value.description ?? choiceLabel(id);
   return {
     id,
-    label: boundedText(label, `repair policy choice ${index}.label`),
+    label: boundedText(label2, `repair policy choice ${index}.label`),
     outcome
   };
 }
-function policyNumber(policy, names, label) {
+function policyNumber(policy, names, label2) {
   const values = names.map((name) => policy[name]).filter((value2) => value2 !== void 0);
   if (values.length === 0)
-    throw new Error(`Repair policy ${label} is required`);
-  const value = positiveInteger(values[0], `Repair policy ${label}`);
+    throw new Error(`Repair policy ${label2} is required`);
+  const value = positiveInteger(values[0], `Repair policy ${label2}`);
   if (values.some((candidate) => candidate !== value)) {
-    throw new Error(`Repair policy ${label} aliases disagree`);
+    throw new Error(`Repair policy ${label2} aliases disagree`);
   }
   return value;
 }
@@ -3377,7 +5045,7 @@ function workflowRepairAction(pending) {
     type: "ask_user",
     decisionId: pending.decisionId,
     question: "The repair episode requires an explicit continuation decision.",
-    choices: pending.choices.map(({ id, label }) => ({ id, label })),
+    choices: pending.choices.map(({ id, label: label2 }) => ({ id, label: label2 })),
     requiredInputs: { type: "object", fields: [] },
     rationale: structuredClone(pending.rationale),
     reviewer: structuredClone(pending.reviewer),
@@ -3430,72 +5098,72 @@ function repairEpisodeForDecision(options) {
 }
 
 // src/workflow-runtime/snapshots.ts
-import { constants as fsConstants3, promises as fs5 } from "node:fs";
-import { createHash as createHash2 } from "node:crypto";
+import { constants as fsConstants3, promises as fs8 } from "node:fs";
+import { createHash as createHash3 } from "node:crypto";
 import { spawn } from "node:child_process";
-import path6 from "node:path";
+import path10 from "node:path";
 
 // src/engine/protected-run-file.ts
 import { TextDecoder as TextDecoder2 } from "util";
 var MAX_ENGINE_RUN_FILE_BYTES = 16 * 1024 * 1024;
 var ENGINE_RUN_RECORD_READ_ATTEMPTS = 8;
-function boundedMaxBytes(requested, fallback, label) {
+function boundedMaxBytes(requested, fallback, label2) {
   const value = requested ?? fallback;
   if (!Number.isSafeInteger(value) || value < 1 || value > MAX_ENGINE_RUN_FILE_BYTES) {
-    throw new Error(`${label} size bound is invalid`);
+    throw new Error(`${label2} size bound is invalid`);
   }
   return value;
 }
 function identityOf2(stat) {
   return { dev: stat.dev, ino: stat.ino, birthtime: stat.birthtimeMs };
 }
-function decodeRunText(result, label) {
+function decodeRunText(result, label2) {
   try {
     return new TextDecoder2("utf-8", { fatal: true }).decode(result.bytes);
   } catch (error) {
-    throw new Error(`${label} is not valid UTF-8`, { cause: error });
+    throw new Error(`${label2} is not valid UTF-8`, { cause: error });
   }
 }
-async function readSnapshot(changeDir, relativePath2, maxBytes, label, options = {}) {
-  const effectiveMaxBytes = boundedMaxBytes(options.maxBytes, maxBytes, label);
+async function readSnapshot(changeDir, relativePath2, maxBytes, label2, options = {}) {
+  const effectiveMaxBytes = boundedMaxBytes(options.maxBytes, maxBytes, label2);
   try {
     const result = await readProtectedProjectFile(
       changeDir,
       relativePath2,
       effectiveMaxBytes,
       {
-        label,
+        label: label2,
         hooks: options.hooks
       }
     );
-    return { result, text: decodeRunText(result, label) };
+    return { result, text: decodeRunText(result, label2) };
   } catch (error) {
     const code = error.code;
     if (code === "ENOENT" || code === "ENOTDIR") return null;
     throw error;
   }
 }
-async function readOptionalEngineRunText(changeDir, relativePath2, maxBytes, label, options = {}) {
+async function readOptionalEngineRunText(changeDir, relativePath2, maxBytes, label2, options = {}) {
   if (options.overlay) {
     return options.overlay.read(
       relativePath2,
       options.maxBytes ?? maxBytes,
-      label
+      label2
     );
   }
-  return (await readSnapshot(changeDir, relativePath2, maxBytes, label, options))?.text ?? null;
+  return (await readSnapshot(changeDir, relativePath2, maxBytes, label2, options))?.text ?? null;
 }
-async function writeEngineRunText(changeDir, relativePath2, content, maxBytes, label, options = {}) {
-  const effectiveMaxBytes = boundedMaxBytes(options.maxBytes, maxBytes, label);
+async function writeEngineRunText(changeDir, relativePath2, content, maxBytes, label2, options = {}) {
+  const effectiveMaxBytes = boundedMaxBytes(options.maxBytes, maxBytes, label2);
   if (Buffer.byteLength(content, "utf8") > effectiveMaxBytes) {
-    throw new Error(`${label} exceeds ${effectiveMaxBytes} bytes`);
+    throw new Error(`${label2} exceeds ${effectiveMaxBytes} bytes`);
   }
   if (options.overlay) {
     await options.overlay.write(
       relativePath2,
       content,
       effectiveMaxBytes,
-      label
+      label2
     );
     return;
   }
@@ -3503,14 +5171,14 @@ async function writeEngineRunText(changeDir, relativePath2, content, maxBytes, l
     changeDir,
     relativePath2,
     effectiveMaxBytes,
-    label,
+    label2,
     options
   );
   const inspection = await inspectProtectedProjectPath(
     changeDir,
     relativePath2,
     {
-      label,
+      label: label2,
       expected: "file"
     }
   );
@@ -3523,12 +5191,12 @@ async function writeEngineRunText(changeDir, relativePath2, content, maxBytes, l
         changeDir,
         relativePath2,
         effectiveMaxBytes,
-        label
+        label2
       );
       if (!expected && !current) return;
       if (!expected || !current) {
         const error = new Error(
-          `${label} changed before commit`
+          `${label2} changed before commit`
         );
         if (options.exclusive && !expected && current) error.code = "EEXIST";
         throw error;
@@ -3537,17 +5205,17 @@ async function writeEngineRunText(changeDir, relativePath2, content, maxBytes, l
         identityOf2(expected.result.stat),
         identityOf2(current.result.stat)
       ) || expected.text !== current.text) {
-        throw new Error(`${label} changed before commit`);
+        throw new Error(`${label2} changed before commit`);
       }
     }
   });
 }
-async function appendEngineRunText(changeDir, relativePath2, addition, maxBytes, label, options = {}) {
+async function appendEngineRunText(changeDir, relativePath2, addition, maxBytes, label2, options = {}) {
   const existing = await readOptionalEngineRunText(
     changeDir,
     relativePath2,
     maxBytes,
-    label,
+    label2,
     options
   );
   await writeEngineRunText(
@@ -3555,19 +5223,19 @@ async function appendEngineRunText(changeDir, relativePath2, addition, maxBytes,
     relativePath2,
     `${existing ?? ""}${addition}`,
     maxBytes,
-    label,
+    label2,
     options
   );
 }
-async function removeEngineRunFile(changeDir, relativePath2, label, options = {}) {
+async function removeEngineRunFile(changeDir, relativePath2, label2, options = {}) {
   if (options.overlay) {
-    return options.overlay.remove(relativePath2, label);
+    return options.overlay.remove(relativePath2, label2);
   }
   const inspection = await inspectProtectedProjectPath(
     changeDir,
     relativePath2,
     {
-      label,
+      label: label2,
       expected: "file"
     }
   );
@@ -3711,9 +5379,9 @@ var WorkflowContentSnapshotError = class extends Error {
 function isRecord3(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function assertKnownFields(value, keys, label) {
+function assertKnownFields(value, keys, label2) {
   const unknown = Object.keys(value).find((key) => !keys.has(key));
-  if (unknown) throw new Error(`Invalid ${label}: unknown field ${unknown}`);
+  if (unknown) throw new Error(`Invalid ${label2}: unknown field ${unknown}`);
 }
 function positiveBound(value, key) {
   const hardMax = key === "maxFiles" ? MAX_SNAPSHOT_VISITED_NODES : key === "maxFileBytes" ? MAX_SNAPSHOT_FILE_BYTES : key === "maxTotalBytes" ? MAX_SNAPSHOT_TOTAL_BYTES : key === "maxManifestBytes" ? MAX_SNAPSHOT_MANIFEST_BYTES : key === "maxVisitedNodes" ? MAX_SNAPSHOT_VISITED_NODES : key === "maxDurationMs" ? MAX_SNAPSHOT_DURATION_MS : MAX_SNAPSHOT_OMISSION_ENTRIES;
@@ -3729,18 +5397,18 @@ function positiveBound(value, key) {
   }
   return value;
 }
-function normalizeSnapshotPattern(value, label) {
-  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 512 || value.includes("\\") || value.includes("\0") || path6.posix.isAbsolute(value) || path6.win32.isAbsolute(value) || value.startsWith("~")) {
-    throw new Error(`${label} must be a bounded relative pattern`);
+function normalizeSnapshotPattern(value, label2) {
+  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 512 || value.includes("\\") || value.includes("\0") || path10.posix.isAbsolute(value) || path10.win32.isAbsolute(value) || value.startsWith("~")) {
+    throw new Error(`${label2} must be a bounded relative pattern`);
   }
   const segments = value.split("/");
   if (segments.some(
     (segment) => segment.length === 0 || segment === "." || segment === ".."
   )) {
-    throw new Error(`${label} must not contain empty or traversal segments`);
+    throw new Error(`${label2} must not contain empty or traversal segments`);
   }
   if ([...value].filter((character) => character === "*" || character === "?").length > 64) {
-    throw new Error(`${label} contains too many wildcards`);
+    throw new Error(`${label2} contains too many wildcards`);
   }
   return value;
 }
@@ -3870,9 +5538,9 @@ function normalizedLimits(limits) {
     )
   };
 }
-function normalizedPatterns(values, label) {
+function normalizedPatterns(values, label2) {
   return [
-    ...new Set(values.map((value) => normalizeSnapshotPattern(value, label)))
+    ...new Set(values.map((value) => normalizeSnapshotPattern(value, label2)))
   ].sort((left, right) => left.localeCompare(right, "en"));
 }
 function createWorkflowContentSnapshotPolicy(input) {
@@ -3995,61 +5663,61 @@ function excludesDirectory(policy, relative) {
   return policy.excludedDirectoryPrefixes.includes(relative) || policy.excludeMatchers.some((matcher) => matcher(relative));
 }
 function isInside3(root, target) {
-  const relative = path6.relative(path6.resolve(root), path6.resolve(target));
-  return relative === "" || !path6.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path6.sep}`);
+  const relative = path10.relative(path10.resolve(root), path10.resolve(target));
+  return relative === "" || !path10.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path10.sep}`);
 }
 function portableRelative(root, target) {
-  return path6.relative(root, target).split(path6.sep).join("/");
+  return path10.relative(root, target).split(path10.sep).join("/");
 }
-function relativePath(value, label, allowRoot = false) {
-  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > MAX_SNAPSHOT_PATH_BYTES || value.includes("\\") || value.includes("\0") || path6.posix.isAbsolute(value) || path6.win32.isAbsolute(value) || value.startsWith("~")) {
-    throw new Error(`${label} must be a safe relative path`);
+function relativePath(value, label2, allowRoot = false) {
+  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > MAX_SNAPSHOT_PATH_BYTES || value.includes("\\") || value.includes("\0") || path10.posix.isAbsolute(value) || path10.win32.isAbsolute(value) || value.startsWith("~")) {
+    throw new Error(`${label2} must be a safe relative path`);
   }
   if (allowRoot && value === ".") return value;
   const segments = value.split("/");
   if (segments.some(
     (segment) => segment.length === 0 || segment === "." || segment === ".."
   )) {
-    throw new Error(`${label} must be a normalized relative path`);
+    throw new Error(`${label2} must be a normalized relative path`);
   }
   return value;
 }
-function hashValue2(value, label) {
+function hashValue2(value, label2) {
   if (typeof value !== "string" || !HASH_PATTERN2.test(value)) {
-    throw new Error(`${label} must be a SHA-256 hash`);
+    throw new Error(`${label2} must be a SHA-256 hash`);
   }
   return value;
 }
-function nonNegativeInteger2(value, label) {
+function nonNegativeInteger2(value, label2) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`${label} must be a non-negative integer`);
+    throw new Error(`${label2} must be a non-negative integer`);
   }
   return value;
 }
-function parseSelectionStream(value, label) {
-  if (!isRecord3(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields(value, SNAPSHOT_SELECTION_STREAM_KEYS, label);
+function parseSelectionStream(value, label2) {
+  if (!isRecord3(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields(value, SNAPSHOT_SELECTION_STREAM_KEYS, label2);
   const recordCount = nonNegativeInteger2(
     value.recordCount,
-    `${label}.recordCount`
+    `${label2}.recordCount`
   );
   const storedRecordCount = nonNegativeInteger2(
     value.storedRecordCount,
-    `${label}.storedRecordCount`
+    `${label2}.storedRecordCount`
   );
   const visitedNodeCount = nonNegativeInteger2(
     value.visitedNodeCount,
-    `${label}.visitedNodeCount`
+    `${label2}.visitedNodeCount`
   );
   const encodedBytes = nonNegativeInteger2(
     value.encodedBytes,
-    `${label}.encodedBytes`
+    `${label2}.encodedBytes`
   );
   if (visitedNodeCount > MAX_SNAPSHOT_VISITED_NODES || recordCount > MAX_SNAPSHOT_VISITED_NODES || encodedBytes > MAX_SELECTION_BYTES) {
-    throw new Error(`${label} exceeds its enumeration bounds`);
+    throw new Error(`${label2} exceeds its enumeration bounds`);
   }
   const stream = {
-    hash: hashValue2(value.hash, `${label}.hash`),
+    hash: hashValue2(value.hash, `${label2}.hash`),
     visitedNodeCount,
     recordCount,
     storedRecordCount,
@@ -4058,10 +5726,10 @@ function parseSelectionStream(value, label) {
     unstable: value.unstable
   };
   if (typeof stream.overflow !== "boolean" || typeof stream.unstable !== "boolean") {
-    throw new Error(`${label} flags are invalid`);
+    throw new Error(`${label2} flags are invalid`);
   }
   if (storedRecordCount > recordCount || !stream.overflow && storedRecordCount !== recordCount) {
-    throw new Error(`${label} record counts are inconsistent`);
+    throw new Error(`${label2} record counts are inconsistent`);
   }
   return {
     ...stream,
@@ -4110,33 +5778,33 @@ function parsePhysicalSelection(value) {
     after
   };
 }
-function parseGitSelectionStream(value, label) {
-  if (!isRecord3(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields(value, SNAPSHOT_GIT_SELECTION_STREAM_KEYS, label);
+function parseGitSelectionStream(value, label2) {
+  if (!isRecord3(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields(value, SNAPSHOT_GIT_SELECTION_STREAM_KEYS, label2);
   const base = parseSelectionStream(
     Object.fromEntries(
       [...SNAPSHOT_SELECTION_STREAM_KEYS].map((key) => [key, value[key]])
     ),
-    label
+    label2
   );
   const outputBytes = nonNegativeInteger2(
     value.outputBytes,
-    `${label}.outputBytes`
+    `${label2}.outputBytes`
   );
   const durationMs = nonNegativeInteger2(
     value.durationMs,
-    `${label}.durationMs`
+    `${label2}.durationMs`
   );
   if (outputBytes > MAX_GIT_OUTPUT_BYTES) {
-    throw new Error(`${label}.outputBytes exceeds its bound`);
+    throw new Error(`${label2}.outputBytes exceeds its bound`);
   }
   if (durationMs > MAX_SNAPSHOT_DURATION_MS) {
-    throw new Error(`${label}.durationMs exceeds its bound`);
+    throw new Error(`${label2}.durationMs exceeds its bound`);
   }
   for (const key of ["indexHash", "workingTreeHash"]) {
     const hash4 = value[key];
     if (hash4 !== null && (typeof hash4 !== "string" || !HASH_PATTERN2.test(hash4))) {
-      throw new Error(`${label}.${key} is invalid`);
+      throw new Error(`${label2}.${key} is invalid`);
     }
   }
   return {
@@ -4186,9 +5854,9 @@ function parseGitSelection(value) {
     after
   };
 }
-function parseGitMetadata(value, label) {
-  if (!isRecord3(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields(value, SNAPSHOT_GIT_METADATA_KEYS, label);
+function parseGitMetadata(value, label2) {
+  if (!isRecord3(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields(value, SNAPSHOT_GIT_METADATA_KEYS, label2);
   for (const [key, pattern] of [
     ["head", GIT_OBJECT_HASH_PATTERN],
     ["index", HASH_PATTERN2],
@@ -4196,7 +5864,7 @@ function parseGitMetadata(value, label) {
   ]) {
     const entry = value[key];
     if (entry !== null && (typeof entry !== "string" || !pattern.test(entry))) {
-      throw new Error(`${label}.${key} is invalid`);
+      throw new Error(`${label2}.${key} is invalid`);
     }
   }
   return {
@@ -4206,40 +5874,40 @@ function parseGitMetadata(value, label) {
   };
 }
 function parseGitEvidence(value) {
-  const label = "Workflow Git snapshot evidence";
-  if (!isRecord3(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields(value, SNAPSHOT_GIT_EVIDENCE_KEYS, label);
+  const label2 = "Workflow Git snapshot evidence";
+  if (!isRecord3(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields(value, SNAPSHOT_GIT_EVIDENCE_KEYS, label2);
   if (value.schemaVersion !== WORKFLOW_CONTENT_SNAPSHOT_SCHEMA_VERSION || value.status !== "available" && value.status !== "unavailable" && value.status !== "error" && value.status !== "nested-repository") {
-    throw new Error(`${label} identity is invalid`);
+    throw new Error(`${label2} identity is invalid`);
   }
   if (!Array.isArray(value.diagnostics) || value.diagnostics.length > MAX_GIT_DIAGNOSTICS) {
-    throw new Error(`${label}.diagnostics is invalid`);
+    throw new Error(`${label2}.diagnostics is invalid`);
   }
   const diagnostics = value.diagnostics.map((diagnostic, index) => {
     if (typeof diagnostic !== "string" || diagnostic.length === 0 || diagnostic.includes("\0") || Buffer.byteLength(diagnostic, "utf8") > MAX_GIT_DIAGNOSTIC_BYTES) {
-      throw new Error(`${label}.diagnostics[${index}] is invalid`);
+      throw new Error(`${label2}.diagnostics[${index}] is invalid`);
     }
     return diagnostic;
   });
   return {
     schemaVersion: WORKFLOW_CONTENT_SNAPSHOT_SCHEMA_VERSION,
     status: value.status,
-    before: parseGitMetadata(value.before, `${label}.before`),
-    after: parseGitMetadata(value.after, `${label}.after`),
+    before: parseGitMetadata(value.before, `${label2}.before`),
+    after: parseGitMetadata(value.after, `${label2}.after`),
     diagnostics
   };
 }
 function parseSnapshotFallback(value) {
-  const label = "Workflow content snapshot fallback";
-  if (!isRecord3(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields(value, SNAPSHOT_FALLBACK_KEYS, label);
+  const label2 = "Workflow content snapshot fallback";
+  if (!isRecord3(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields(value, SNAPSHOT_FALLBACK_KEYS, label2);
   const reasons = /* @__PURE__ */ new Set([
     "git-metadata-unavailable",
     "git-provider-error",
     "git-nested-repository"
   ]);
   if (value.from !== GIT_PROVIDER || value.to !== PHYSICAL_PROVIDER || typeof value.reason !== "string" || !reasons.has(value.reason)) {
-    throw new Error(`${label} identity is invalid`);
+    throw new Error(`${label2} identity is invalid`);
   }
   return {
     from: GIT_PROVIDER,
@@ -4248,15 +5916,15 @@ function parseSnapshotFallback(value) {
   };
 }
 function parseEntry(value, index) {
-  const label = `Workflow content snapshot entry ${index}`;
-  if (!isRecord3(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields(value, SNAPSHOT_ENTRY_KEYS, label);
-  const entryPath = relativePath(value.path, `${label}.path`);
-  if (value.type !== "file") throw new Error(`${label}.type is invalid`);
+  const label2 = `Workflow content snapshot entry ${index}`;
+  if (!isRecord3(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields(value, SNAPSHOT_ENTRY_KEYS, label2);
+  const entryPath = relativePath(value.path, `${label2}.path`);
+  if (value.type !== "file") throw new Error(`${label2}.type is invalid`);
   return {
     path: entryPath,
-    hash: hashValue2(value.hash, `${label}.hash`),
-    size: nonNegativeInteger2(value.size, `${label}.size`),
+    hash: hashValue2(value.hash, `${label2}.hash`),
+    size: nonNegativeInteger2(value.size, `${label2}.size`),
     type: "file"
   };
 }
@@ -4279,31 +5947,31 @@ var OMISSION_REASONS = /* @__PURE__ */ new Set([
   "git-nested-repository"
 ]);
 function parseOmission(value, index) {
-  const label = `Workflow content snapshot omission ${index}`;
-  if (!isRecord3(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields(value, SNAPSHOT_OMISSION_KEYS, label);
+  const label2 = `Workflow content snapshot omission ${index}`;
+  if (!isRecord3(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields(value, SNAPSHOT_OMISSION_KEYS, label2);
   if (value.type !== "file" && value.type !== "directory" && value.type !== "other" || typeof value.reason !== "string" || !OMISSION_REASONS.has(
     value.reason
   )) {
-    throw new Error(`${label} fields are invalid`);
+    throw new Error(`${label2} fields are invalid`);
   }
   return {
-    path: relativePath(value.path, `${label}.path`, true),
-    size: value.size === null ? null : nonNegativeInteger2(value.size, `${label}.size`),
+    path: relativePath(value.path, `${label2}.path`, true),
+    size: value.size === null ? null : nonNegativeInteger2(value.size, `${label2}.size`),
     type: value.type,
     reason: value.reason
   };
 }
 function parseOverflow(value) {
-  const label = "Workflow content snapshot omission overflow";
-  if (!isRecord3(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields(value, SNAPSHOT_OVERFLOW_KEYS, label);
-  const hash4 = hashValue2(value.hash, `${label}.hash`);
+  const label2 = "Workflow content snapshot omission overflow";
+  if (!isRecord3(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields(value, SNAPSHOT_OVERFLOW_KEYS, label2);
+  const hash4 = hashValue2(value.hash, `${label2}.hash`);
   if (value.ref !== `workflow-snapshot://omitted-overflow/${hash4}`) {
-    throw new Error(`${label}.ref is invalid`);
+    throw new Error(`${label2}.ref is invalid`);
   }
-  const count = nonNegativeInteger2(value.count, `${label}.count`);
-  if (count < 1) throw new Error(`${label}.count must be positive`);
+  const count = nonNegativeInteger2(value.count, `${label2}.count`);
+  if (count < 1) throw new Error(`${label2}.count must be positive`);
   return {
     ref: value.ref,
     hash: hash4,
@@ -4314,78 +5982,78 @@ function sameLimits(left, right) {
   return JSON.stringify(stableValue(left)) === JSON.stringify(stableValue(right));
 }
 function parseWorkflowContentSnapshotManifest(value) {
-  const label = "Workflow content snapshot manifest";
-  if (!isRecord3(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields(value, SNAPSHOT_MANIFEST_KEYS, label);
+  const label2 = "Workflow content snapshot manifest";
+  if (!isRecord3(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields(value, SNAPSHOT_MANIFEST_KEYS, label2);
   if (value.schemaVersion !== WORKFLOW_CONTENT_SNAPSHOT_SCHEMA_VERSION || value.kind !== "workflow-content-snapshot" || value.origin !== "explicit") {
-    throw new Error(`${label} schema identity is invalid`);
+    throw new Error(`${label2} schema identity is invalid`);
   }
   if (!isRecord3(value.capture))
-    throw new Error(`${label}.capture must be an object`);
-  assertKnownFields(value.capture, SNAPSHOT_CAPTURE_KEYS, `${label}.capture`);
+    throw new Error(`${label2}.capture must be an object`);
+  assertKnownFields(value.capture, SNAPSHOT_CAPTURE_KEYS, `${label2}.capture`);
   if (value.capture.provider !== PHYSICAL_PROVIDER && value.capture.provider !== GIT_PROVIDER) {
-    throw new Error(`${label}.capture.provider is invalid`);
+    throw new Error(`${label2}.capture.provider is invalid`);
   }
   const requestedProvider = value.capture.requestedProvider === void 0 ? void 0 : value.capture.requestedProvider;
   if (requestedProvider !== void 0 && requestedProvider !== PHYSICAL_PROVIDER && requestedProvider !== GIT_PROVIDER) {
-    throw new Error(`${label}.capture.requestedProvider is invalid`);
+    throw new Error(`${label2}.capture.requestedProvider is invalid`);
   }
   const fallback = value.capture.fallback === void 0 ? void 0 : parseSnapshotFallback(value.capture.fallback);
   const physicalSelection = value.capture.physicalSelection === void 0 ? void 0 : parsePhysicalSelection(value.capture.physicalSelection);
   const gitSelection = value.capture.gitSelection === void 0 ? void 0 : parseGitSelection(value.capture.gitSelection);
   const gitEvidence = value.capture.gitEvidence === void 0 ? void 0 : parseGitEvidence(value.capture.gitEvidence);
   if (typeof value.createdAt !== "string" || !ISO_TIMESTAMP_PATTERN.test(value.createdAt) || Number.isNaN(Date.parse(value.createdAt))) {
-    throw new Error(`${label}.createdAt is invalid`);
+    throw new Error(`${label2}.createdAt is invalid`);
   }
   if (typeof value.complete !== "boolean") {
-    throw new Error(`${label}.complete is invalid`);
+    throw new Error(`${label2}.complete is invalid`);
   }
   const policy = parseWorkflowContentSnapshotPolicy(value.policy);
   if (fallback === void 0) {
     if (value.capture.provider !== policy.provider) {
-      throw new Error(`${label}.capture provider does not match policy`);
+      throw new Error(`${label2}.capture provider does not match policy`);
     }
     if (requestedProvider !== void 0 && requestedProvider !== policy.provider) {
-      throw new Error(`${label}.capture requested provider is inconsistent`);
+      throw new Error(`${label2}.capture requested provider is inconsistent`);
     }
   } else if (policy.provider !== GIT_PROVIDER || value.capture.provider !== PHYSICAL_PROVIDER || requestedProvider !== GIT_PROVIDER) {
-    throw new Error(`${label}.capture fallback is inconsistent`);
+    throw new Error(`${label2}.capture fallback is inconsistent`);
   }
   if (fallback !== void 0 && gitEvidence === void 0) {
-    throw new Error(`${label}.capture fallback evidence is missing`);
+    throw new Error(`${label2}.capture fallback evidence is missing`);
   }
   if (fallback !== void 0) {
     const expectedStatus = fallback.reason === "git-metadata-unavailable" ? "unavailable" : fallback.reason === "git-nested-repository" ? "nested-repository" : "error";
     if (gitEvidence?.status !== expectedStatus) {
-      throw new Error(`${label}.capture fallback evidence is inconsistent`);
+      throw new Error(`${label2}.capture fallback evidence is inconsistent`);
     }
   }
   if (value.capture.provider === GIT_PROVIDER && (gitEvidence === void 0 || gitSelection === void 0)) {
-    throw new Error(`${label}.capture Git evidence is missing`);
+    throw new Error(`${label2}.capture Git evidence is missing`);
   }
   if (value.capture.provider === GIT_PROVIDER && gitEvidence !== void 0 && gitEvidence.status !== "available" && value.complete) {
-    throw new Error(`${label}.complete is inconsistent with Git evidence`);
+    throw new Error(`${label2}.complete is inconsistent with Git evidence`);
   }
   if (value.capture.provider !== GIT_PROVIDER && gitSelection !== void 0) {
-    throw new Error(`${label}.capture Git selection is inconsistent`);
+    throw new Error(`${label2}.capture Git selection is inconsistent`);
   }
   if (value.capture.provider === GIT_PROVIDER && physicalSelection !== void 0) {
-    throw new Error(`${label}.capture physical selection is inconsistent`);
+    throw new Error(`${label2}.capture physical selection is inconsistent`);
   }
   if (fallback === void 0 && value.capture.provider === PHYSICAL_PROVIDER && gitEvidence !== void 0) {
-    throw new Error(`${label}.capture Git evidence is inconsistent`);
+    throw new Error(`${label2}.capture Git evidence is inconsistent`);
   }
   if (!isRecord3(value.limits))
-    throw new Error(`${label}.limits must be an object`);
-  assertKnownFields(value.limits, SNAPSHOT_LIMIT_KEYS, `${label}.limits`);
+    throw new Error(`${label2}.limits must be an object`);
+  assertKnownFields(value.limits, SNAPSHOT_LIMIT_KEYS, `${label2}.limits`);
   const limits = normalizedLimits(
     value.limits
   );
   if (!sameLimits(limits, policy.limits)) {
-    throw new Error(`${label}.limits does not match policy`);
+    throw new Error(`${label2}.limits does not match policy`);
   }
   if (!Array.isArray(value.entries) || !Array.isArray(value.omitted)) {
-    throw new Error(`${label}.entries and omissions must be arrays`);
+    throw new Error(`${label2}.entries and omissions must be arrays`);
   }
   const entries = value.entries.map(parseEntry);
   const omitted = value.omitted.map(parseOmission);
@@ -4398,20 +6066,20 @@ function parseWorkflowContentSnapshotManifest(value) {
     "git-nested-repository"
   ]);
   if (omitted.some((omission) => gitOmissionReasons.has(omission.reason)) && value.capture.provider !== GIT_PROVIDER) {
-    throw new Error(`${label} Git omissions require the Git provider`);
+    throw new Error(`${label2} Git omissions require the Git provider`);
   }
   const omissionKeys = /* @__PURE__ */ new Set();
   for (const omission of omitted) {
     const key = snapshotIdentityOmissionKey(omission);
     if (omissionKeys.has(key)) {
-      throw new Error(`${label}.omitted contains duplicate entries`);
+      throw new Error(`${label2}.omitted contains duplicate entries`);
     }
     omissionKeys.add(key);
   }
   if (entries.some(
     (entry, index) => index > 0 && entries[index - 1].path.localeCompare(entry.path, "en") >= 0
   ) || new Set(entries.map((entry) => entry.path)).size !== entries.length) {
-    throw new Error(`${label}.entries are not canonical`);
+    throw new Error(`${label2}.entries are not canonical`);
   }
   if (omitted.some(
     (omission, index) => index > 0 && snapshotOmissionSortKey(omitted[index - 1]).localeCompare(
@@ -4419,25 +6087,25 @@ function parseWorkflowContentSnapshotManifest(value) {
       "en"
     ) > 0
   )) {
-    throw new Error(`${label}.omitted is not canonical`);
+    throw new Error(`${label2}.omitted is not canonical`);
   }
   const omittedCount = nonNegativeInteger2(
     value.omittedCount,
-    `${label}.omittedCount`
+    `${label2}.omittedCount`
   );
   const omissionOverflow = value.omissionOverflow === void 0 ? void 0 : parseOverflow(value.omissionOverflow);
   const overflowCount = omittedCount - omitted.length;
   if (omitted.length > limits.maxOmissionEntries || overflowCount < 0 || overflowCount === 0 && omissionOverflow !== void 0 || overflowCount > 0 && omissionOverflow?.count !== overflowCount) {
-    throw new Error(`${label}.omissionOverflow is inconsistent`);
+    throw new Error(`${label2}.omissionOverflow is inconsistent`);
   }
   if (entries.length > limits.maxFiles) {
-    throw new Error(`${label} exceeds its file-count limit`);
+    throw new Error(`${label2} exceeds its file-count limit`);
   }
   if (entries.some((entry) => entry.size > limits.maxFileBytes) || entries.reduce((total, entry) => total + entry.size, 0) > limits.maxTotalBytes) {
-    throw new Error(`${label} exceeds its byte limits`);
+    throw new Error(`${label2} exceeds its byte limits`);
   }
   if (value.complete !== (omittedCount === 0)) {
-    throw new Error(`${label}.complete is inconsistent`);
+    throw new Error(`${label2}.complete is inconsistent`);
   }
   const physicalEnumerationOmission = omitted.filter(
     (omission) => omission.reason === "physical-enumeration-limit"
@@ -4456,52 +6124,52 @@ function parseWorkflowContentSnapshotManifest(value) {
     ...physicalChangedOmission
   ]) {
     if (omission.path !== "." || omission.type !== "directory" || omission.size !== null) {
-      throw new Error(`${label} physical selection omissions are invalid`);
+      throw new Error(`${label2} physical selection omissions are invalid`);
     }
   }
   if (physicalEnumerationOmission.length > 1 || physicalChangedOmission.length > 1) {
-    throw new Error(`${label} physical selection omissions are duplicated`);
+    throw new Error(`${label2} physical selection omissions are duplicated`);
   }
   if (physicalSelection === void 0 && (physicalEnumerationOmission.length > 0 || physicalChangedOmission.length > 0)) {
-    throw new Error(`${label} physical selection evidence is missing`);
+    throw new Error(`${label2} physical selection evidence is missing`);
   }
   if (physicalSelection !== void 0) {
     const hasOverflow = physicalSelection.status === "overflow" || physicalSelection.status === "overflow-and-changed";
     const hasChanged = physicalSelection.status === "changed" || physicalSelection.status === "overflow-and-changed";
     if (hasOverflow !== (physicalEnumerationOmission.length === 1) || hasChanged !== (physicalChangedOmission.length === 1)) {
-      throw new Error(`${label} physical selection evidence is inconsistent`);
+      throw new Error(`${label2} physical selection evidence is inconsistent`);
     }
     for (const stream of [physicalSelection.before, physicalSelection.after]) {
       if (stream.visitedNodeCount > limits.maxVisitedNodes) {
-        throw new Error(`${label} physical selection exceeds its bounds`);
+        throw new Error(`${label2} physical selection exceeds its bounds`);
       }
     }
   }
   for (const omission of [...gitEnumerationOmission, ...gitChangedOmission]) {
     if (omission.path !== "." || omission.type !== "directory" || omission.size !== null) {
-      throw new Error(`${label} Git selection omissions are invalid`);
+      throw new Error(`${label2} Git selection omissions are invalid`);
     }
   }
   if (gitEnumerationOmission.length > 1 || gitChangedOmission.length > 1) {
-    throw new Error(`${label} Git selection omissions are duplicated`);
+    throw new Error(`${label2} Git selection omissions are duplicated`);
   }
   if (gitSelection === void 0 && (gitEnumerationOmission.length > 0 || gitChangedOmission.length > 0)) {
-    throw new Error(`${label} Git selection evidence is missing`);
+    throw new Error(`${label2} Git selection evidence is missing`);
   }
   if (gitSelection !== void 0) {
     const hasOverflow = gitSelection.status === "overflow" || gitSelection.status === "overflow-and-changed";
     const hasChanged = gitSelection.status === "changed" || gitSelection.status === "overflow-and-changed";
     if (hasOverflow !== (gitEnumerationOmission.length === 1) || hasChanged !== (gitChangedOmission.length === 1)) {
-      throw new Error(`${label} Git selection evidence is inconsistent`);
+      throw new Error(`${label2} Git selection evidence is inconsistent`);
     }
     for (const stream of [gitSelection.before, gitSelection.after]) {
       if (stream.visitedNodeCount > limits.maxVisitedNodes || stream.durationMs > limits.maxDurationMs) {
-        throw new Error(`${label} Git selection exceeds its bounds`);
+        throw new Error(`${label2} Git selection exceeds its bounds`);
       }
     }
     if (gitEvidence !== void 0) {
       if (gitSelection.before.indexHash !== gitEvidence.before.index || gitSelection.before.workingTreeHash !== gitEvidence.before.workingTree || gitSelection.after.indexHash !== gitEvidence.after.index || gitSelection.after.workingTreeHash !== gitEvidence.after.workingTree) {
-        throw new Error(`${label} Git selection metadata is inconsistent`);
+        throw new Error(`${label2} Git selection metadata is inconsistent`);
       }
     }
   }
@@ -4529,7 +6197,7 @@ function parseWorkflowContentSnapshotManifest(value) {
     }),
     "utf8"
   ) > limits.maxManifestBytes) {
-    throw new Error(`${label} exceeds its manifest byte limit`);
+    throw new Error(`${label2} exceeds its manifest byte limit`);
   }
   return {
     schemaVersion: WORKFLOW_CONTENT_SNAPSHOT_SCHEMA_VERSION,
@@ -4603,16 +6271,16 @@ function hashLegacyPhysicalWorkflowContentSnapshot(value) {
 function snapshotPathForHash(hash4) {
   return `${WORKFLOW_CONTENT_SNAPSHOT_DIRECTORY}/${hash4}.json`;
 }
-function parseWorkflowContentSnapshotReference(value, label = "Workflow content snapshot reference") {
-  if (!isRecord3(value)) throw new Error(`${label} must be an object`);
+function parseWorkflowContentSnapshotReference(value, label2 = "Workflow content snapshot reference") {
+  if (!isRecord3(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields(
     value,
     /* @__PURE__ */ new Set(["schemaVersion", "kind", "hash", "path", "provider", "complete"]),
-    label
+    label2
   );
-  const hash4 = hashValue2(value.hash, `${label}.hash`);
+  const hash4 = hashValue2(value.hash, `${label2}.hash`);
   if (value.schemaVersion !== WORKFLOW_CONTENT_SNAPSHOT_SCHEMA_VERSION || value.kind !== "workflow-content-snapshot-reference" || value.path !== snapshotPathForHash(hash4) || value.provider !== PHYSICAL_PROVIDER && value.provider !== GIT_PROVIDER || typeof value.complete !== "boolean") {
-    throw new Error(`${label} identity is invalid`);
+    throw new Error(`${label2} identity is invalid`);
   }
   return {
     schemaVersion: WORKFLOW_CONTENT_SNAPSHOT_SCHEMA_VERSION,
@@ -4884,7 +6552,7 @@ async function repositoryRelativeRoot(root, execution) {
   const repositoryRoot = topLevel.stdout.toString("utf8").trim();
   let repositoryRealPath;
   try {
-    repositoryRealPath = await fs5.realpath(repositoryRoot);
+    repositoryRealPath = await fs8.realpath(repositoryRoot);
   } catch (error) {
     throw new GitProviderFailure(
       "unavailable",
@@ -4904,17 +6572,17 @@ async function hasNestedGitBoundary(root, relative) {
   const segments = relative === "." ? [] : relative.split("/");
   let cursor = root;
   for (let index = 0; index < segments.length; index += 1) {
-    cursor = path6.join(cursor, segments[index]);
+    cursor = path10.join(cursor, segments[index]);
     let stat;
     try {
-      stat = await fs5.lstat(cursor);
+      stat = await fs8.lstat(cursor);
     } catch (error) {
       if (isMissing(error)) return false;
       throw error;
     }
     if (!stat.isDirectory()) continue;
     try {
-      await fs5.lstat(path6.join(cursor, ".git"));
+      await fs8.lstat(path10.join(cursor, ".git"));
       return true;
     } catch (error) {
       if (!isMissing(error)) throw error;
@@ -4925,7 +6593,7 @@ async function hasNestedGitBoundary(root, relative) {
 function fileIdentity(stat) {
   return { dev: stat.dev, ino: stat.ino, birthtime: stat.birthtimeMs };
 }
-function sameStat(left, right) {
+function sameStat2(left, right) {
   const leftIdentity = fileIdentity(left);
   const rightIdentity = fileIdentity(right);
   const sameObject = hasComparableFileObject(leftIdentity, rightIdentity) ? sameFileObject(leftIdentity, rightIdentity) : sameFileObject(leftIdentity, rightIdentity) && left.birthtimeMs === right.birthtimeMs && left.ctimeMs === right.ctimeMs && left.size === right.size;
@@ -4950,10 +6618,10 @@ async function resolveRoot(root) {
       snapshotUnsafeScopeFinding("Workflow content snapshot root is invalid")
     );
   }
-  const lexical = path6.resolve(root);
+  const lexical = path10.resolve(root);
   let stat;
   try {
-    stat = await fs5.lstat(lexical);
+    stat = await fs8.lstat(lexical);
   } catch (error) {
     throw new WorkflowContentSnapshotError(
       snapshotUnsafeScopeFinding(
@@ -4971,7 +6639,7 @@ async function resolveRoot(root) {
   }
   let real;
   try {
-    real = await fs5.realpath(lexical);
+    real = await fs8.realpath(lexical);
   } catch (error) {
     throw new WorkflowContentSnapshotError(
       snapshotUnsafeScopeFinding(
@@ -4992,7 +6660,7 @@ async function resolveProtectedRoots(root, values) {
         )
       );
     }
-    const lexicalPath = path6.isAbsolute(value) ? path6.resolve(value) : path6.resolve(root.lexical, value);
+    const lexicalPath = path10.isAbsolute(value) ? path10.resolve(value) : path10.resolve(root.lexical, value);
     if (lexicalPath === root.lexical) {
       throw new WorkflowContentSnapshotError(
         snapshotUnsafeScopeFinding(
@@ -5001,7 +6669,7 @@ async function resolveProtectedRoots(root, values) {
       );
     }
     if (!isInside3(root.lexical, lexicalPath)) {
-      if (!path6.isAbsolute(value)) {
+      if (!path10.isAbsolute(value)) {
         throw new WorkflowContentSnapshotError(
           snapshotUnsafeScopeFinding(
             "Workflow content snapshot exclusion must stay inside the root"
@@ -5013,7 +6681,7 @@ async function resolveProtectedRoots(root, values) {
     let realPath = null;
     let exists = false;
     try {
-      const stat = await fs5.lstat(lexicalPath);
+      const stat = await fs8.lstat(lexicalPath);
       exists = true;
       if (stat.isSymbolicLink()) {
         throw new WorkflowContentSnapshotError(
@@ -5022,7 +6690,7 @@ async function resolveProtectedRoots(root, values) {
           )
         );
       }
-      realPath = await fs5.realpath(lexicalPath);
+      realPath = await fs8.realpath(lexicalPath);
       if (!isInside3(root.real, realPath)) {
         throw new WorkflowContentSnapshotError(
           snapshotUnsafeScopeFinding(
@@ -5147,8 +6815,8 @@ async function enumeratePhysicalTree(options) {
       let current;
       let currentRealPath;
       try {
-        current = await fs5.lstat(directory);
-        currentRealPath = await fs5.realpath(directory);
+        current = await fs8.lstat(directory);
+        currentRealPath = await fs8.realpath(directory);
       } catch (error) {
         if (!hasExecutionBudget(options.execution)) return;
         if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -5168,7 +6836,7 @@ async function enumeratePhysicalTree(options) {
           )
         );
       }
-      if (current.isSymbolicLink() || !current.isDirectory() || currentRealPath !== expected.realPath || !sameStat(expected.stat, current)) {
+      if (current.isSymbolicLink() || !current.isDirectory() || currentRealPath !== expected.realPath || !sameStat2(expected.stat, current)) {
         unstable = true;
         omissions.push({
           path: relativeDirectory || ".",
@@ -5181,7 +6849,7 @@ async function enumeratePhysicalTree(options) {
     }
     let handle;
     try {
-      handle = await fs5.opendir(directory);
+      handle = await fs8.opendir(directory);
     } catch (error) {
       if (!hasExecutionBudget(options.execution)) return;
       if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -5219,7 +6887,7 @@ async function enumeratePhysicalTree(options) {
           stopped = true;
           break;
         }
-        const target = path6.join(directory, child.name);
+        const target = path10.join(directory, child.name);
         const relative = portableRelative(options.root.lexical, target);
         if (!relative || relative.startsWith("..") || relative.includes("/../")) {
           throw new WorkflowContentSnapshotError(
@@ -5239,7 +6907,7 @@ async function enumeratePhysicalTree(options) {
         }
         let stat;
         try {
-          stat = await fs5.lstat(target);
+          stat = await fs8.lstat(target);
         } catch (error) {
           if (!hasExecutionBudget(options.execution)) break;
           if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -5260,7 +6928,7 @@ async function enumeratePhysicalTree(options) {
         let realDirectory = "";
         if (type === "directory") {
           try {
-            realDirectory = await fs5.realpath(target);
+            realDirectory = await fs8.realpath(target);
           } catch (error) {
             if (!hasExecutionBudget(options.execution)) break;
             if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -5353,7 +7021,7 @@ async function enumerateGitTree(options) {
         "Git returned an unsafe nested repository path"
       );
     }
-    const target = path6.resolve(options.root.lexical, ...relative.split("/"));
+    const target = path10.resolve(options.root.lexical, ...relative.split("/"));
     if (options.protectedRoots.some(
       (protectedRoot) => isScopePath(protectedRoot, target)
     )) {
@@ -5573,7 +7241,7 @@ async function enumerateGitTree(options) {
     } catch (error) {
       throw new GitProviderFailure("error", "Git returned an unsafe path");
     }
-    const target = path6.resolve(options.root.lexical, ...relative.split("/"));
+    const target = path10.resolve(options.root.lexical, ...relative.split("/"));
     if (options.protectedRoots.some(
       (protectedRoot) => isScopePath(protectedRoot, target)
     )) {
@@ -5592,7 +7260,7 @@ async function enumerateGitTree(options) {
     }
     let stat = null;
     try {
-      stat = await fs5.lstat(target);
+      stat = await fs8.lstat(target);
     } catch (error) {
       if (!isMissing(error) && !isUnreadable(error)) throw error;
       if (isUnreadable(error)) {
@@ -5653,7 +7321,7 @@ async function hashFileBounded(target, before, limits, execution) {
   const flags = process.platform === "win32" ? fsConstants3.O_RDONLY : fsConstants3.O_RDONLY | fsConstants3.O_NOFOLLOW | fsConstants3.O_NONBLOCK;
   let handle;
   try {
-    handle = await fs5.open(target, flags);
+    handle = await fs8.open(target, flags);
   } catch (error) {
     if (!hasExecutionBudget(execution)) return { status: "duration" };
     if (error.code === "ELOOP")
@@ -5665,11 +7333,11 @@ async function hashFileBounded(target, before, limits, execution) {
   try {
     const opened = await handle.stat();
     if (!hasExecutionBudget(execution)) return { status: "duration" };
-    const openedRealPath = await fs5.realpath(target);
+    const openedRealPath = await fs8.realpath(target);
     if (!hasExecutionBudget(execution)) return { status: "duration" };
-    if (!opened.isFile() || !sameStat(before, opened))
+    if (!opened.isFile() || !sameStat2(before, opened))
       return { status: "changed" };
-    const digest = createHash2("sha256");
+    const digest = createHash3("sha256");
     const buffer = Buffer.allocUnsafe(
       Math.min(64 * 1024, limits.maxFileBytes + 1)
     );
@@ -5691,10 +7359,10 @@ async function hashFileBounded(target, before, limits, execution) {
       digest.update(buffer.subarray(0, result.bytesRead));
     }
     const finalHandle = await handle.stat();
-    const finalPath = await fs5.lstat(target);
-    const finalRealPath = await fs5.realpath(target);
+    const finalPath = await fs8.lstat(target);
+    const finalRealPath = await fs8.realpath(target);
     if (!hasExecutionBudget(execution)) return { status: "duration" };
-    if (!finalHandle.isFile() || !finalPath.isFile() || !sameStat(opened, finalHandle) || !sameStat(before, finalPath) || finalRealPath !== openedRealPath || bytes !== before.size) {
+    if (!finalHandle.isFile() || !finalPath.isFile() || !sameStat2(opened, finalHandle) || !sameStat2(before, finalPath) || finalRealPath !== openedRealPath || bytes !== before.size) {
       return { status: "changed" };
     }
     return {
@@ -5979,10 +7647,10 @@ ${JSON.stringify(stableValue(value))}`
       }
       continue;
     }
-    const target = path6.resolve(root.lexical, ...record.path.split("/"));
+    const target = path10.resolve(root.lexical, ...record.path.split("/"));
     let beforeStat;
     try {
-      beforeStat = await fs5.lstat(target);
+      beforeStat = await fs8.lstat(target);
     } catch (error) {
       if (!hasExecutionBudget(execution)) break;
       if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -6032,7 +7700,7 @@ ${JSON.stringify(stableValue(value))}`
     }
     let realPath;
     try {
-      realPath = await fs5.realpath(target);
+      realPath = await fs8.realpath(target);
     } catch (error) {
       if (!hasExecutionBudget(execution)) break;
       if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -6090,8 +7758,8 @@ ${JSON.stringify(stableValue(value))}`
     let current;
     let currentRealPath;
     try {
-      current = await fs5.lstat(capturedFile.target);
-      currentRealPath = await fs5.realpath(capturedFile.target);
+      current = await fs8.lstat(capturedFile.target);
+      currentRealPath = await fs8.realpath(capturedFile.target);
     } catch (error) {
       if (!hasExecutionBudget(execution)) break;
       if (!isUnreadable(error) && !isMissing(error)) throw error;
@@ -6110,7 +7778,7 @@ ${JSON.stringify(stableValue(value))}`
       });
       continue;
     }
-    if (!current.isFile() || currentRealPath !== capturedFile.realPath || !sameStat(capturedFile.stat, current)) {
+    if (!current.isFile() || currentRealPath !== capturedFile.realPath || !sameStat2(capturedFile.stat, current)) {
       const entry = entries.find(
         (candidate) => candidate.path === capturedFile.path
       );
@@ -6500,9 +8168,9 @@ var VERIFICATION_POLICY_KEYS = /* @__PURE__ */ new Set([
 function isRecord4(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function assertKnownFields2(value, keys, label) {
+function assertKnownFields2(value, keys, label2) {
   const unknown = Object.keys(value).find((key) => !keys.has(key));
-  if (unknown) throw new Error(`Invalid ${label}: unknown field ${unknown}`);
+  if (unknown) throw new Error(`Invalid ${label2}: unknown field ${unknown}`);
 }
 function requiredBound(value, key) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > MAX_PROFILE_BOUND) {
@@ -7189,11 +8857,11 @@ function narrowRuntimeMetadata(value, filePath) {
     );
   }
   assertObject(value.protocol, filePath, "runtime.protocol");
-  if (value.protocol.schemaVersion !== 1) {
+  if (value.protocol.schemaVersion !== 1 && !(value.protocol.schemaVersion === 2 && value.protocol.phaseHandoffs)) {
     throw invalidDocument(
       filePath,
       "runtime.protocol.schemaVersion",
-      "must be 1"
+      "must be 1 or a phase-enabled version 2"
     );
   }
   assertObject(value.nodeToStep, filePath, "runtime.nodeToStep");
@@ -7288,7 +8956,7 @@ function narrowRuntimeEvals(value, filePath, fieldPath) {
   });
   return value;
 }
-function loadSkillPackageDocument(document, root, filePath = path7.join(root, "package.json")) {
+function loadSkillPackageDocument(document, root, filePath = path11.join(root, "package.json")) {
   assertObject(document, filePath);
   const packageKind = document.packageKind === "runtime" ? "runtime" : void 0;
   const runtime = narrowRuntimeMetadata(document.runtime, filePath);
@@ -7304,7 +8972,7 @@ function loadSkillPackageDocument(document, root, filePath = path7.join(root, "p
     confirmationRequiredFor: definition.tools.filter((tool) => tool.requiresConfirmation).map((tool) => tool.id)
   };
   return {
-    root: path7.resolve(root),
+    root: path11.resolve(root),
     packageKind,
     runtime,
     definition,
@@ -7317,7 +8985,7 @@ function loadSkillPackageDocument(document, root, filePath = path7.join(root, "p
 }
 
 // src/skill-runtime/validate.ts
-import path8 from "path";
+import path12 from "path";
 function validatesAction(action, pkg, errors, stepId2) {
   if (action.type === "invoke_skill" && !pkg.definition.skills.some((item) => item.id === action.ref)) {
     errors.push(
@@ -7399,8 +9067,8 @@ function validateSkillPackage(pkg) {
   }
   for (const tool of definition.tools) {
     if (tool.kind !== "script") continue;
-    const normalized = path8.posix.normalize(tool.source.replaceAll("\\", "/"));
-    if (path8.isAbsolute(tool.source) || normalized === ".." || normalized.startsWith("../")) {
+    const normalized = path12.posix.normalize(tool.source.replaceAll("\\", "/"));
+    if (path12.isAbsolute(tool.source) || normalized === ".." || normalized.startsWith("../")) {
       errors.push(
         `script tool ${tool.id} must reference a relative path inside the Skill package`
       );
@@ -7432,41 +9100,41 @@ function packageDocument(pkg) {
   });
 }
 function normalizedRelativePath(source) {
-  return path9.posix.normalize(source.replaceAll("\\", "/"));
+  return path13.posix.normalize(source.replaceAll("\\", "/"));
 }
-function assertInside(parent, target, label) {
-  const relative = path9.relative(parent, target);
-  if (relative === "" || !path9.isAbsolute(relative) && !relative.startsWith(`..${path9.sep}`)) {
+function assertInside(parent, target, label2) {
+  const relative = path13.relative(parent, target);
+  if (relative === "" || !path13.isAbsolute(relative) && !relative.startsWith(`..${path13.sep}`)) {
     return;
   }
-  throw new Error(`${label} resolves outside the Skill package`);
+  throw new Error(`${label2} resolves outside the Skill package`);
 }
-async function readPackageFile(root, relativePath2, label) {
+async function readPackageFile(root, relativePath2, label2) {
   const normalized = normalizedRelativePath(relativePath2);
-  if (path9.posix.isAbsolute(normalized) || normalized === ".." || normalized.startsWith("../")) {
-    throw new Error(`${label} resolves outside the Skill package`);
+  if (path13.posix.isAbsolute(normalized) || normalized === ".." || normalized.startsWith("../")) {
+    throw new Error(`${label2} resolves outside the Skill package`);
   }
-  const target = path9.resolve(root, ...normalized.split("/"));
-  assertInside(root, target, label);
+  const target = path13.resolve(root, ...normalized.split("/"));
+  assertInside(root, target, label2);
   let realTarget;
   try {
-    realTarget = await fs6.realpath(target);
+    realTarget = await fs9.realpath(target);
   } catch (error) {
     if (error.code === "ENOENT") {
-      throw new Error(`${label} does not exist: ${relativePath2}`, {
+      throw new Error(`${label2} does not exist: ${relativePath2}`, {
         cause: error
       });
     }
     throw error;
   }
-  assertInside(root, realTarget, label);
-  if (!(await fs6.stat(realTarget)).isFile()) {
-    throw new Error(`${label} is not a file: ${relativePath2}`);
+  assertInside(root, realTarget, label2);
+  if (!(await fs9.stat(realTarget)).isFile()) {
+    throw new Error(`${label2} is not a file: ${relativePath2}`);
   }
-  return { path: normalized, content: await fs6.readFile(realTarget) };
+  return { path: normalized, content: await fs9.readFile(realTarget) };
 }
 async function snapshotFiles(pkg) {
-  const root = await fs6.realpath(pkg.root);
+  const root = await fs9.realpath(pkg.root);
   const files = pkg.packageKind === "runtime" ? [] : [await readPackageFile(root, "SKILL.md", "SKILL.md")];
   for (const tool of pkg.definition.tools) {
     if (tool.kind !== "script") continue;
@@ -7479,9 +9147,9 @@ async function snapshotFiles(pkg) {
 function hashSnapshot(document, files) {
   const fileDigests = files.map((file) => ({
     path: file.path,
-    sha256: createHash3("sha256").update(file.content).digest("hex")
+    sha256: createHash4("sha256").update(file.content).digest("hex")
   }));
-  return createHash3("sha256").update(
+  return createHash4("sha256").update(
     JSON.stringify(stableValue({ package: document, files: fileDigests }))
   ).digest("hex");
 }
@@ -7498,7 +9166,7 @@ async function hashSkillPackage(pkg) {
 }
 async function pathExists(target) {
   try {
-    await fs6.access(target);
+    await fs9.access(target);
     return true;
   } catch (error) {
     if (error.code === "ENOENT") return false;
@@ -7507,17 +9175,17 @@ async function pathExists(target) {
 }
 async function verifyPublishedSnapshot(snapshotDir, material) {
   try {
-    const storedHash = (await fs6.readFile(path9.join(snapshotDir, "sha256"), "utf8")).trim();
+    const storedHash = (await fs9.readFile(path13.join(snapshotDir, "sha256"), "utf8")).trim();
     if (storedHash !== material.hash) throw new Error("hash mismatch");
-    const storedPackage = await fs6.readFile(
-      path9.join(snapshotDir, "package.json"),
+    const storedPackage = await fs9.readFile(
+      path13.join(snapshotDir, "package.json"),
       "utf8"
     );
     if (storedPackage !== packageJson(material.document))
       throw new Error("package mismatch");
     for (const file of material.files) {
-      const stored = await fs6.readFile(
-        path9.join(snapshotDir, ...file.path.split("/"))
+      const stored = await fs9.readFile(
+        path13.join(snapshotDir, ...file.path.split("/"))
       );
       if (!stored.equals(file.content))
         throw new Error(`file mismatch: ${file.path}`);
@@ -7530,40 +9198,40 @@ async function verifyPublishedSnapshot(snapshotDir, material) {
 }
 async function createSkillSnapshot(pkg, changeDir) {
   const material = await snapshotMaterial(pkg);
-  const snapshotsRoot = path9.resolve(changeDir, ".badger", "skill-snapshots");
-  const snapshotDir = path9.join(snapshotsRoot, material.hash);
-  await fs6.mkdir(snapshotsRoot, { recursive: true });
+  const snapshotsRoot = path13.resolve(changeDir, ".badger", "skill-snapshots");
+  const snapshotDir = path13.join(snapshotsRoot, material.hash);
+  await fs9.mkdir(snapshotsRoot, { recursive: true });
   if (await pathExists(snapshotDir)) {
     await verifyPublishedSnapshot(snapshotDir, material);
     return { hash: material.hash, snapshotDir };
   }
-  const temporaryDir = path9.join(snapshotsRoot, `.tmp-${randomUUID3()}`);
+  const temporaryDir = path13.join(snapshotsRoot, `.tmp-${randomUUID3()}`);
   assertInside(snapshotsRoot, temporaryDir, "Temporary snapshot");
   assertInside(snapshotsRoot, snapshotDir, "Published snapshot");
   try {
-    await fs6.mkdir(temporaryDir);
+    await fs9.mkdir(temporaryDir);
     for (const file of material.files) {
-      const destination = path9.join(temporaryDir, ...file.path.split("/"));
+      const destination = path13.join(temporaryDir, ...file.path.split("/"));
       assertInside(temporaryDir, destination, `Snapshot file ${file.path}`);
-      await fs6.mkdir(path9.dirname(destination), { recursive: true });
-      await fs6.writeFile(destination, file.content);
+      await fs9.mkdir(path13.dirname(destination), { recursive: true });
+      await fs9.writeFile(destination, file.content);
     }
-    await fs6.writeFile(
-      path9.join(temporaryDir, "package.json"),
+    await fs9.writeFile(
+      path13.join(temporaryDir, "package.json"),
       packageJson(material.document)
     );
-    await fs6.writeFile(path9.join(temporaryDir, "sha256"), material.hash + "\n");
-    await fs6.rename(temporaryDir, snapshotDir);
+    await fs9.writeFile(path13.join(temporaryDir, "sha256"), material.hash + "\n");
+    await fs9.rename(temporaryDir, snapshotDir);
   } catch (error) {
     if (await pathExists(snapshotDir)) {
       try {
         await verifyPublishedSnapshot(snapshotDir, material);
       } finally {
-        await fs6.rm(temporaryDir, { recursive: true, force: true });
+        await fs9.rm(temporaryDir, { recursive: true, force: true });
       }
       return { hash: material.hash, snapshotDir };
     }
-    await fs6.rm(temporaryDir, { recursive: true, force: true });
+    await fs9.rm(temporaryDir, { recursive: true, force: true });
     throw error;
   }
   return { hash: material.hash, snapshotDir };
@@ -7572,17 +9240,17 @@ async function readSkillSnapshot(changeDir, hash4) {
   if (!/^[a-f0-9]{64}$/u.test(hash4)) {
     throw new Error(`Invalid Skill snapshot hash: ${hash4}`);
   }
-  const snapshotsRoot = path9.resolve(changeDir, ".badger", "skill-snapshots");
-  const snapshotDir = path9.join(snapshotsRoot, hash4);
+  const snapshotsRoot = path13.resolve(changeDir, ".badger", "skill-snapshots");
+  const snapshotDir = path13.join(snapshotsRoot, hash4);
   assertInside(snapshotsRoot, snapshotDir, "Skill snapshot");
   try {
-    const storedHash = (await fs6.readFile(path9.join(snapshotDir, "sha256"), "utf8")).trim();
+    const storedHash = (await fs9.readFile(path13.join(snapshotDir, "sha256"), "utf8")).trim();
     if (storedHash !== hash4) {
       throw new Error(`stored hash is ${storedHash || "(empty)"}`);
     }
-    const packagePath = path9.join(snapshotDir, "package.json");
+    const packagePath = path13.join(snapshotDir, "package.json");
     const document = JSON.parse(
-      await fs6.readFile(packagePath, "utf8")
+      await fs9.readFile(packagePath, "utf8")
     );
     const pkg = loadSkillPackageDocument(document, snapshotDir, packagePath);
     const errors = validateSkillPackage(pkg);
@@ -7602,21 +9270,21 @@ async function readSkillSnapshot(changeDir, hash4) {
 }
 
 // src/engine/run-store.ts
-import path12 from "path";
+import path16 from "path";
 
 // src/workflow-runtime/finalization.ts
-import { promises as fs9 } from "node:fs";
-import path11 from "node:path";
+import { promises as fs12 } from "node:fs";
+import path15 from "node:path";
 
 // src/workflow-runtime/revision-claim.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
-import { promises as fs8 } from "node:fs";
+import { promises as fs11 } from "node:fs";
 import os from "node:os";
 
 // src/workflow-runtime/host-identity.ts
 import { execFile } from "node:child_process";
-import { promises as fs7 } from "node:fs";
-import path10 from "node:path";
+import { promises as fs10 } from "node:fs";
+import path14 from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
 var cachedHostIdentity;
@@ -7625,8 +9293,8 @@ async function readHostIdentity() {
     let parts;
     if (process.platform === "linux") {
       parts = await Promise.all([
-        fs7.readFile("/proc/sys/kernel/random/boot_id", "utf8"),
-        fs7.readlink("/proc/self/ns/pid")
+        fs10.readFile("/proc/sys/kernel/random/boot_id", "utf8"),
+        fs10.readlink("/proc/self/ns/pid")
       ]);
     } else if (process.platform === "darwin") {
       const result = await execFileAsync(
@@ -7636,7 +9304,7 @@ async function readHostIdentity() {
       );
       parts = result.stdout.trim().split("\n");
     } else if (process.platform === "win32") {
-      const executable = path10.join(
+      const executable = path14.join(
         process.env.SystemRoot ?? "C:\\Windows",
         "System32",
         "WindowsPowerShell",
@@ -7681,39 +9349,39 @@ var CLAIM_POLL_INTERVAL_MS = 10;
 function isRecord5(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function assertKnownFields3(value, keys, label) {
+function assertKnownFields3(value, keys, label2) {
   const unknown = Object.keys(value).find((key) => !keys.has(key));
-  if (unknown) throw new Error(`Invalid ${label}: unknown field ${unknown}`);
+  if (unknown) throw new Error(`Invalid ${label2}: unknown field ${unknown}`);
 }
-function requiredText(value, key, label) {
+function requiredText(value, key, label2) {
   if (typeof value !== "string" || value.length === 0 || value.length > CLAIM_MAX_IDENTIFIER_LENGTH || /[\u0000\r\n]/u.test(value)) {
-    throw new Error(`Invalid ${label}: ${key} must be a bounded string`);
+    throw new Error(`Invalid ${label2}: ${key} must be a bounded string`);
   }
   return value;
 }
-function timestamp(value, key, label) {
-  const result = requiredText(value, key, label);
+function timestamp(value, key, label2) {
+  const result = requiredText(value, key, label2);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(result)) {
-    throw new Error(`Invalid ${label}: ${key} must be an ISO timestamp`);
+    throw new Error(`Invalid ${label2}: ${key} must be an ISO timestamp`);
   }
   return result;
 }
-function nonNegativeInteger3(value, key, label) {
+function nonNegativeInteger3(value, key, label2) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`Invalid ${label}: ${key} must be a non-negative integer`);
+    throw new Error(`Invalid ${label2}: ${key} must be a non-negative integer`);
   }
   return value;
 }
-function hash(value, key, label) {
-  const result = requiredText(value, key, label);
+function hash(value, key, label2) {
+  const result = requiredText(value, key, label2);
   if (!/^[a-f0-9]{64}$/u.test(result)) {
-    throw new Error(`Invalid ${label}: ${key} must be a SHA-256 hash`);
+    throw new Error(`Invalid ${label2}: ${key} must be a SHA-256 hash`);
   }
   return result;
 }
 function parseExecutionIdentity(value, allowLegacy = false) {
-  const label = "Workflow revision claim execution";
-  if (!isRecord5(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow revision claim execution";
+  if (!isRecord5(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields3(
     value,
     /* @__PURE__ */ new Set([
@@ -7726,63 +9394,63 @@ function parseExecutionIdentity(value, allowLegacy = false) {
       "findingCatalogVersion",
       "durabilityProfile"
     ]),
-    label
+    label2
   );
   if (!isRecord5(value.nodeToStep)) {
-    throw new Error(`Invalid ${label}: nodeToStep must be an object`);
+    throw new Error(`Invalid ${label2}: nodeToStep must be an object`);
   }
   const nodeToStep = {};
   for (const [nodeId, stepId2] of Object.entries(value.nodeToStep)) {
-    nodeToStep[requiredText(nodeId, "nodeId", label)] = requiredText(
+    nodeToStep[requiredText(nodeId, "nodeId", label2)] = requiredText(
       stepId2,
       `nodeToStep.${nodeId}`,
-      label
+      label2
     );
   }
   if (allowLegacy && value.durabilityProfile === void 0) {
     if (value.capabilityVersion !== void 0 && value.capabilityVersion !== 3)
-      throw new Error(`Invalid ${label}: capabilityVersion`);
+      throw new Error(`Invalid ${label2}: capabilityVersion`);
     if (value.findingCatalogVersion !== void 0 && value.findingCatalogVersion !== 1)
-      throw new Error(`Invalid ${label}: findingCatalogVersion`);
+      throw new Error(`Invalid ${label2}: findingCatalogVersion`);
     return {
-      protocolHash: hash(value.protocolHash, "protocolHash", label),
-      packageHash: hash(value.packageHash, "packageHash", label),
-      snapshotHash: hash(value.snapshotHash, "snapshotHash", label),
+      protocolHash: hash(value.protocolHash, "protocolHash", label2),
+      packageHash: hash(value.packageHash, "packageHash", label2),
+      snapshotHash: hash(value.snapshotHash, "snapshotHash", label2),
       nodeToStep,
       ...value.capabilityVersion === 3 ? { capabilityVersion: 3 } : {},
-      ...value.resolverHash === void 0 ? {} : { resolverHash: hash(value.resolverHash, "resolverHash", label) },
+      ...value.resolverHash === void 0 ? {} : { resolverHash: hash(value.resolverHash, "resolverHash", label2) },
       ...value.findingCatalogVersion === 1 ? { findingCatalogVersion: 1 } : {}
     };
   }
   if (value.capabilityVersion !== 3) {
-    throw new Error(`Invalid ${label}: capabilityVersion is required`);
+    throw new Error(`Invalid ${label2}: capabilityVersion is required`);
   }
   if (typeof value.resolverHash !== "string" || !/^[a-f0-9]{64}$/u.test(value.resolverHash)) {
-    throw new Error(`Invalid ${label}: resolverHash is required`);
+    throw new Error(`Invalid ${label2}: resolverHash is required`);
   }
   if (value.findingCatalogVersion !== 1) {
-    throw new Error(`Invalid ${label}: findingCatalogVersion is required`);
+    throw new Error(`Invalid ${label2}: findingCatalogVersion is required`);
   }
   if (value.durabilityProfile === void 0) {
-    throw new Error(`Invalid ${label}: durabilityProfile is required`);
+    throw new Error(`Invalid ${label2}: durabilityProfile is required`);
   }
   const durabilityProfile = parseWorkflowDurabilityProfile(
     value.durabilityProfile
   );
   return {
-    protocolHash: hash(value.protocolHash, "protocolHash", label),
-    packageHash: hash(value.packageHash, "packageHash", label),
-    snapshotHash: hash(value.snapshotHash, "snapshotHash", label),
+    protocolHash: hash(value.protocolHash, "protocolHash", label2),
+    packageHash: hash(value.packageHash, "packageHash", label2),
+    snapshotHash: hash(value.snapshotHash, "snapshotHash", label2),
     nodeToStep,
     ...value.capabilityVersion === 3 ? { capabilityVersion: 3 } : {},
-    resolverHash: hash(value.resolverHash, "resolverHash", label),
+    resolverHash: hash(value.resolverHash, "resolverHash", label2),
     findingCatalogVersion: 1,
     durabilityProfile
   };
 }
 function parseClaim(value) {
-  const label = "Workflow revision claim";
-  if (!isRecord5(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow revision claim";
+  if (!isRecord5(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields3(
     value,
     /* @__PURE__ */ new Set([
@@ -7802,55 +9470,55 @@ function parseClaim(value) {
       "createdAt",
       "committedAt"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== 1 || value.kind !== "workflow-revision-claim") {
-    throw new Error(`Invalid ${label}: schema identity is invalid`);
+    throw new Error(`Invalid ${label2}: schema identity is invalid`);
   }
   if (value.status !== "prepared" && value.status !== "committed") {
-    throw new Error(`Invalid ${label}: status is invalid`);
+    throw new Error(`Invalid ${label2}: status is invalid`);
   }
   if (value.operation !== "workflow.submit") {
-    throw new Error(`Invalid ${label}: operation is invalid`);
+    throw new Error(`Invalid ${label2}: operation is invalid`);
   }
   const expectedRevision = nonNegativeInteger3(
     value.expectedRevision,
     "expectedRevision",
-    label
+    label2
   );
   const intendedRevision = nonNegativeInteger3(
     value.intendedRevision,
     "intendedRevision",
-    label
+    label2
   );
   if (intendedRevision !== expectedRevision + 1) {
-    throw new Error(`Invalid ${label}: revisions are not consecutive`);
+    throw new Error(`Invalid ${label2}: revisions are not consecutive`);
   }
-  const committedAt = value.committedAt === void 0 ? void 0 : requiredText(value.committedAt, "committedAt", label);
+  const committedAt = value.committedAt === void 0 ? void 0 : requiredText(value.committedAt, "committedAt", label2);
   if (value.status === "committed" !== (committedAt !== void 0)) {
-    throw new Error(`Invalid ${label}: committedAt does not match status`);
+    throw new Error(`Invalid ${label2}: committedAt does not match status`);
   }
-  const ownerToken = requiredText(value.ownerToken, "ownerToken", label);
+  const ownerToken = requiredText(value.ownerToken, "ownerToken", label2);
   if (value.ownerHostId !== void 0 && value.ownerHostId !== null && (typeof value.ownerHostId !== "string" || !/^[a-f0-9]{64}$/u.test(value.ownerHostId)))
-    throw new Error(`Invalid ${label}: ownerHostId`);
+    throw new Error(`Invalid ${label2}: ownerHostId`);
   if (value.ownerPid !== void 0 && (!Number.isSafeInteger(value.ownerPid) || Number(value.ownerPid) < 1))
-    throw new Error(`Invalid ${label}: ownerPid`);
+    throw new Error(`Invalid ${label2}: ownerPid`);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
     ownerToken
   )) {
-    throw new Error(`Invalid ${label}: ownerToken is invalid`);
+    throw new Error(`Invalid ${label2}: ownerToken is invalid`);
   }
   return {
     schemaVersion: 1,
     kind: "workflow-revision-claim",
     status: value.status,
     operation: "workflow.submit",
-    runId: requiredText(value.runId, "runId", label),
+    runId: requiredText(value.runId, "runId", label2),
     expectedRevision,
     expectedActionId: requiredText(
       value.expectedActionId,
       "expectedActionId",
-      label
+      label2
     ),
     intendedRevision,
     execution: parseExecutionIdentity(value.execution, true),
@@ -7861,11 +9529,11 @@ function parseClaim(value) {
       ownerHostname: requiredText(
         value.ownerHostname,
         "ownerHostname",
-        label
+        label2
       )
     },
-    createdAt: timestamp(value.createdAt, "createdAt", label),
-    ...committedAt ? { committedAt: timestamp(committedAt, "committedAt", label) } : {}
+    createdAt: timestamp(value.createdAt, "createdAt", label2),
+    ...committedAt ? { committedAt: timestamp(committedAt, "committedAt", label2) } : {}
   };
 }
 function revisionClaimPath(input) {
@@ -7919,7 +9587,7 @@ async function clearAbandonedLegacyRevisionClaims(runRoot) {
       { label: "Workflow revision claims", expected: "directory" }
     );
     if (!inspected.exists) return;
-    files = await fs8.readdir(inspected.target);
+    files = await fs11.readdir(inspected.target);
   } catch (error) {
     if (error.code === "ENOENT") return;
     throw error;
@@ -8182,80 +9850,80 @@ async function invokeFault(boundary) {
 function isRecord6(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function assertKnownFields4(value, keys, label) {
+function assertKnownFields4(value, keys, label2) {
   const unknown = Object.keys(value).find((key) => !keys.has(key));
-  if (unknown) throw new Error(`${label} has unknown field: ${unknown}`);
+  if (unknown) throw new Error(`${label2} has unknown field: ${unknown}`);
 }
-function boundedText2(value, label) {
+function boundedText2(value, label2) {
   if (typeof value !== "string" || value.length === 0 || value.length > MAX_IDENTIFIER_LENGTH || /[\u0000\r\n]/u.test(value)) {
-    throw new Error(`${label} must be a bounded non-empty string`);
+    throw new Error(`${label2} must be a bounded non-empty string`);
   }
   return value;
 }
-function boundedContent(value, label) {
+function boundedContent(value, label2) {
   if (typeof value !== "string" || Buffer.byteLength(value, "utf8") > WORKFLOW_FINALIZATION_MAX_TEXT_BYTES) {
-    throw new Error(`${label} exceeds its byte bound`);
+    throw new Error(`${label2} exceeds its byte bound`);
   }
   return value;
 }
-function safeId(value, label) {
-  const result = boundedText2(value, label);
+function safeId(value, label2) {
+  const result = boundedText2(value, label2);
   if (!SAFE_ID_PATTERN.test(result)) {
-    throw new Error(`${label} contains unsafe characters`);
+    throw new Error(`${label2} contains unsafe characters`);
   }
   return result;
 }
-function boundedHash2(value, label) {
-  const result = boundedText2(value, label);
+function boundedHash2(value, label2) {
+  const result = boundedText2(value, label2);
   if (!HASH_PATTERN3.test(result))
-    throw new Error(`${label} must be a SHA-256 hash`);
+    throw new Error(`${label2} must be a SHA-256 hash`);
   return result;
 }
-function nullableHash(value, label) {
+function nullableHash(value, label2) {
   if (value === null) return null;
-  return boundedHash2(value, label);
+  return boundedHash2(value, label2);
 }
-function nonNegativeInteger4(value, label) {
+function nonNegativeInteger4(value, label2) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`${label} must be a non-negative integer`);
+    throw new Error(`${label2} must be a non-negative integer`);
   }
   return value;
 }
-function normalizePath(value, label, allowDot = false) {
-  if (typeof value !== "string") throw new Error(`${label} must be a string`);
+function normalizePath(value, label2, allowDot = false) {
+  if (typeof value !== "string") throw new Error(`${label2} must be a string`);
   const normalized = value.trim().replaceAll("\\", "/");
   if (allowDot && (normalized === "." || normalized === "")) return "";
-  if (normalized.length === 0 || path11.posix.isAbsolute(normalized) || path11.win32.isAbsolute(normalized) || /^(?:~|[\\/]|[A-Za-z]:)/u.test(normalized)) {
-    throw new Error(`${label} must be relative`);
+  if (normalized.length === 0 || path15.posix.isAbsolute(normalized) || path15.win32.isAbsolute(normalized) || /^(?:~|[\\/]|[A-Za-z]:)/u.test(normalized)) {
+    throw new Error(`${label2} must be relative`);
   }
   const segments = normalized.split("/");
   if (segments.some(
     (segment) => segment.length === 0 || segment === "." || segment === ".."
   ) || /[*?]/u.test(normalized)) {
-    throw new Error(`${label} must be a safe relative path`);
+    throw new Error(`${label2} must be a safe relative path`);
   }
   return segments.join("/");
 }
 function parseFinalizationRoot(value, index) {
-  const label = `Workflow finalization root ${index}`;
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields4(value, /* @__PURE__ */ new Set(["id", "path"]), label);
+  const label2 = `Workflow finalization root ${index}`;
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields4(value, /* @__PURE__ */ new Set(["id", "path"]), label2);
   const root = {
-    id: safeId(value.id, `${label} id`),
-    path: normalizePath(value.path, `${label} path`, true)
+    id: safeId(value.id, `${label2} id`),
+    path: normalizePath(value.path, `${label2} path`, true)
   };
   if (isProtectedRuntimePath(root.path)) {
-    throw new Error(`${label} cannot target the protected runtime directory`);
+    throw new Error(`${label2} cannot target the protected runtime directory`);
   }
   return root;
 }
-function normalizeStringList(value, label) {
+function normalizeStringList(value, label2) {
   if (!Array.isArray(value) || value.length > 64) {
-    throw new Error(`${label} must be a bounded array`);
+    throw new Error(`${label2} must be a bounded array`);
   }
-  const values = value.map((item) => boundedText2(item, label));
+  const values = value.map((item) => boundedText2(item, label2));
   if (new Set(values).size !== values.length) {
-    throw new Error(`${label} must not contain duplicates`);
+    throw new Error(`${label2} must not contain duplicates`);
   }
   return [...values].sort((left, right) => left.localeCompare(right));
 }
@@ -8327,10 +9995,10 @@ function normalizeConfirmation(value) {
   };
 }
 function normalizeOperation(value, index, roots) {
-  const label = `Finalization operation ${index}`;
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = `Finalization operation ${index}`;
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   if (typeof value.kind !== "string")
-    throw new Error(`${label} kind is required`);
+    throw new Error(`${label2} kind is required`);
   const kind = value.kind;
   if (kind === "write") {
     assertKnownFields4(
@@ -8343,41 +10011,41 @@ function normalizeOperation(value, index, roots) {
         "content",
         "requiresConfirmation"
       ]),
-      label
+      label2
     );
     if (value.requiresConfirmation !== void 0 && typeof value.requiresConfirmation !== "boolean") {
-      throw new Error(`${label} requiresConfirmation must be boolean`);
+      throw new Error(`${label2} requiresConfirmation must be boolean`);
     }
     const operation2 = {
-      id: safeId(value.id, `${label} id`),
+      id: safeId(value.id, `${label2} id`),
       kind: "write",
-      root: safeId(value.root, `${label} root`),
-      target: normalizePath(value.target, `${label} target`),
-      content: boundedContent(value.content, `${label} content`),
+      root: safeId(value.root, `${label2} root`),
+      target: normalizePath(value.target, `${label2} target`),
+      content: boundedContent(value.content, `${label2} content`),
       ...value.requiresConfirmation === void 0 ? {} : { requiresConfirmation: value.requiresConfirmation }
     };
     if (!roots.has(operation2.root))
-      throw new Error(`${label} root is not declared`);
+      throw new Error(`${label2} root is not declared`);
     return operation2;
   }
   if (kind === "remove") {
     assertKnownFields4(
       value,
       /* @__PURE__ */ new Set(["id", "kind", "root", "target", "requiresConfirmation"]),
-      label
+      label2
     );
     if (value.requiresConfirmation !== void 0 && typeof value.requiresConfirmation !== "boolean") {
-      throw new Error(`${label} requiresConfirmation must be boolean`);
+      throw new Error(`${label2} requiresConfirmation must be boolean`);
     }
     const operation2 = {
-      id: safeId(value.id, `${label} id`),
+      id: safeId(value.id, `${label2} id`),
       kind: "remove",
-      root: safeId(value.root, `${label} root`),
-      target: normalizePath(value.target, `${label} target`),
+      root: safeId(value.root, `${label2} root`),
+      target: normalizePath(value.target, `${label2} target`),
       ...value.requiresConfirmation === void 0 ? {} : { requiresConfirmation: value.requiresConfirmation }
     };
     if (!roots.has(operation2.root))
-      throw new Error(`${label} root is not declared`);
+      throw new Error(`${label2} root is not declared`);
     return operation2;
   }
   if (kind === "move") {
@@ -8391,27 +10059,27 @@ function normalizeOperation(value, index, roots) {
         "target",
         "requiresConfirmation"
       ]),
-      label
+      label2
     );
     if (value.requiresConfirmation !== void 0 && typeof value.requiresConfirmation !== "boolean") {
-      throw new Error(`${label} requiresConfirmation must be boolean`);
+      throw new Error(`${label2} requiresConfirmation must be boolean`);
     }
     const operation2 = {
-      id: safeId(value.id, `${label} id`),
+      id: safeId(value.id, `${label2} id`),
       kind: "move",
-      root: safeId(value.root, `${label} root`),
-      source: normalizePath(value.source, `${label} source`),
-      target: normalizePath(value.target, `${label} target`),
+      root: safeId(value.root, `${label2} root`),
+      source: normalizePath(value.source, `${label2} source`),
+      target: normalizePath(value.target, `${label2} target`),
       ...value.requiresConfirmation === void 0 ? {} : { requiresConfirmation: value.requiresConfirmation }
     };
     if (!roots.has(operation2.root))
-      throw new Error(`${label} root is not declared`);
+      throw new Error(`${label2} root is not declared`);
     if (operation2.source === operation2.target) {
-      throw new Error(`${label} source and target must differ`);
+      throw new Error(`${label2} source and target must differ`);
     }
     return operation2;
   }
-  throw new Error(`${label} kind is not registered: ${kind}`);
+  throw new Error(`${label2} kind is not registered: ${kind}`);
 }
 function normalizeWorkflowFinalizationDefinition(value) {
   if (!isRecord6(value))
@@ -8505,25 +10173,25 @@ function normalizeWorkflowFinalizationDefinition(value) {
 function validateWorkflowFinalizationDefinition(value) {
   normalizeWorkflowFinalizationDefinition(value);
 }
-function parseReviewerPolicy(value, label) {
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields4(value, /* @__PURE__ */ new Set(["subjects", "authorities"]), label);
+function parseReviewerPolicy(value, label2) {
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields4(value, /* @__PURE__ */ new Set(["subjects", "authorities"]), label2);
   return {
-    subjects: normalizeStringList(value.subjects, `${label}.subjects`),
-    authorities: normalizeStringList(value.authorities, `${label}.authorities`)
+    subjects: normalizeStringList(value.subjects, `${label2}.subjects`),
+    authorities: normalizeStringList(value.authorities, `${label2}.authorities`)
   };
 }
-function parseRationalePolicy(value, label) {
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields4(value, /* @__PURE__ */ new Set(["required"]), label);
+function parseRationalePolicy(value, label2) {
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields4(value, /* @__PURE__ */ new Set(["required"]), label2);
   if (typeof value.required !== "boolean") {
-    throw new Error(`${label}.required must be boolean`);
+    throw new Error(`${label2}.required must be boolean`);
   }
   return { required: value.required };
 }
 function parseWorkflowFinalizationPendingConfirmation(value) {
-  const label = "Workflow finalization pending confirmation";
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = "Workflow finalization pending confirmation";
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set([
@@ -8540,48 +10208,48 @@ function parseWorkflowFinalizationPendingConfirmation(value) {
       "reviewer",
       "rationale"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_FINALIZATION_SCHEMA_VERSION || value.kind !== "workflow-finalization-confirmation") {
-    throw new Error(`${label} schema identity is invalid`);
+    throw new Error(`${label2} schema identity is invalid`);
   }
   if (!Array.isArray(value.verificationReceiptIds) || value.verificationReceiptIds.length > 256) {
-    throw new Error(`${label} verificationReceiptIds are invalid`);
+    throw new Error(`${label2} verificationReceiptIds are invalid`);
   }
   const verificationReceiptIds = value.verificationReceiptIds.map(
-    (entry) => boundedText2(entry, `${label} verificationReceiptIds`)
+    (entry) => boundedText2(entry, `${label2} verificationReceiptIds`)
   );
   if (new Set(verificationReceiptIds).size !== verificationReceiptIds.length) {
     throw new Error(
-      `${label} verificationReceiptIds must not contain duplicates`
+      `${label2} verificationReceiptIds must not contain duplicates`
     );
   }
   return {
     schemaVersion: WORKFLOW_FINALIZATION_SCHEMA_VERSION,
     kind: "workflow-finalization-confirmation",
-    decisionId: safeId(value.decisionId, `${label} decisionId`),
-    actionId: safeId(value.actionId, `${label} actionId`),
-    sourceActionId: safeId(value.sourceActionId, `${label} sourceActionId`),
-    planHash: boundedHash2(value.planHash, `${label} planHash`),
-    revision: nonNegativeInteger4(value.revision, `${label} revision`),
+    decisionId: safeId(value.decisionId, `${label2} decisionId`),
+    actionId: safeId(value.actionId, `${label2} actionId`),
+    sourceActionId: safeId(value.sourceActionId, `${label2} sourceActionId`),
+    planHash: boundedHash2(value.planHash, `${label2} planHash`),
+    revision: nonNegativeInteger4(value.revision, `${label2} revision`),
     planRevision: nonNegativeInteger4(
       value.planRevision,
-      `${label} planRevision`
+      `${label2} planRevision`
     ),
     contentSnapshotHash: nullableHash(
       value.contentSnapshotHash,
-      `${label} contentSnapshotHash`
+      `${label2} contentSnapshotHash`
     ),
     verificationReceiptIds: [...verificationReceiptIds].sort(
       (left, right) => left.localeCompare(right)
     ),
-    reviewer: parseReviewerPolicy(value.reviewer, `${label} reviewer`),
-    rationale: parseRationalePolicy(value.rationale, `${label} rationale`)
+    reviewer: parseReviewerPolicy(value.reviewer, `${label2} reviewer`),
+    rationale: parseRationalePolicy(value.rationale, `${label2} rationale`)
   };
 }
 function parseWorkflowFinalizationReceiptReference(value) {
-  const label = "Workflow finalization receipt reference";
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = "Workflow finalization receipt reference";
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set([
@@ -8596,33 +10264,33 @@ function parseWorkflowFinalizationReceiptReference(value) {
       "resultingRevision",
       "status"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_FINALIZATION_SCHEMA_VERSION || value.kind !== "workflow-finalization-receipt-reference") {
-    throw new Error(`${label} schema identity is invalid`);
+    throw new Error(`${label2} schema identity is invalid`);
   }
   if (value.status !== "committed" && value.status !== "rolled-back") {
-    throw new Error(`${label} status is invalid`);
+    throw new Error(`${label2} status is invalid`);
   }
   return {
     schemaVersion: WORKFLOW_FINALIZATION_SCHEMA_VERSION,
     kind: "workflow-finalization-receipt-reference",
-    receiptId: safeId(value.receiptId, `${label} receiptId`),
-    receiptHash: boundedHash2(value.receiptHash, `${label} receiptHash`),
-    transactionId: safeId(value.transactionId, `${label} transactionId`),
-    planHash: boundedHash2(value.planHash, `${label} planHash`),
-    runId: boundedText2(value.runId, `${label} runId`),
-    revision: nonNegativeInteger4(value.revision, `${label} revision`),
+    receiptId: safeId(value.receiptId, `${label2} receiptId`),
+    receiptHash: boundedHash2(value.receiptHash, `${label2} receiptHash`),
+    transactionId: safeId(value.transactionId, `${label2} transactionId`),
+    planHash: boundedHash2(value.planHash, `${label2} planHash`),
+    runId: boundedText2(value.runId, `${label2} runId`),
+    revision: nonNegativeInteger4(value.revision, `${label2} revision`),
     resultingRevision: nonNegativeInteger4(
       value.resultingRevision,
-      `${label} resultingRevision`
+      `${label2} resultingRevision`
     ),
     status: value.status
   };
 }
 function parseWorkflowFinalizationState(value, profile) {
-  const label = "Workflow finalization state";
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = "Workflow finalization state";
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set([
@@ -8638,10 +10306,10 @@ function parseWorkflowFinalizationState(value, profile) {
       "transactionId",
       "receipt"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_FINALIZATION_SCHEMA_VERSION) {
-    throw new Error(`${label} schema version is unsupported`);
+    throw new Error(`${label2} schema version is unsupported`);
   }
   const statuses = /* @__PURE__ */ new Set([
     "awaiting-confirmation",
@@ -8652,75 +10320,75 @@ function parseWorkflowFinalizationState(value, profile) {
     "blocked"
   ]);
   if (typeof value.status !== "string" || !statuses.has(value.status)) {
-    throw new Error(`${label} status is invalid`);
+    throw new Error(`${label2} status is invalid`);
   }
   const pendingConfirmation = value.pendingConfirmation === void 0 ? void 0 : parseWorkflowFinalizationPendingConfirmation(value.pendingConfirmation);
   const receipt = value.receipt === void 0 ? void 0 : parseWorkflowFinalizationReceiptReference(value.receipt);
-  const transactionId = value.transactionId === void 0 ? void 0 : safeId(value.transactionId, `${label} transactionId`);
+  const transactionId = value.transactionId === void 0 ? void 0 : safeId(value.transactionId, `${label2} transactionId`);
   if (value.status === "awaiting-confirmation" && !pendingConfirmation) {
     throw new Error(
-      `${label} awaiting-confirmation state is missing its action`
+      `${label2} awaiting-confirmation state is missing its action`
     );
   }
-  const revision = nonNegativeInteger4(value.revision, `${label} revision`);
+  const revision = nonNegativeInteger4(value.revision, `${label2} revision`);
   const planRevision = nonNegativeInteger4(
     value.planRevision,
-    `${label} planRevision`
+    `${label2} planRevision`
   );
   if (planRevision > revision) {
-    throw new Error(`${label} plan revision is newer than Run revision`);
+    throw new Error(`${label2} plan revision is newer than Run revision`);
   }
   if (pendingConfirmation && (pendingConfirmation.planRevision !== planRevision || pendingConfirmation.planHash !== value.planHash || pendingConfirmation.sourceActionId !== value.sourceActionId)) {
-    throw new Error(`${label} pending confirmation identity is invalid`);
+    throw new Error(`${label2} pending confirmation identity is invalid`);
   }
   if (pendingConfirmation && pendingConfirmation.revision !== revision) {
-    throw new Error(`${label} pending confirmation revision is invalid`);
+    throw new Error(`${label2} pending confirmation revision is invalid`);
   }
   if (value.status !== "awaiting-confirmation" && pendingConfirmation) {
-    throw new Error(`${label} has an unexpected pending confirmation`);
+    throw new Error(`${label2} has an unexpected pending confirmation`);
   }
   if (value.confirmationActionId !== void 0 && value.status === "awaiting-confirmation") {
     if (value.confirmationCount === void 0) {
-      throw new Error(`${label} confirmation count is missing`);
+      throw new Error(`${label2} confirmation count is missing`);
     }
   }
   const confirmationCount = value.confirmationCount === void 0 ? value.confirmationActionId === void 0 ? 0 : 1 : nonNegativeInteger4(
     value.confirmationCount,
-    `${label} confirmationCount`
+    `${label2} confirmationCount`
   );
   if (confirmationCount === 0 && value.confirmationActionId !== void 0 || confirmationCount > 0 && value.confirmationActionId === void 0) {
-    throw new Error(`${label} confirmation identity is invalid`);
+    throw new Error(`${label2} confirmation identity is invalid`);
   }
   if (value.status === "committed" && !receipt) {
-    throw new Error(`${label} terminal state is missing its receipt`);
+    throw new Error(`${label2} terminal state is missing its receipt`);
   }
   if (value.status === "rolled-back" && transactionId !== void 0 && !receipt) {
-    throw new Error(`${label} terminal state is missing its receipt`);
+    throw new Error(`${label2} terminal state is missing its receipt`);
   }
   if (receipt && value.status !== "committed" && value.status !== "rolled-back") {
-    throw new Error(`${label} has a receipt in an in-progress state`);
+    throw new Error(`${label2} has a receipt in an in-progress state`);
   }
   if (receipt && !transactionId) {
-    throw new Error(`${label} receipt is missing its transaction id`);
+    throw new Error(`${label2} receipt is missing its transaction id`);
   }
   if (receipt && transactionId !== receipt.transactionId) {
-    throw new Error(`${label} receipt transaction identity is invalid`);
+    throw new Error(`${label2} receipt transaction identity is invalid`);
   }
   if (receipt && (value.status === "committed" && receipt.status !== "committed" || value.status === "rolled-back" && receipt.status !== "rolled-back")) {
-    throw new Error(`${label} receipt status does not match its state`);
+    throw new Error(`${label2} receipt status does not match its state`);
   }
   const state = {
     schemaVersion: WORKFLOW_FINALIZATION_SCHEMA_VERSION,
     status: value.status,
-    planHash: boundedHash2(value.planHash, `${label} planHash`),
+    planHash: boundedHash2(value.planHash, `${label2} planHash`),
     revision,
-    sourceActionId: safeId(value.sourceActionId, `${label} sourceActionId`),
+    sourceActionId: safeId(value.sourceActionId, `${label2} sourceActionId`),
     planRevision,
     ...pendingConfirmation ? { pendingConfirmation } : {},
     ...value.confirmationActionId !== void 0 ? {
       confirmationActionId: safeId(
         value.confirmationActionId,
-        `${label} confirmationActionId`
+        `${label2} confirmationActionId`
       )
     } : {},
     ...confirmationCount > 0 ? { confirmationCount } : {},
@@ -8729,13 +10397,13 @@ function parseWorkflowFinalizationState(value, profile) {
   };
   const maxBytes = profile?.bounds.finalizationPlanBytes;
   if (maxBytes !== void 0 && Buffer.byteLength(JSON.stringify(state), "utf8") > maxBytes) {
-    throw new Error(`${label} exceeds its configured bound`);
+    throw new Error(`${label2} exceeds its configured bound`);
   }
   return state;
 }
 function isInside4(root, target) {
-  const relative = path11.relative(path11.resolve(root), path11.resolve(target));
-  return relative === "" || !path11.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path11.sep}`);
+  const relative = path15.relative(path15.resolve(root), path15.resolve(target));
+  return relative === "" || !path15.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path15.sep}`);
 }
 function joinRelative(root, child) {
   return root.length > 0 ? `${root}/${child}` : child;
@@ -8787,7 +10455,7 @@ async function readMaterial(root, relative, maxBytes) {
 }
 async function assertRoot(root, relative) {
   if (relative === "") {
-    const stat = await fs9.lstat(root);
+    const stat = await fs12.lstat(root);
     if (!stat.isDirectory() || stat.isSymbolicLink()) {
       throw new Error(
         "Workflow finalization approved root must be a real directory"
@@ -8997,13 +10665,13 @@ async function buildWorkflowFinalizationPreview(options) {
     );
   }
   for (const operation2 of operations) {
-    const approvedRoot = path11.resolve(
+    const approvedRoot = path15.resolve(
       options.baseRoot,
       ...(roots.get(operation2.rootId) ?? "").split("/")
     );
     if (operation2.stagedPath && !isInside4(
       approvedRoot,
-      path11.resolve(options.baseRoot, operation2.stagedPath)
+      path15.resolve(options.baseRoot, operation2.stagedPath)
     )) {
       throw new Error(
         `Workflow finalization staging path escapes its approved root: ${operation2.id}`
@@ -9011,7 +10679,7 @@ async function buildWorkflowFinalizationPreview(options) {
     }
     if (operation2.backupPath && !isInside4(
       approvedRoot,
-      path11.resolve(options.baseRoot, operation2.backupPath)
+      path15.resolve(options.baseRoot, operation2.backupPath)
     )) {
       throw new Error(
         `Workflow finalization backup path escapes its approved root: ${operation2.id}`
@@ -9019,7 +10687,7 @@ async function buildWorkflowFinalizationPreview(options) {
     }
     if (operation2.quarantinePath && !isInside4(
       approvedRoot,
-      path11.resolve(options.baseRoot, operation2.quarantinePath)
+      path15.resolve(options.baseRoot, operation2.quarantinePath)
     )) {
       throw new Error(
         `Workflow finalization quarantine path escapes its approved root: ${operation2.id}`
@@ -9078,29 +10746,29 @@ var WorkflowFinalizationConflictError = class extends Error {
   }
   paths;
 };
-function parseMaterialIdentity(value, label) {
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields4(value, /* @__PURE__ */ new Set(["exists", "bytes", "sha256"]), label);
+function parseMaterialIdentity(value, label2) {
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields4(value, /* @__PURE__ */ new Set(["exists", "bytes", "sha256"]), label2);
   if (typeof value.exists !== "boolean")
-    throw new Error(`${label}.exists must be boolean`);
-  const bytes = nonNegativeInteger4(value.bytes, `${label}.bytes`);
-  const digest = value.sha256 === null ? null : boundedHash2(value.sha256, `${label}.sha256`);
+    throw new Error(`${label2}.exists must be boolean`);
+  const bytes = nonNegativeInteger4(value.bytes, `${label2}.bytes`);
+  const digest = value.sha256 === null ? null : boundedHash2(value.sha256, `${label2}.sha256`);
   if (!value.exists && (bytes !== 0 || digest !== null) || value.exists && digest === null) {
-    throw new Error(`${label} identity is inconsistent`);
+    throw new Error(`${label2} identity is inconsistent`);
   }
   return { exists: value.exists, bytes, sha256: digest };
 }
-function parseOperationState(value, label) {
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields4(value, /* @__PURE__ */ new Set(["source", "target"]), label);
+function parseOperationState(value, label2) {
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields4(value, /* @__PURE__ */ new Set(["source", "target"]), label2);
   return {
-    source: value.source === null ? null : parseMaterialIdentity(value.source, `${label}.source`),
-    target: parseMaterialIdentity(value.target, `${label}.target`)
+    source: value.source === null ? null : parseMaterialIdentity(value.source, `${label2}.source`),
+    target: parseMaterialIdentity(value.target, `${label2}.target`)
   };
 }
 function parsePlannedOperation(value, index) {
-  const label = `Workflow finalization planned operation ${index}`;
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = `Workflow finalization planned operation ${index}`;
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set([
@@ -9118,79 +10786,79 @@ function parsePlannedOperation(value, index) {
       "contentBytes",
       "requiresConfirmation"
     ]),
-    label
+    label2
   );
   if (value.kind !== "write" && value.kind !== "remove" && value.kind !== "move") {
-    throw new Error(`${label} kind is invalid`);
+    throw new Error(`${label2} kind is invalid`);
   }
   if (value.source !== null && value.source !== void 0) {
-    normalizePath(value.source, `${label} source`);
+    normalizePath(value.source, `${label2} source`);
   }
   if (value.stagedPath !== null && value.stagedPath !== void 0) {
-    normalizePath(value.stagedPath, `${label} stagedPath`);
+    normalizePath(value.stagedPath, `${label2} stagedPath`);
   }
   if (value.backupPath !== null && value.backupPath !== void 0) {
-    normalizePath(value.backupPath, `${label} backupPath`);
+    normalizePath(value.backupPath, `${label2} backupPath`);
   }
   if (value.quarantinePath !== null && value.quarantinePath !== void 0) {
-    normalizePath(value.quarantinePath, `${label} quarantinePath`);
+    normalizePath(value.quarantinePath, `${label2} quarantinePath`);
   }
-  const contentHash2 = value.contentHash === null ? null : boundedHash2(value.contentHash, `${label} contentHash`);
+  const contentHash2 = value.contentHash === null ? null : boundedHash2(value.contentHash, `${label2} contentHash`);
   const contentBytes = nonNegativeInteger4(
     value.contentBytes,
-    `${label} contentBytes`
+    `${label2} contentBytes`
   );
   if (typeof value.requiresConfirmation !== "boolean") {
-    throw new Error(`${label} requiresConfirmation must be boolean`);
+    throw new Error(`${label2} requiresConfirmation must be boolean`);
   }
   const planned = {
-    id: safeId(value.id, `${label} id`),
+    id: safeId(value.id, `${label2} id`),
     kind: value.kind,
-    rootId: safeId(value.rootId, `${label} rootId`),
+    rootId: safeId(value.rootId, `${label2} rootId`),
     source: value.source === null || value.source === void 0 ? null : String(value.source),
-    target: normalizePath(value.target, `${label} target`),
+    target: normalizePath(value.target, `${label2} target`),
     stagedPath: value.stagedPath === null || value.stagedPath === void 0 ? null : String(value.stagedPath),
     backupPath: value.backupPath === null || value.backupPath === void 0 ? null : String(value.backupPath),
     quarantinePath: value.quarantinePath === null || value.quarantinePath === void 0 ? null : String(value.quarantinePath),
     precondition: parseOperationState(
       value.precondition,
-      `${label} precondition`
+      `${label2} precondition`
     ),
     expectedPostState: parseOperationState(
       value.expectedPostState,
-      `${label} expectedPostState`
+      `${label2} expectedPostState`
     ),
     contentHash: contentHash2,
     contentBytes,
     requiresConfirmation: value.requiresConfirmation
   };
   if (planned.kind === "write" && (planned.source !== null || planned.contentHash === null || !planned.expectedPostState.target.exists || planned.expectedPostState.source !== null || planned.contentBytes !== planned.expectedPostState.target.bytes || planned.contentHash !== planned.expectedPostState.target.sha256)) {
-    throw new Error(`${label} write identity is invalid`);
+    throw new Error(`${label2} write identity is invalid`);
   }
   if (planned.kind === "remove" && (planned.source !== null || planned.contentHash !== null || planned.contentBytes !== 0 || planned.expectedPostState.source !== null || planned.expectedPostState.target.exists)) {
-    throw new Error(`${label} remove identity is invalid`);
+    throw new Error(`${label2} remove identity is invalid`);
   }
   if (planned.kind === "move" && (planned.source === null || planned.precondition.source === null || planned.contentHash !== planned.precondition.source.sha256 || planned.contentBytes !== planned.precondition.source.bytes || planned.expectedPostState.source?.exists !== false || !sameIdentity(
     planned.expectedPostState.target,
     planned.precondition.source
   ))) {
-    throw new Error(`${label} move identity is invalid`);
+    throw new Error(`${label2} move identity is invalid`);
   }
   return planned;
 }
-function parseTimestamp(value, label) {
-  const result = boundedText2(value, label);
+function parseTimestamp(value, label2) {
+  const result = boundedText2(value, label2);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(result)) {
-    throw new Error(`${label} must be an ISO timestamp`);
+    throw new Error(`${label2} must be an ISO timestamp`);
   }
   return result;
 }
-function parseActionId(value, label) {
-  return value === null ? null : safeId(value, label);
+function parseActionId(value, label2) {
+  return value === null ? null : safeId(value, label2);
 }
 function parseWorkflowFinalizationPreview(value) {
-  const label = "Workflow finalization preview";
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = "Workflow finalization preview";
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set([
@@ -9209,51 +10877,51 @@ function parseWorkflowFinalizationPreview(value) {
       "requiresConfirmation",
       "planHash"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_FINALIZATION_SCHEMA_VERSION || value.kind !== "workflow-finalization-preview") {
-    throw new Error(`${label} schema identity is invalid`);
+    throw new Error(`${label2} schema identity is invalid`);
   }
-  const transactionId = safeId(value.transactionId, `${label} transactionId`);
+  const transactionId = safeId(value.transactionId, `${label2} transactionId`);
   if (!Array.isArray(value.verificationReceiptIds) || value.verificationReceiptIds.length > 256) {
-    throw new Error(`${label} verificationReceiptIds are invalid`);
+    throw new Error(`${label2} verificationReceiptIds are invalid`);
   }
   const verificationReceiptIds = value.verificationReceiptIds.map(
-    (entry) => boundedText2(entry, `${label} verificationReceiptIds`)
+    (entry) => boundedText2(entry, `${label2} verificationReceiptIds`)
   );
   if (new Set(verificationReceiptIds).size !== verificationReceiptIds.length) {
     throw new Error(
-      `${label} verificationReceiptIds must not contain duplicates`
+      `${label2} verificationReceiptIds must not contain duplicates`
     );
   }
   if (!Array.isArray(value.roots) || value.roots.length === 0 || value.roots.length > 256) {
-    throw new Error(`${label}.roots are outside their bound`);
+    throw new Error(`${label2}.roots are outside their bound`);
   }
   const roots = value.roots.map(
     (entry, index) => parseFinalizationRoot(entry, index)
   );
   if (new Set(roots.map((root) => root.id)).size !== roots.length) {
-    throw new Error(`${label}.roots must have unique ids`);
+    throw new Error(`${label2}.roots must have unique ids`);
   }
   if (roots.some(
     (left, leftIndex) => roots.some(
       (right, rightIndex) => leftIndex !== rightIndex && (left.path === right.path || isRelativePathWithin(left.path, right.path) || isRelativePathWithin(right.path, left.path))
     )
   )) {
-    throw new Error(`${label}.roots must not overlap`);
+    throw new Error(`${label2}.roots must not overlap`);
   }
   if (!Array.isArray(value.operations) || value.operations.length === 0 || value.operations.length > WORKFLOW_FINALIZATION_MAX_OPERATIONS) {
-    throw new Error(`${label} operations are outside their bound`);
+    throw new Error(`${label2} operations are outside their bound`);
   }
   const operations = value.operations.map(
     (entry, index) => parsePlannedOperation(entry, index)
   );
   if (new Set(operations.map((operation2) => operation2.id)).size !== operations.length) {
-    throw new Error(`${label} operation ids must be unique`);
+    throw new Error(`${label2} operation ids must be unique`);
   }
   for (const operation2 of operations) {
     const root = roots.find((candidate) => candidate.id === operation2.rootId);
-    if (!root) throw new Error(`${label} operation root is not declared`);
+    if (!root) throw new Error(`${label2} operation root is not declared`);
     const operationPrefix = `${joinRelative(
       root.path,
       `.badger/finalization/${transactionId}`
@@ -9262,7 +10930,7 @@ function parseWorkflowFinalizationPreview(value) {
     const expectedBackupPath = operation2.precondition.target.exists && (operation2.kind === "write" || operation2.kind === "move") ? `${operationPrefix}.backup` : null;
     const expectedQuarantinePath = operation2.kind === "remove" && operation2.precondition.target.exists || operation2.kind === "move" && operation2.precondition.source?.exists ? `${operationPrefix}.quarantine` : null;
     if (operation2.stagedPath !== expectedStagedPath || operation2.backupPath !== expectedBackupPath || operation2.quarantinePath !== expectedQuarantinePath || operation2.kind !== "move" && operation2.source !== null || operation2.kind === "move" && operation2.source === null) {
-      throw new Error(`${label} operation coordinates are invalid`);
+      throw new Error(`${label2} operation coordinates are invalid`);
     }
     const internalPrefix = `${joinRelative(
       root.path,
@@ -9270,7 +10938,7 @@ function parseWorkflowFinalizationPreview(value) {
     )}/`;
     if (operation2.stagedPath !== null && !operation2.stagedPath.startsWith(internalPrefix) || operation2.backupPath !== null && !operation2.backupPath.startsWith(internalPrefix)) {
       throw new Error(
-        `${label} staging or backup path is not transaction-scoped`
+        `${label2} staging or backup path is not transaction-scoped`
       );
     }
     for (const [candidate, protectedPath] of [
@@ -9281,25 +10949,25 @@ function parseWorkflowFinalizationPreview(value) {
       [operation2.quarantinePath, false]
     ]) {
       if (candidate !== null && (protectedPath && isProtectedRuntimePath(candidate) || !isRelativePathWithin(root.path, candidate))) {
-        throw new Error(`${label} operation path escapes its approved root`);
+        throw new Error(`${label2} operation path escapes its approved root`);
       }
     }
   }
   if (typeof value.requiresConfirmation !== "boolean") {
-    throw new Error(`${label} requiresConfirmation must be boolean`);
+    throw new Error(`${label2} requiresConfirmation must be boolean`);
   }
   const preview = {
     schemaVersion: WORKFLOW_FINALIZATION_SCHEMA_VERSION,
     kind: "workflow-finalization-preview",
-    runId: boundedText2(value.runId, `${label} runId`),
-    revision: nonNegativeInteger4(value.revision, `${label} revision`),
-    actionId: parseActionId(value.actionId, `${label} actionId`),
+    runId: boundedText2(value.runId, `${label2} runId`),
+    revision: nonNegativeInteger4(value.revision, `${label2} revision`),
+    actionId: parseActionId(value.actionId, `${label2} actionId`),
     transactionId,
     roots,
     execution: parseExecutionIdentity(value.execution),
     contentSnapshotHash: nullableHash(
       value.contentSnapshotHash,
-      `${label} contentSnapshotHash`
+      `${label2} contentSnapshotHash`
     ),
     verificationReceiptIds: [...verificationReceiptIds].sort(
       (left, right) => left.localeCompare(right)
@@ -9307,16 +10975,16 @@ function parseWorkflowFinalizationPreview(value) {
     operations,
     confirmation: normalizeConfirmation(value.confirmation),
     requiresConfirmation: value.requiresConfirmation,
-    planHash: boundedHash2(value.planHash, `${label} planHash`)
+    planHash: boundedHash2(value.planHash, `${label2} planHash`)
   };
   const { planHash: _planHash, ...withoutHash } = preview;
   const expectedHash = sha256(JSON.stringify(stableValue(withoutHash)));
   if (expectedHash !== preview.planHash)
-    throw new Error(`${label} hash is not canonical`);
+    throw new Error(`${label2} hash is not canonical`);
   return preview;
 }
-function parseConfirmationRecord(value, label) {
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+function parseConfirmationRecord(value, label2) {
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set([
@@ -9330,53 +10998,53 @@ function parseConfirmationRecord(value, label) {
       "rationaleHash",
       "confirmedAt"
     ]),
-    label
+    label2
   );
   const reviewer = value.reviewer;
   if (!isRecord6(reviewer))
-    throw new Error(`${label}.reviewer must be an object`);
+    throw new Error(`${label2}.reviewer must be an object`);
   assertKnownFields4(
     reviewer,
     /* @__PURE__ */ new Set(["subject", "authorities"]),
-    `${label}.reviewer`
+    `${label2}.reviewer`
   );
   if (!Array.isArray(reviewer.authorities) || reviewer.authorities.length > 64) {
-    throw new Error(`${label}.reviewer.authorities must be a bounded array`);
+    throw new Error(`${label2}.reviewer.authorities must be a bounded array`);
   }
   const authorities = reviewer.authorities.map(
-    (entry) => boundedText2(entry, `${label}.reviewer.authorities`)
+    (entry) => boundedText2(entry, `${label2}.reviewer.authorities`)
   );
   if (new Set(authorities).size !== authorities.length) {
     throw new Error(
-      `${label}.reviewer.authorities must not contain duplicates`
+      `${label2}.reviewer.authorities must not contain duplicates`
     );
   }
   const sortedAuthorities = [...authorities].sort(
     (left, right) => left.localeCompare(right)
   );
   if (JSON.stringify(authorities) !== JSON.stringify(sortedAuthorities)) {
-    throw new Error(`${label}.reviewer.authorities must be sorted`);
+    throw new Error(`${label2}.reviewer.authorities must be sorted`);
   }
   return {
-    decisionId: safeId(value.decisionId, `${label}.decisionId`),
-    actionId: safeId(value.actionId, `${label}.actionId`),
-    sourceActionId: safeId(value.sourceActionId, `${label}.sourceActionId`),
-    planHash: boundedHash2(value.planHash, `${label}.planHash`),
-    revision: nonNegativeInteger4(value.revision, `${label}.revision`),
+    decisionId: safeId(value.decisionId, `${label2}.decisionId`),
+    actionId: safeId(value.actionId, `${label2}.actionId`),
+    sourceActionId: safeId(value.sourceActionId, `${label2}.sourceActionId`),
+    planHash: boundedHash2(value.planHash, `${label2}.planHash`),
+    revision: nonNegativeInteger4(value.revision, `${label2}.revision`),
     choiceId: value.choiceId === "confirm" ? "confirm" : (() => {
-      throw new Error(`${label}.choiceId is invalid`);
+      throw new Error(`${label2}.choiceId is invalid`);
     })(),
     reviewer: {
-      subject: boundedText2(reviewer.subject, `${label}.reviewer.subject`),
+      subject: boundedText2(reviewer.subject, `${label2}.reviewer.subject`),
       authorities
     },
-    rationaleHash: value.rationaleHash === null ? null : boundedHash2(value.rationaleHash, `${label}.rationaleHash`),
-    confirmedAt: parseTimestamp(value.confirmedAt, `${label}.confirmedAt`)
+    rationaleHash: value.rationaleHash === null ? null : boundedHash2(value.rationaleHash, `${label2}.rationaleHash`),
+    confirmedAt: parseTimestamp(value.confirmedAt, `${label2}.confirmedAt`)
   };
 }
 function parseOperationReceipt(value, index) {
-  const label = `Workflow finalization operation receipt ${index}`;
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = `Workflow finalization operation receipt ${index}`;
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set([
@@ -9392,67 +11060,67 @@ function parseOperationReceipt(value, index) {
       "observedPostState",
       "status"
     ]),
-    label
+    label2
   );
   if (value.kind !== "write" && value.kind !== "remove" && value.kind !== "move") {
-    throw new Error(`${label}.kind is invalid`);
+    throw new Error(`${label2}.kind is invalid`);
   }
   if (value.status !== "committed" && value.status !== "rolled-back") {
-    throw new Error(`${label}.status is invalid`);
+    throw new Error(`${label2}.status is invalid`);
   }
   return {
-    id: safeId(value.id, `${label}.id`),
+    id: safeId(value.id, `${label2}.id`),
     kind: value.kind,
-    source: value.source === null || value.source === void 0 ? null : normalizePath(value.source, `${label}.source`),
-    target: normalizePath(value.target, `${label}.target`),
-    stagedPath: value.stagedPath === null || value.stagedPath === void 0 ? null : normalizePath(value.stagedPath, `${label}.stagedPath`),
-    backupPath: value.backupPath === null || value.backupPath === void 0 ? null : normalizePath(value.backupPath, `${label}.backupPath`),
-    quarantinePath: value.quarantinePath === null || value.quarantinePath === void 0 ? null : normalizePath(value.quarantinePath, `${label}.quarantinePath`),
+    source: value.source === null || value.source === void 0 ? null : normalizePath(value.source, `${label2}.source`),
+    target: normalizePath(value.target, `${label2}.target`),
+    stagedPath: value.stagedPath === null || value.stagedPath === void 0 ? null : normalizePath(value.stagedPath, `${label2}.stagedPath`),
+    backupPath: value.backupPath === null || value.backupPath === void 0 ? null : normalizePath(value.backupPath, `${label2}.backupPath`),
+    quarantinePath: value.quarantinePath === null || value.quarantinePath === void 0 ? null : normalizePath(value.quarantinePath, `${label2}.quarantinePath`),
     precondition: parseOperationState(
       value.precondition,
-      `${label}.precondition`
+      `${label2}.precondition`
     ),
     expectedPostState: parseOperationState(
       value.expectedPostState,
-      `${label}.expectedPostState`
+      `${label2}.expectedPostState`
     ),
     observedPostState: parseOperationState(
       value.observedPostState,
-      `${label}.observedPostState`
+      `${label2}.observedPostState`
     ),
     status: value.status
   };
 }
 function parseCleanupEntry(value, index) {
-  const label = `Workflow finalization cleanup entry ${index}`;
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = `Workflow finalization cleanup entry ${index}`;
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set(["operationId", "role", "path", "expected", "status"]),
-    label
+    label2
   );
   if (value.role !== "staged" && value.role !== "backup" && value.role !== "quarantine") {
-    throw new Error(`${label}.role is invalid`);
+    throw new Error(`${label2}.role is invalid`);
   }
   if (value.status !== "pending" && value.status !== "cleaned" && value.status !== "missing") {
-    throw new Error(`${label}.status is invalid`);
+    throw new Error(`${label2}.status is invalid`);
   }
   return {
-    operationId: safeId(value.operationId, `${label}.operationId`),
+    operationId: safeId(value.operationId, `${label2}.operationId`),
     role: value.role,
-    path: normalizePath(value.path, `${label}.path`),
-    expected: parseMaterialIdentity(value.expected, `${label}.expected`),
+    path: normalizePath(value.path, `${label2}.path`),
+    expected: parseMaterialIdentity(value.expected, `${label2}.expected`),
     status: value.status
   };
 }
-function parseCleanup(value, label) {
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
-  assertKnownFields4(value, /* @__PURE__ */ new Set(["status", "entries"]), label);
+function parseCleanup(value, label2) {
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
+  assertKnownFields4(value, /* @__PURE__ */ new Set(["status", "entries"]), label2);
   if (value.status !== "pending" && value.status !== "completed") {
-    throw new Error(`${label}.status is invalid`);
+    throw new Error(`${label2}.status is invalid`);
   }
   if (!Array.isArray(value.entries) || value.entries.length > 768) {
-    throw new Error(`${label}.entries are outside their bound`);
+    throw new Error(`${label2}.entries are outside their bound`);
   }
   const entries = value.entries.map(
     (entry, index) => parseCleanupEntry(entry, index)
@@ -9461,19 +11129,19 @@ function parseCleanup(value, label) {
     (entry) => `${entry.operationId}:${entry.role}:${entry.path}`
   );
   if (new Set(keys).size !== keys.length) {
-    throw new Error(`${label}.entries must be unique`);
+    throw new Error(`${label2}.entries must be unique`);
   }
   if (value.status === "completed" && entries.some((entry) => entry.status === "pending")) {
-    throw new Error(`${label}.completed state has pending entries`);
+    throw new Error(`${label2}.completed state has pending entries`);
   }
   return { status: value.status, entries };
 }
 function cleanupEntryKey(entry) {
   return `${entry.operationId}:${entry.role}`;
 }
-function validateCleanupEntries(expected, actual, label) {
+function validateCleanupEntries(expected, actual, label2) {
   if (expected.length !== actual.entries.length) {
-    throw new Error(`${label}.entries do not match transaction operations`);
+    throw new Error(`${label2}.entries do not match transaction operations`);
   }
   const expectedByKey = new Map(
     expected.map((entry) => [cleanupEntryKey(entry), entry])
@@ -9483,7 +11151,7 @@ function validateCleanupEntries(expected, actual, label) {
     const key = cleanupEntryKey(entry);
     const expectedEntry = expectedByKey.get(key);
     if (!expectedEntry || actualKeys.has(key) || entry.path !== expectedEntry.path || !sameIdentity(entry.expected, expectedEntry.expected)) {
-      throw new Error(`${label}.entry identity is invalid`);
+      throw new Error(`${label2}.entry identity is invalid`);
     }
     actualKeys.add(key);
   }
@@ -9522,8 +11190,8 @@ function receiptCleanupEntries(operations) {
   return entries;
 }
 function parseFinalizationReceipt(value) {
-  const label = "Workflow finalization receipt";
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = "Workflow finalization receipt";
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set([
@@ -9546,118 +11214,118 @@ function parseFinalizationReceipt(value) {
       "recovery",
       "committedAt"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_FINALIZATION_SCHEMA_VERSION || value.kind !== "workflow-finalization-receipt") {
-    throw new Error(`${label} schema identity is invalid`);
+    throw new Error(`${label2} schema identity is invalid`);
   }
   if (!Array.isArray(value.verificationReceiptIds) || value.verificationReceiptIds.length > 256) {
-    throw new Error(`${label}.verificationReceiptIds is invalid`);
+    throw new Error(`${label2}.verificationReceiptIds is invalid`);
   }
   const verificationReceiptIds = value.verificationReceiptIds.map(
-    (entry) => boundedText2(entry, `${label}.verificationReceiptIds`)
+    (entry) => boundedText2(entry, `${label2}.verificationReceiptIds`)
   );
   const operations = Array.isArray(value.operations) ? value.operations.map(
     (entry, index) => parseOperationReceipt(entry, index)
   ) : (() => {
-    throw new Error(`${label}.operations must be an array`);
+    throw new Error(`${label2}.operations must be an array`);
   })();
   if (operations.length === 0 || operations.length > WORKFLOW_FINALIZATION_MAX_OPERATIONS) {
-    throw new Error(`${label}.operations are outside their bound`);
+    throw new Error(`${label2}.operations are outside their bound`);
   }
   if (new Set(operations.map((operation2) => operation2.id)).size !== operations.length) {
-    throw new Error(`${label}.operations must have unique ids`);
+    throw new Error(`${label2}.operations must have unique ids`);
   }
   if (!Array.isArray(value.events) || value.events.length === 0 || value.events.length > WORKFLOW_FINALIZATION_MAX_EVENTS) {
-    throw new Error(`${label}.events are outside their bound`);
+    throw new Error(`${label2}.events are outside their bound`);
   }
   const events = value.events.map(
     (entry, index) => parseTransactionEvent(entry, index)
   );
   if (events.some((event, index) => event.sequence !== index + 1)) {
-    throw new Error(`${label}.events must have contiguous sequences`);
+    throw new Error(`${label2}.events must have contiguous sequences`);
   }
   if (!isRecord6(value.recovery))
-    throw new Error(`${label}.recovery must be an object`);
+    throw new Error(`${label2}.recovery must be an object`);
   assertKnownFields4(
     value.recovery,
     /* @__PURE__ */ new Set(["status", "crashBoundaries"]),
-    `${label}.recovery`
+    `${label2}.recovery`
   );
   if (value.recovery.status !== "none" && value.recovery.status !== "recovered" && value.recovery.status !== "rolled-back") {
-    throw new Error(`${label}.recovery.status is invalid`);
+    throw new Error(`${label2}.recovery.status is invalid`);
   }
   if (!Array.isArray(value.recovery.crashBoundaries) || value.recovery.crashBoundaries.length > WORKFLOW_FINALIZATION_MAX_EVENTS) {
-    throw new Error(`${label}.recovery.crashBoundaries is invalid`);
+    throw new Error(`${label2}.recovery.crashBoundaries is invalid`);
   }
   const crashBoundaries = value.recovery.crashBoundaries.map(
-    (entry) => boundedText2(entry, `${label}.recovery.crashBoundaries`)
+    (entry) => boundedText2(entry, `${label2}.recovery.crashBoundaries`)
   );
-  const cleanup = value.cleanup === void 0 ? { status: "completed", entries: [] } : parseCleanup(value.cleanup, `${label}.cleanup`);
+  const cleanup = value.cleanup === void 0 ? { status: "completed", entries: [] } : parseCleanup(value.cleanup, `${label2}.cleanup`);
   if (value.cleanup !== void 0) {
-    validateCleanupEntries(receiptCleanupEntries(operations), cleanup, label);
+    validateCleanupEntries(receiptCleanupEntries(operations), cleanup, label2);
   }
   const receipt = {
     schemaVersion: WORKFLOW_FINALIZATION_SCHEMA_VERSION,
     kind: "workflow-finalization-receipt",
-    receiptId: safeId(value.receiptId, `${label}.receiptId`),
-    receiptHash: boundedHash2(value.receiptHash, `${label}.receiptHash`),
-    transactionId: safeId(value.transactionId, `${label}.transactionId`),
-    runId: boundedText2(value.runId, `${label}.runId`),
-    revision: nonNegativeInteger4(value.revision, `${label}.revision`),
+    receiptId: safeId(value.receiptId, `${label2}.receiptId`),
+    receiptHash: boundedHash2(value.receiptHash, `${label2}.receiptHash`),
+    transactionId: safeId(value.transactionId, `${label2}.transactionId`),
+    runId: boundedText2(value.runId, `${label2}.runId`),
+    revision: nonNegativeInteger4(value.revision, `${label2}.revision`),
     resultingRevision: nonNegativeInteger4(
       value.resultingRevision,
-      `${label}.resultingRevision`
+      `${label2}.resultingRevision`
     ),
-    planHash: boundedHash2(value.planHash, `${label}.planHash`),
+    planHash: boundedHash2(value.planHash, `${label2}.planHash`),
     execution: parseExecutionIdentity(value.execution),
     contentSnapshotHash: nullableHash(
       value.contentSnapshotHash,
-      `${label}.contentSnapshotHash`
+      `${label2}.contentSnapshotHash`
     ),
     verificationReceiptIds: [...verificationReceiptIds].sort(
       (left, right) => left.localeCompare(right)
     ),
     confirmation: value.confirmation === null ? (() => {
-      throw new Error(`${label}.confirmation is required`);
-    })() : parseConfirmationRecord(value.confirmation, `${label}.confirmation`),
+      throw new Error(`${label2}.confirmation is required`);
+    })() : parseConfirmationRecord(value.confirmation, `${label2}.confirmation`),
     operations,
     events,
     cleanup,
     recovery: { status: value.recovery.status, crashBoundaries },
-    committedAt: parseTimestamp(value.committedAt, `${label}.committedAt`)
+    committedAt: parseTimestamp(value.committedAt, `${label2}.committedAt`)
   };
   if (cleanup.entries.some(
     (entry) => entry.status === "missing" && !cleanupMissingIsExpectedFor(operations, events, entry)
   )) {
-    throw new Error(`${label} cleanup missing identity is ambiguous`);
+    throw new Error(`${label2} cleanup missing identity is ambiguous`);
   }
   if (receipt.confirmation.planHash !== receipt.planHash) {
-    throw new Error(`${label} confirmation plan identity is invalid`);
+    throw new Error(`${label2} confirmation plan identity is invalid`);
   }
   const expectedOperationStatus = receipt.recovery.status === "rolled-back" ? "rolled-back" : "committed";
   for (const operation2 of receipt.operations) {
     if (operation2.status !== expectedOperationStatus) {
-      throw new Error(`${label} operation status does not match recovery`);
+      throw new Error(`${label2} operation status does not match recovery`);
     }
     const expectedObservedState = expectedOperationStatus === "rolled-back" ? operation2.precondition : operation2.expectedPostState;
     if (!sameStableValue2(operation2.observedPostState, expectedObservedState)) {
-      throw new Error(`${label} operation observed state is invalid`);
+      throw new Error(`${label2} operation observed state is invalid`);
     }
   }
   const { receiptHash: _receiptHash, ...withoutHash } = receipt;
   if (sha256(JSON.stringify(stableValue(withoutHash))) !== receipt.receiptHash) {
-    throw new Error(`${label} hash is not canonical`);
+    throw new Error(`${label2} hash is not canonical`);
   }
   return receipt;
 }
 function parseTransactionEvent(value, index) {
-  const label = `Workflow finalization transaction event ${index}`;
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = `Workflow finalization transaction event ${index}`;
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set(["sequence", "type", "operationId", "boundary", "timestamp"]),
-    label
+    label2
   );
   const eventTypes = /* @__PURE__ */ new Set([
     "prepared",
@@ -9679,25 +11347,25 @@ function parseTransactionEvent(value, index) {
     "cleanup-completed"
   ]);
   if (typeof value.type !== "string" || !eventTypes.has(value.type)) {
-    throw new Error(`${label}.type is invalid`);
+    throw new Error(`${label2}.type is invalid`);
   }
-  const boundary = boundedText2(value.boundary, `${label}.boundary`);
+  const boundary = boundedText2(value.boundary, `${label2}.boundary`);
   if (!WORKFLOW_FINALIZATION_BOUNDARY_PHASES.some(
     (phase) => boundary === phase || boundary.startsWith(`${phase}:`)
   )) {
-    throw new Error(`${label}.boundary is invalid`);
+    throw new Error(`${label2}.boundary is invalid`);
   }
   return {
-    sequence: nonNegativeInteger4(value.sequence, `${label}.sequence`),
+    sequence: nonNegativeInteger4(value.sequence, `${label2}.sequence`),
     type: value.type,
-    operationId: value.operationId === null ? null : safeId(value.operationId, `${label}.operationId`),
+    operationId: value.operationId === null ? null : safeId(value.operationId, `${label2}.operationId`),
     boundary,
-    timestamp: parseTimestamp(value.timestamp, `${label}.timestamp`)
+    timestamp: parseTimestamp(value.timestamp, `${label2}.timestamp`)
   };
 }
 function parseTransactionOperation(value, index) {
-  const label = `Workflow finalization transaction operation ${index}`;
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = `Workflow finalization transaction operation ${index}`;
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set([
@@ -9719,7 +11387,7 @@ function parseTransactionOperation(value, index) {
       "previousTargetContent",
       "status"
     ]),
-    label
+    label2
   );
   const {
     content: _content,
@@ -9741,16 +11409,16 @@ function parseTransactionOperation(value, index) {
     "rolled-back"
   ]);
   if (typeof value.status !== "string" || !statusValues.has(value.status)) {
-    throw new Error(`${label}.status is invalid`);
+    throw new Error(`${label2}.status is invalid`);
   }
-  const content = value.content === null ? null : boundedContent(value.content, `${label}.content`);
+  const content = value.content === null ? null : boundedContent(value.content, `${label2}.content`);
   const previousSourceContent = value.previousSourceContent === null ? null : boundedContent(
     value.previousSourceContent,
-    `${label}.previousSourceContent`
+    `${label2}.previousSourceContent`
   );
   const previousTargetContent = value.previousTargetContent === null ? null : boundedContent(
     value.previousTargetContent,
-    `${label}.previousTargetContent`
+    `${label2}.previousTargetContent`
   );
   const expectedContentIdentity = content === null ? materialIdentity(null) : materialIdentity(content);
   if ((planned.kind === "write" || planned.kind === "move") && (content === null || !sameIdentity(expectedContentIdentity, {
@@ -9758,10 +11426,10 @@ function parseTransactionOperation(value, index) {
     bytes: planned.contentBytes,
     sha256: planned.contentHash
   }))) {
-    throw new Error(`${label}.content identity is invalid`);
+    throw new Error(`${label2}.content identity is invalid`);
   }
   if (planned.kind === "remove" && content !== null) {
-    throw new Error(`${label}.content is invalid for remove`);
+    throw new Error(`${label2}.content is invalid for remove`);
   }
   if (!sameIdentity(
     materialIdentity(previousTargetContent),
@@ -9771,7 +11439,7 @@ function parseTransactionOperation(value, index) {
     planned.precondition.source ?? materialIdentity(null)
   )) {
     throw new Error(
-      `${label} previous material does not match its precondition`
+      `${label2} previous material does not match its precondition`
     );
   }
   return {
@@ -9783,8 +11451,8 @@ function parseTransactionOperation(value, index) {
   };
 }
 function parseWorkflowFinalizationTransaction(value) {
-  const label = "Workflow finalization transaction";
-  if (!isRecord6(value)) throw new Error(`${label} must be an object`);
+  const label2 = "Workflow finalization transaction";
+  if (!isRecord6(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields4(
     value,
     /* @__PURE__ */ new Set([
@@ -9807,10 +11475,10 @@ function parseWorkflowFinalizationTransaction(value) {
       "createdAt",
       "updatedAt"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_FINALIZATION_SCHEMA_VERSION || value.kind !== "workflow-finalization-transaction") {
-    throw new Error(`${label} schema identity is invalid`);
+    throw new Error(`${label2} schema identity is invalid`);
   }
   const statuses = /* @__PURE__ */ new Set([
     "prepared",
@@ -9820,20 +11488,20 @@ function parseWorkflowFinalizationTransaction(value) {
     "rolled-back"
   ]);
   if (typeof value.status !== "string" || !statuses.has(value.status)) {
-    throw new Error(`${label}.status is invalid`);
+    throw new Error(`${label2}.status is invalid`);
   }
   if (!Array.isArray(value.operations) || value.operations.length === 0 || value.operations.length > WORKFLOW_FINALIZATION_MAX_OPERATIONS) {
-    throw new Error(`${label}.operations are outside their bound`);
+    throw new Error(`${label2}.operations are outside their bound`);
   }
   if (!Array.isArray(value.events) || value.events.length === 0 || value.events.length > WORKFLOW_FINALIZATION_MAX_EVENTS) {
-    throw new Error(`${label}.events are outside their bound`);
+    throw new Error(`${label2}.events are outside their bound`);
   }
   const plan = parseWorkflowFinalizationPreview(value.plan);
   const operations = value.operations.map(
     (entry, index) => parseTransactionOperation(entry, index)
   );
   if (new Set(operations.map((operation2) => operation2.id)).size !== operations.length) {
-    throw new Error(`${label}.operations must have unique ids`);
+    throw new Error(`${label2}.operations must have unique ids`);
   }
   if (JSON.stringify(
     stableValue(
@@ -9848,116 +11516,116 @@ function parseWorkflowFinalizationTransaction(value) {
       )
     )
   ) !== JSON.stringify(stableValue(plan.operations))) {
-    throw new Error(`${label}.operations do not match its plan`);
+    throw new Error(`${label2}.operations do not match its plan`);
   }
   const events = value.events.map(
     (entry, index) => parseTransactionEvent(entry, index)
   );
   if (events.some((event, index) => event.sequence !== index + 1)) {
-    throw new Error(`${label}.events must have contiguous sequences`);
+    throw new Error(`${label2}.events must have contiguous sequences`);
   }
   if (!isRecord6(value.recovery))
-    throw new Error(`${label}.recovery must be an object`);
+    throw new Error(`${label2}.recovery must be an object`);
   assertKnownFields4(
     value.recovery,
     /* @__PURE__ */ new Set(["status", "crashBoundaries"]),
-    `${label}.recovery`
+    `${label2}.recovery`
   );
   if (value.recovery.status !== "none" && value.recovery.status !== "recovered" && value.recovery.status !== "rolled-back") {
-    throw new Error(`${label}.recovery.status is invalid`);
+    throw new Error(`${label2}.recovery.status is invalid`);
   }
   if (!Array.isArray(value.recovery.crashBoundaries) || value.recovery.crashBoundaries.length > WORKFLOW_FINALIZATION_MAX_EVENTS) {
-    throw new Error(`${label}.recovery.crashBoundaries is invalid`);
+    throw new Error(`${label2}.recovery.crashBoundaries is invalid`);
   }
   const receipt = value.receipt === void 0 ? void 0 : parseFinalizationReceipt(value.receipt);
   const legacyCleanupEntries = cleanupEntriesForOperations(operations);
-  const cleanup = value.cleanup === void 0 ? legacyCleanupEntries.length > 0 ? { status: "pending", entries: legacyCleanupEntries } : { status: "completed", entries: [] } : parseCleanup(value.cleanup, `${label}.cleanup`);
+  const cleanup = value.cleanup === void 0 ? legacyCleanupEntries.length > 0 ? { status: "pending", entries: legacyCleanupEntries } : { status: "completed", entries: [] } : parseCleanup(value.cleanup, `${label2}.cleanup`);
   if (value.cleanup !== void 0) {
     validateCleanupEntries(
       cleanupEntriesForOperations(operations),
       cleanup,
-      label
+      label2
     );
   }
   if (value.status === "committed" && !receipt) {
-    throw new Error(`${label} committed state is missing its receipt`);
+    throw new Error(`${label2} committed state is missing its receipt`);
   }
   if (value.status === "rolled-back" && !receipt) {
-    throw new Error(`${label} rolled-back transaction is missing its receipt`);
+    throw new Error(`${label2} rolled-back transaction is missing its receipt`);
   }
   if (receipt && (receipt.transactionId !== value.transactionId || receipt.planHash !== plan.planHash || value.status === "rolled-back" && receipt.recovery.status !== "rolled-back")) {
-    throw new Error(`${label} receipt identity does not match the transaction`);
+    throw new Error(`${label2} receipt identity does not match the transaction`);
   }
   const transaction = {
     schemaVersion: WORKFLOW_FINALIZATION_SCHEMA_VERSION,
     kind: "workflow-finalization-transaction",
     status: value.status,
-    transactionId: safeId(value.transactionId, `${label}.transactionId`),
-    runId: boundedText2(value.runId, `${label}.runId`),
-    revision: nonNegativeInteger4(value.revision, `${label}.revision`),
+    transactionId: safeId(value.transactionId, `${label2}.transactionId`),
+    runId: boundedText2(value.runId, `${label2}.runId`),
+    revision: nonNegativeInteger4(value.revision, `${label2}.revision`),
     resultingRevision: nonNegativeInteger4(
       value.resultingRevision,
-      `${label}.resultingRevision`
+      `${label2}.resultingRevision`
     ),
-    sourceActionId: safeId(value.sourceActionId, `${label}.sourceActionId`),
+    sourceActionId: safeId(value.sourceActionId, `${label2}.sourceActionId`),
     execution: parseExecutionIdentity(value.execution),
     plan,
     operations,
     confirmation: value.confirmation === null ? (() => {
-      throw new Error(`${label}.confirmation is required`);
-    })() : parseConfirmationRecord(value.confirmation, `${label}.confirmation`),
+      throw new Error(`${label2}.confirmation is required`);
+    })() : parseConfirmationRecord(value.confirmation, `${label2}.confirmation`),
     events,
     cleanup,
     recovery: {
       status: value.recovery.status,
       crashBoundaries: value.recovery.crashBoundaries.map(
-        (entry) => boundedText2(entry, `${label}.recovery.crashBoundaries`)
+        (entry) => boundedText2(entry, `${label2}.recovery.crashBoundaries`)
       )
     },
     ...receipt ? { receipt } : {},
-    createdAt: parseTimestamp(value.createdAt, `${label}.createdAt`),
-    updatedAt: parseTimestamp(value.updatedAt, `${label}.updatedAt`)
+    createdAt: parseTimestamp(value.createdAt, `${label2}.createdAt`),
+    updatedAt: parseTimestamp(value.updatedAt, `${label2}.updatedAt`)
   };
   if (transaction.cleanup.entries.some(
     (entry) => entry.status === "missing" && !cleanupMissingIsExpected(transaction, entry)
   )) {
-    throw new Error(`${label} cleanup missing identity is ambiguous`);
+    throw new Error(`${label2} cleanup missing identity is ambiguous`);
   }
   const reviewerPolicy = normalizeConfirmation(plan.confirmation).reviewer;
   const reviewerSubjects = reviewerPolicy?.subjects ?? [];
   const reviewerAuthorities = reviewerPolicy?.authorities ?? [];
   if (transaction.status === "committed" && transaction.operations.some((operation2) => operation2.status !== "committed")) {
-    throw new Error(`${label} committed transaction has incomplete operations`);
+    throw new Error(`${label2} committed transaction has incomplete operations`);
   }
   if (transaction.status === "rolled-back" && transaction.operations.some(
     (operation2) => operation2.status !== "rolled-back"
   )) {
     throw new Error(
-      `${label} rolled-back transaction has incomplete operations`
+      `${label2} rolled-back transaction has incomplete operations`
     );
   }
   if (transaction.cleanup.status === "completed" && transaction.cleanup.entries.some((entry) => entry.status === "pending")) {
-    throw new Error(`${label} completed cleanup has pending entries`);
+    throw new Error(`${label2} completed cleanup has pending entries`);
   }
   if (reviewerSubjects.length > 0 && !reviewerSubjects.includes(transaction.confirmation.reviewer.subject) || reviewerAuthorities.some(
     (authority) => !transaction.confirmation.reviewer.authorities.includes(authority)
   )) {
-    throw new Error(`${label} confirmation reviewer is unauthorized`);
+    throw new Error(`${label2} confirmation reviewer is unauthorized`);
   }
   if (transaction.runId !== plan.runId || transaction.revision !== plan.revision || transaction.transactionId !== plan.transactionId || transaction.plan.actionId !== plan.actionId || transaction.sourceActionId !== plan.actionId || transaction.resultingRevision !== transaction.confirmation.revision + 1 || transaction.sourceActionId.length === 0 || JSON.stringify(stableValue(transaction.execution)) !== JSON.stringify(stableValue(plan.execution))) {
-    throw new Error(`${label} identity does not match its plan`);
+    throw new Error(`${label2} identity does not match its plan`);
   }
   if (plan.requiresConfirmation !== (transaction.confirmation !== null)) {
-    throw new Error(`${label} confirmation policy does not match its plan`);
+    throw new Error(`${label2} confirmation policy does not match its plan`);
   }
   if (transaction.confirmation && (transaction.confirmation.planHash !== plan.planHash || transaction.confirmation.sourceActionId !== transaction.sourceActionId || transaction.confirmation.revision !== plan.revision + 1)) {
-    throw new Error(`${label} confirmation identity is invalid`);
+    throw new Error(`${label2} confirmation identity is invalid`);
   }
   if (receipt && (receipt.runId !== transaction.runId || receipt.revision !== transaction.revision || receipt.resultingRevision !== transaction.resultingRevision || !sameStableValue2(receipt.execution, transaction.execution) || !sameStableValue2(receipt.confirmation, transaction.confirmation) || transaction.status === "committed" && receipt.recovery.status === "rolled-back" || transaction.status === "rolled-back" && receipt.recovery.status !== "rolled-back")) {
-    throw new Error(`${label} receipt identity is invalid`);
+    throw new Error(`${label2} receipt identity is invalid`);
   }
   if (receipt && transaction.cleanup.status === "completed" && !sameStableValue2(receipt.cleanup, transaction.cleanup)) {
-    throw new Error(`${label} receipt cleanup does not match transaction`);
+    throw new Error(`${label2} receipt cleanup does not match transaction`);
   }
   if (receipt && value.cleanup !== void 0) {
     const expectedOperations = transaction.operations.map(
@@ -9967,10 +11635,10 @@ function parseWorkflowFinalizationTransaction(value) {
       )
     );
     if (!sameStableValue2(receipt.operations, expectedOperations)) {
-      throw new Error(`${label} receipt operations do not match transaction`);
+      throw new Error(`${label2} receipt operations do not match transaction`);
     }
     if (transaction.cleanup.status === "completed" && !sameStableValue2(receipt.events, transaction.events)) {
-      throw new Error(`${label} receipt events do not match transaction`);
+      throw new Error(`${label2} receipt events do not match transaction`);
     }
   }
   return transaction;
@@ -10065,11 +11733,11 @@ async function appendTransactionEvent(runRoot, profile, transaction, type, bound
   await writeTransaction(runRoot, profile, transaction);
   await invokeFault(boundary);
 }
-function basePath(root, relative, label) {
-  const normalized = normalizePath(relative, label);
-  const resolved = path11.resolve(root, ...normalized.split("/"));
+function basePath(root, relative, label2) {
+  const normalized = normalizePath(relative, label2);
+  const resolved = path15.resolve(root, ...normalized.split("/"));
   if (!isInside4(root, resolved))
-    throw new Error(`${label} escapes its managed root`);
+    throw new Error(`${label2} escapes its managed root`);
   return resolved;
 }
 async function writeBaseText(root, relative, content, maxBytes, beforeCommit) {
@@ -10082,7 +11750,7 @@ async function writeBaseText(root, relative, content, maxBytes, beforeCommit) {
     basePath(root, relative, "Workflow finalization write target"),
     content,
     {
-      containedRoot: path11.resolve(root),
+      containedRoot: path15.resolve(root),
       beforeCommit
     }
   );
@@ -10109,10 +11777,10 @@ async function removeBaseFile(root, relative, beforeRemove) {
   }
 }
 async function moveBaseFile(root, source, destination, beforeMove, beforeSourceUnlink) {
-  const destinationParent = path11.posix.dirname(destination);
+  const destinationParent = path15.posix.dirname(destination);
   if (destinationParent !== ".") {
     await ensureProtectedProjectDirectory(
-      path11.resolve(root),
+      path15.resolve(root),
       destinationParent,
       {
         label: "Workflow finalization move destination parent"
@@ -10124,7 +11792,7 @@ async function moveBaseFile(root, source, destination, beforeMove, beforeSourceU
       basePath(root, source, "Workflow finalization move source"),
       basePath(root, destination, "Workflow finalization move destination"),
       {
-        containedRoot: path11.resolve(root),
+        containedRoot: path15.resolve(root),
         beforeMove,
         beforeSourceUnlink
       }
@@ -11555,13 +13223,13 @@ async function readValidatedOperation(baseRoot, operation2, profile) {
   }
   return actual;
 }
-async function appendOperationEvent(runRoot, profile, transaction, operation2, type, phase, path24) {
+async function appendOperationEvent(runRoot, profile, transaction, operation2, type, phase, path26) {
   await appendTransactionEvent(
     runRoot,
     profile,
     transaction,
     type,
-    { phase, operationId: operation2.id, path: path24 },
+    { phase, operationId: operation2.id, path: path26 },
     operation2.id
   );
 }
@@ -12174,14 +13842,14 @@ var ACTION_KEYS = /* @__PURE__ */ new Set([
 var appendLocks = /* @__PURE__ */ new Map();
 function assertRunPath(changeDir, relativePath2) {
   const normalized = typeof relativePath2 === "string" ? relativePath2.replaceAll("\\", "/") : "";
-  if (typeof relativePath2 !== "string" || normalized.length === 0 || path12.posix.isAbsolute(normalized) || path12.win32.isAbsolute(relativePath2) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(relativePath2) || normalized.split("/").some(
+  if (typeof relativePath2 !== "string" || normalized.length === 0 || path16.posix.isAbsolute(normalized) || path16.win32.isAbsolute(relativePath2) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(relativePath2) || normalized.split("/").some(
     (segment) => segment.length === 0 || segment === "." || segment === ".."
   )) {
     throw new Error("Run path must stay inside the change directory");
   }
-  const root = path12.resolve(changeDir);
-  const target = path12.resolve(root, ...normalized.split("/"));
-  if (target !== root && !target.startsWith(root + path12.sep)) {
+  const root = path16.resolve(changeDir);
+  const target = path16.resolve(root, ...normalized.split("/"));
+  if (target !== root && !target.startsWith(root + path16.sep)) {
     throw new Error("Run path must stay inside the change directory");
   }
   return normalized;
@@ -12189,42 +13857,42 @@ function assertRunPath(changeDir, relativePath2) {
 function isRecord7(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function requiredText2(value, key, label) {
+function requiredText2(value, key, label2) {
   if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`Invalid ${label}: ${key} must be a non-empty string`);
+    throw new Error(`Invalid ${label2}: ${key} must be a non-empty string`);
   }
   return value;
 }
-function nullableText2(value, key, label) {
+function nullableText2(value, key, label2) {
   if (value === null) return null;
-  return requiredText2(value, key, label);
+  return requiredText2(value, key, label2);
 }
-function assertKnownFields5(value, keys, label) {
+function assertKnownFields5(value, keys, label2) {
   const unknown = Object.keys(value).find((key) => !keys.has(key));
-  if (unknown) throw new Error(`Invalid ${label}: unknown field ${unknown}`);
+  if (unknown) throw new Error(`Invalid ${label2}: unknown field ${unknown}`);
 }
-function requiredFields(value, keys, label) {
+function requiredFields(value, keys, label2) {
   for (const key of keys) {
     if (!Object.prototype.hasOwnProperty.call(value, key)) {
-      throw new Error(`Invalid ${label}: ${key} is required`);
+      throw new Error(`Invalid ${label2}: ${key} is required`);
     }
   }
 }
-function nonNegativeInteger5(value, key, label) {
+function nonNegativeInteger5(value, key, label2) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`Invalid ${label}: ${key} must be a non-negative integer`);
+    throw new Error(`Invalid ${label2}: ${key} must be a non-negative integer`);
   }
   return value;
 }
-function parseJson(raw, label) {
+function parseJson(raw, label2) {
   try {
     return JSON.parse(raw);
   } catch (error) {
-    throw new Error(`${label} is not valid JSON`, { cause: error });
+    throw new Error(`${label2} is not valid JSON`, { cause: error });
   }
 }
-function parseScopeProducer(value, label) {
-  if (!isRecord7(value)) throw new Error(`Invalid ${label}: must be an object`);
+function parseScopeProducer(value, label2) {
+  if (!isRecord7(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields5(
     value,
     /* @__PURE__ */ new Set([
@@ -12235,56 +13903,56 @@ function parseScopeProducer(value, label) {
       "actionId",
       "revision"
     ]),
-    label
+    label2
   );
   const cycleId = value.cycleId;
   if (cycleId !== null && (typeof cycleId !== "string" || cycleId.length === 0)) {
-    throw new Error(`Invalid ${label}: cycleId must be a string or null`);
+    throw new Error(`Invalid ${label2}: cycleId must be a string or null`);
   }
   return {
-    runId: requiredText2(value.runId, "runId", label),
-    nodeId: requiredText2(value.nodeId, "nodeId", label),
+    runId: requiredText2(value.runId, "runId", label2),
+    nodeId: requiredText2(value.nodeId, "nodeId", label2),
     cycleId,
-    attemptId: requiredText2(value.attemptId, "attemptId", label),
-    actionId: requiredText2(value.actionId, "actionId", label),
-    revision: nonNegativeInteger5(value.revision, "revision", label)
+    attemptId: requiredText2(value.attemptId, "attemptId", label2),
+    actionId: requiredText2(value.actionId, "actionId", label2),
+    revision: nonNegativeInteger5(value.revision, "revision", label2)
   };
 }
-function parseScopeReference(value, label) {
-  if (!isRecord7(value)) throw new Error(`Invalid ${label}: must be an object`);
+function parseScopeReference(value, label2) {
+  if (!isRecord7(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields5(
     value,
     /* @__PURE__ */ new Set(["id", "required", "versionId", "contentHash", "producer"]),
-    label
+    label2
   );
-  const contentHash2 = requiredText2(value.contentHash, "contentHash", label);
+  const contentHash2 = requiredText2(value.contentHash, "contentHash", label2);
   if (!/^[a-f0-9]{64}$/u.test(contentHash2)) {
-    throw new Error(`Invalid ${label}: contentHash must be a SHA-256 hash`);
+    throw new Error(`Invalid ${label2}: contentHash must be a SHA-256 hash`);
   }
   if (typeof value.required !== "boolean") {
-    throw new Error(`Invalid ${label}: required must be a boolean`);
+    throw new Error(`Invalid ${label2}: required must be a boolean`);
   }
   return {
-    id: requiredText2(value.id, "id", label),
+    id: requiredText2(value.id, "id", label2),
     required: value.required,
-    versionId: requiredText2(value.versionId, "versionId", label),
+    versionId: requiredText2(value.versionId, "versionId", label2),
     contentHash: contentHash2,
-    producer: parseScopeProducer(value.producer, `${label}.producer`)
+    producer: parseScopeProducer(value.producer, `${label2}.producer`)
   };
 }
-function parseDecisionScope(value, label) {
-  if (!isRecord7(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields5(value, /* @__PURE__ */ new Set(["artifacts", "evidence"]), label);
+function parseDecisionScope(value, label2) {
+  if (!isRecord7(value)) throw new Error(`Invalid ${label2}: must be an object`);
+  assertKnownFields5(value, /* @__PURE__ */ new Set(["artifacts", "evidence"]), label2);
   const parseEntries = (kind) => {
     const entries = value[kind];
     if (!Array.isArray(entries)) {
-      throw new Error(`Invalid ${label}.${kind}: must be an array`);
+      throw new Error(`Invalid ${label2}.${kind}: must be an array`);
     }
     if (entries.length > 64) {
-      throw new Error(`Invalid ${label}.${kind}: too many entries`);
+      throw new Error(`Invalid ${label2}.${kind}: too many entries`);
     }
     return entries.map(
-      (entry, index) => parseScopeReference(entry, `${label}.${kind}[${index}]`)
+      (entry, index) => parseScopeReference(entry, `${label2}.${kind}[${index}]`)
     );
   };
   return {
@@ -12430,26 +14098,26 @@ function parseAction(value) {
 function parsePendingActionValue(value) {
   return parseAction(value);
 }
-function parseDecisionScalarType(value, label) {
+function parseDecisionScalarType(value, label2) {
   if (value !== "string" && value !== "number" && value !== "boolean") {
-    throw new Error(`Invalid ${label}: type is invalid`);
+    throw new Error(`Invalid ${label2}: type is invalid`);
   }
   return value;
 }
-function parseDecisionInputSchema(value, label) {
+function parseDecisionInputSchema(value, label2) {
   if (!isRecord7(value)) {
-    throw new Error(`Invalid ${label}: must be an object`);
+    throw new Error(`Invalid ${label2}: must be an object`);
   }
-  assertKnownFields5(value, /* @__PURE__ */ new Set(["type", "fields"]), label);
+  assertKnownFields5(value, /* @__PURE__ */ new Set(["type", "fields"]), label2);
   if (value.type !== "object") {
-    throw new Error(`Invalid ${label}: type must be object`);
+    throw new Error(`Invalid ${label2}: type must be object`);
   }
   if (!Array.isArray(value.fields)) {
-    throw new Error(`Invalid ${label}: fields must be an array`);
+    throw new Error(`Invalid ${label2}: fields must be an array`);
   }
   const ids = /* @__PURE__ */ new Set();
   const fields = value.fields.map((entry, index) => {
-    const fieldLabel = `${label}.fields[${index}]`;
+    const fieldLabel = `${label2}.fields[${index}]`;
     if (!isRecord7(entry)) {
       throw new Error(`Invalid ${fieldLabel}: must be an object`);
     }
@@ -12459,7 +14127,7 @@ function parseDecisionInputSchema(value, label) {
       fieldLabel
     );
     const id = requiredText2(entry.id, "id", fieldLabel);
-    if (ids.has(id)) throw new Error(`Invalid ${label}: duplicate field ${id}`);
+    if (ids.has(id)) throw new Error(`Invalid ${label2}: duplicate field ${id}`);
     ids.add(id);
     const type = parseDecisionScalarType(entry.type, `${fieldLabel}.type`);
     if (entry.required !== void 0 && typeof entry.required !== "boolean") {
@@ -12494,39 +14162,39 @@ function parseDecisionInputSchema(value, label) {
   });
   return { type: "object", fields };
 }
-function parseDecisionChoiceSummary(value, label) {
-  if (!isRecord7(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields5(value, /* @__PURE__ */ new Set(["id", "label", "requiredInputs"]), label);
+function parseDecisionChoiceSummary(value, label2) {
+  if (!isRecord7(value)) throw new Error(`Invalid ${label2}: must be an object`);
+  assertKnownFields5(value, /* @__PURE__ */ new Set(["id", "label", "requiredInputs"]), label2);
   const result = {
-    id: requiredText2(value.id, "id", label),
-    label: requiredText2(value.label, "label", label)
+    id: requiredText2(value.id, "id", label2),
+    label: requiredText2(value.label, "label", label2)
   };
   if (value.requiredInputs !== void 0) {
     result.requiredInputs = parseDecisionInputSchema(
       value.requiredInputs,
-      `${label}.requiredInputs`
+      `${label2}.requiredInputs`
     );
   }
   return result;
 }
-function parseRationalePolicy2(value, label) {
-  if (!isRecord7(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields5(value, /* @__PURE__ */ new Set(["required"]), label);
+function parseRationalePolicy2(value, label2) {
+  if (!isRecord7(value)) throw new Error(`Invalid ${label2}: must be an object`);
+  assertKnownFields5(value, /* @__PURE__ */ new Set(["required"]), label2);
   if (value.required !== void 0 && typeof value.required !== "boolean") {
-    throw new Error(`Invalid ${label}: required must be a boolean`);
+    throw new Error(`Invalid ${label2}: required must be a boolean`);
   }
   return { required: value.required === true };
 }
-function parseReviewerPolicy2(value, label) {
-  if (!isRecord7(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields5(value, /* @__PURE__ */ new Set(["subjects", "authorities"]), label);
+function parseReviewerPolicy2(value, label2) {
+  if (!isRecord7(value)) throw new Error(`Invalid ${label2}: must be an object`);
+  assertKnownFields5(value, /* @__PURE__ */ new Set(["subjects", "authorities"]), label2);
   const result = {};
   for (const key of ["subjects", "authorities"]) {
     if (value[key] === void 0) continue;
     if (!Array.isArray(value[key]) || value[key].some(
       (entry) => typeof entry !== "string" || entry.length === 0
     )) {
-      throw new Error(`Invalid ${label}: ${key} must be a string array`);
+      throw new Error(`Invalid ${label2}: ${key} must be a string array`);
     }
     result[key] = [...value[key]];
   }
@@ -12639,7 +14307,7 @@ async function withAppendLock(key, operation2) {
 }
 async function appendTrajectory(changeDir, relativePath2, event, options = {}) {
   const normalized = assertRunPath(changeDir, relativePath2);
-  const key = `${path12.resolve(changeDir)}\0${normalized}`;
+  const key = `${path16.resolve(changeDir)}\0${normalized}`;
   await withAppendLock(key, async () => {
     const raw = await readOptionalEngineRunText(
       changeDir,
@@ -12751,7 +14419,7 @@ async function clearPendingAction(changeDir, relativePath2, options = {}) {
 }
 
 // src/engine/state.ts
-import path13 from "path";
+import path17 from "path";
 
 // src/workflow-runtime/verification-receipts.ts
 import { createPublicKey, verify } from "node:crypto";
@@ -12838,8 +14506,8 @@ function workflowVerificationKinds(requirement) {
   }
   return values;
 }
-function validateWorkflowVerificationRequirement(value, label = "Workflow verification requirement") {
-  if (!isRecord8(value)) throw new Error(`${label} must be an object`);
+function validateWorkflowVerificationRequirement(value, label2 = "Workflow verification requirement") {
+  if (!isRecord8(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields6(
     value,
     /* @__PURE__ */ new Set([
@@ -12851,13 +14519,13 @@ function validateWorkflowVerificationRequirement(value, label = "Workflow verifi
       "verifierPin",
       "localChecker"
     ]),
-    label
+    label2
   );
   if (value.id !== void 0 && (typeof value.id !== "string" || value.id.length === 0 || Buffer.byteLength(value.id, "utf8") > MAX_IDENTIFIER_BYTES || /[\u0000\r\n]/u.test(value.id))) {
-    throw new Error(`${label}.id must be a non-empty string`);
+    throw new Error(`${label2}.id must be a non-empty string`);
   }
   if (typeof value.role !== "string" || value.role.length === 0 || Buffer.byteLength(value.role, "utf8") > MAX_IDENTIFIER_BYTES || /[\u0000\r\n]/u.test(value.role)) {
-    throw new Error(`${label}.role must be a non-empty string`);
+    throw new Error(`${label2}.role must be a non-empty string`);
   }
   const kinds = workflowVerificationKinds(
     value
@@ -12866,7 +14534,7 @@ function validateWorkflowVerificationRequirement(value, label = "Workflow verifi
     const pin = value.verifierPin;
     if (kinds.length !== 1 || kinds[0] !== "automated-check" || !isRecord8(pin) || Object.keys(pin).length !== 2 || typeof pin.sha256 !== "string" || !HASH_PATTERN4.test(pin.sha256) || typeof pin.publicKey !== "string" || !/^302a300506032b6570032100[a-f0-9]{64}$/u.test(pin.publicKey)) {
       throw new Error(
-        `${label}.verifierPin requires an automated check, executable SHA-256 and Ed25519 public key`
+        `${label2}.verifierPin requires an automated check, executable SHA-256 and Ed25519 public key`
       );
     }
   }
@@ -12895,16 +14563,16 @@ function validateWorkflowVerificationRequirement(value, label = "Workflow verifi
       "authorizeRepair"
     ].includes(String(checker.resultArgument)) : checker.resultArgument !== void 0))
       throw new Error(
-        `${label}.localChecker has an invalid executable binding`
+        `${label2}.localChecker has an invalid executable binding`
       );
     const sources = /* @__PURE__ */ new Set([checker.path]);
     if (checker.dependencies !== void 0) {
       if (!Array.isArray(checker.dependencies) || checker.dependencies.length > 32)
-        throw new Error(`${label}.localChecker dependencies are invalid`);
+        throw new Error(`${label2}.localChecker dependencies are invalid`);
       for (const dependency of checker.dependencies) {
         if (!isRecord8(dependency) || Object.keys(dependency).length !== 2 || !validPath(dependency.path) || !HASH_PATTERN4.test(String(dependency.sha256)) || sources.has(dependency.path))
           throw new Error(
-            `${label}.localChecker requires distinct, fingerprinted dependencies`
+            `${label2}.localChecker requires distinct, fingerprinted dependencies`
           );
         sources.add(dependency.path);
       }
@@ -12912,43 +14580,43 @@ function validateWorkflowVerificationRequirement(value, label = "Workflow verifi
     if (checker.parameters !== void 0 && (!isRecord8(checker.parameters) || Object.entries(checker.parameters).some(
       ([key, parameter]) => !validName(key) || typeof parameter !== "string"
     )))
-      throw new Error(`${label}.localChecker parameters are invalid`);
+      throw new Error(`${label2}.localChecker parameters are invalid`);
   }
   if (value.requireContentSnapshot !== void 0 && typeof value.requireContentSnapshot !== "boolean") {
-    throw new Error(`${label}.requireContentSnapshot must be a boolean`);
+    throw new Error(`${label2}.requireContentSnapshot must be a boolean`);
   }
   if (value.scope === void 0) return;
   if (!isRecord8(value.scope))
-    throw new Error(`${label}.scope must be an object`);
+    throw new Error(`${label2}.scope must be an object`);
   assertKnownFields6(
     value.scope,
     /* @__PURE__ */ new Set(["artifacts", "evidence"]),
-    `${label}.scope`
+    `${label2}.scope`
   );
   for (const key of ["artifacts", "evidence"]) {
     const entries = value.scope[key];
     if (entries === void 0) continue;
     if (!Array.isArray(entries) || entries.length > WORKFLOW_VERIFICATION_RECEIPT_MAX_SCOPE_ENTRIES) {
-      throw new Error(`${label}.scope.${key} is outside its bound`);
+      throw new Error(`${label2}.scope.${key} is outside its bound`);
     }
     const ids = /* @__PURE__ */ new Set();
     for (const [index, entry] of entries.entries()) {
       if (!isRecord8(entry)) {
-        throw new Error(`${label}.scope.${key}[${index}] must be an object`);
+        throw new Error(`${label2}.scope.${key}[${index}] must be an object`);
       }
       assertKnownFields6(
         entry,
         /* @__PURE__ */ new Set(["id", "required"]),
-        `${label}.scope.${key}[${index}]`
+        `${label2}.scope.${key}[${index}]`
       );
       if (typeof entry.id !== "string" || entry.id.length === 0 || Buffer.byteLength(entry.id, "utf8") > MAX_IDENTIFIER_BYTES || /[\u0000\r\n]/u.test(entry.id) || ids.has(entry.id)) {
         throw new Error(
-          `${label}.scope.${key} contains an invalid or duplicate id`
+          `${label2}.scope.${key} contains an invalid or duplicate id`
         );
       }
       if (entry.required !== void 0 && typeof entry.required !== "boolean") {
         throw new Error(
-          `${label}.scope.${key}[${index}].required must be a boolean`
+          `${label2}.scope.${key}[${index}].required must be a boolean`
         );
       }
       ids.add(entry.id);
@@ -12958,45 +14626,45 @@ function validateWorkflowVerificationRequirement(value, label = "Workflow verifi
 function isRecord8(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function assertKnownFields6(value, keys, label) {
+function assertKnownFields6(value, keys, label2) {
   const unknown = Object.keys(value).find((key) => !keys.has(key));
-  if (unknown) throw new Error(`Invalid ${label}: unknown field ${unknown}`);
+  if (unknown) throw new Error(`Invalid ${label2}: unknown field ${unknown}`);
 }
-function boundedText3(value, key, label) {
+function boundedText3(value, key, label2) {
   if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > MAX_IDENTIFIER_BYTES || /[\u0000\r\n]/u.test(value)) {
-    throw new Error(`Invalid ${label}: ${key} must be a bounded string`);
+    throw new Error(`Invalid ${label2}: ${key} must be a bounded string`);
   }
   return value;
 }
-function hashValue3(value, key, label) {
-  const result = boundedText3(value, key, label);
+function hashValue3(value, key, label2) {
+  const result = boundedText3(value, key, label2);
   if (!HASH_PATTERN4.test(result)) {
-    throw new Error(`Invalid ${label}: ${key} must be a SHA-256 hash`);
+    throw new Error(`Invalid ${label2}: ${key} must be a SHA-256 hash`);
   }
   return result;
 }
-function identityText(value, key, label) {
-  const result = boundedText3(value, key, label);
+function identityText(value, key, label2) {
+  const result = boundedText3(value, key, label2);
   if (/\b(?:password|passwd|secret|token|api[-_]?key|authorization|cookie|credential)\s*[:=]/iu.test(
     result
   ) || /\bBearer\s+/iu.test(result)) {
-    throw new Error(`Invalid ${label}: ${key} contains credential material`);
+    throw new Error(`Invalid ${label2}: ${key} contains credential material`);
   }
   return result;
 }
-function nullableHash2(value, key, label) {
-  return value === null ? null : hashValue3(value, key, label);
+function nullableHash2(value, key, label2) {
+  return value === null ? null : hashValue3(value, key, label2);
 }
-function nonNegativeInteger6(value, key, label) {
+function nonNegativeInteger6(value, key, label2) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`Invalid ${label}: ${key} must be a non-negative integer`);
+    throw new Error(`Invalid ${label2}: ${key} must be a non-negative integer`);
   }
   return value;
 }
-function timestamp2(value, key, label) {
-  const result = boundedText3(value, key, label);
+function timestamp2(value, key, label2) {
+  const result = boundedText3(value, key, label2);
   if (!ISO_TIMESTAMP_PATTERN2.test(result)) {
-    throw new Error(`Invalid ${label}: ${key} must be an ISO timestamp`);
+    throw new Error(`Invalid ${label2}: ${key} must be an ISO timestamp`);
   }
   return result;
 }
@@ -13019,59 +14687,59 @@ function verificationBounds(profile) {
     evidenceBytes: normalized.verificationPolicy?.maxEvidenceBytes ?? WORKFLOW_VERIFICATION_RECEIPT_DEFAULT_EVIDENCE_BYTES
   };
 }
-function parseProducer(value, label) {
-  if (!isRecord8(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields6(value, PRODUCER_KEYS, label);
+function parseProducer(value, label2) {
+  if (!isRecord8(value)) throw new Error(`Invalid ${label2}: must be an object`);
+  assertKnownFields6(value, PRODUCER_KEYS, label2);
   const cycleId = value.cycleId;
   if (cycleId !== null && (typeof cycleId !== "string" || cycleId.length === 0)) {
-    throw new Error(`Invalid ${label}: cycleId must be a string or null`);
+    throw new Error(`Invalid ${label2}: cycleId must be a string or null`);
   }
   return {
-    runId: boundedText3(value.runId, "runId", label),
-    nodeId: boundedText3(value.nodeId, "nodeId", label),
+    runId: boundedText3(value.runId, "runId", label2),
+    nodeId: boundedText3(value.nodeId, "nodeId", label2),
     cycleId,
-    attemptId: boundedText3(value.attemptId, "attemptId", label),
-    actionId: boundedText3(value.actionId, "actionId", label),
-    revision: nonNegativeInteger6(value.revision, "revision", label)
+    attemptId: boundedText3(value.attemptId, "attemptId", label2),
+    actionId: boundedText3(value.actionId, "actionId", label2),
+    revision: nonNegativeInteger6(value.revision, "revision", label2)
   };
 }
-function parseScopeReference2(value, label) {
-  if (!isRecord8(value)) throw new Error(`Invalid ${label}: must be an object`);
+function parseScopeReference2(value, label2) {
+  if (!isRecord8(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields6(
     value,
     /* @__PURE__ */ new Set(["id", "required", "versionId", "contentHash", "producer"]),
-    label
+    label2
   );
   if (typeof value.required !== "boolean") {
-    throw new Error(`Invalid ${label}: required must be a boolean`);
+    throw new Error(`Invalid ${label2}: required must be a boolean`);
   }
   return {
-    id: boundedText3(value.id, "id", label),
+    id: boundedText3(value.id, "id", label2),
     required: value.required,
-    versionId: boundedText3(value.versionId, "versionId", label),
-    contentHash: hashValue3(value.contentHash, "contentHash", label),
-    producer: parseProducer(value.producer, `${label}.producer`)
+    versionId: boundedText3(value.versionId, "versionId", label2),
+    contentHash: hashValue3(value.contentHash, "contentHash", label2),
+    producer: parseProducer(value.producer, `${label2}.producer`)
   };
 }
-function parseScope(value, label) {
-  if (!isRecord8(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields6(value, /* @__PURE__ */ new Set(["artifacts", "evidence"]), label);
+function parseScope(value, label2) {
+  if (!isRecord8(value)) throw new Error(`Invalid ${label2}: must be an object`);
+  assertKnownFields6(value, /* @__PURE__ */ new Set(["artifacts", "evidence"]), label2);
   const parseEntries = (key) => {
     const entries = value[key];
     if (!Array.isArray(entries)) {
-      throw new Error(`Invalid ${label}.${key}: must be an array`);
+      throw new Error(`Invalid ${label2}.${key}: must be an array`);
     }
     if (entries.length > WORKFLOW_VERIFICATION_RECEIPT_MAX_SCOPE_ENTRIES) {
-      throw new Error(`Invalid ${label}.${key}: too many entries`);
+      throw new Error(`Invalid ${label2}.${key}: too many entries`);
     }
     const parsed = entries.map(
-      (entry, index) => parseScopeReference2(entry, `${label}.${key}[${index}]`)
+      (entry, index) => parseScopeReference2(entry, `${label2}.${key}[${index}]`)
     );
     const references = /* @__PURE__ */ new Set();
     for (const [index, reference] of parsed.entries()) {
       const identity = `${reference.id}\0${reference.versionId}`;
       if (references.has(identity)) {
-        throw new Error(`Invalid ${label}.${key}: duplicate reference`);
+        throw new Error(`Invalid ${label2}.${key}: duplicate reference`);
       }
       references.add(identity);
       if (index > 0 && `${parsed[index - 1].id}\0${parsed[index - 1].versionId}`.localeCompare(
@@ -13079,7 +14747,7 @@ function parseScope(value, label) {
         "en"
       ) > 0) {
         throw new Error(
-          `Invalid ${label}.${key}: entries are not canonically ordered`
+          `Invalid ${label2}.${key}: entries are not canonically ordered`
         );
       }
     }
@@ -13090,57 +14758,57 @@ function parseScope(value, label) {
     evidence: parseEntries("evidence")
   };
 }
-function parseEvidence(value, label, bounds, options = {}) {
-  if (!isRecord8(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields6(value, EVIDENCE_KEYS, label);
+function parseEvidence(value, label2, bounds, options = {}) {
+  if (!isRecord8(value)) throw new Error(`Invalid ${label2}: must be an object`);
+  assertKnownFields6(value, EVIDENCE_KEYS, label2);
   if (typeof value.summary !== "string" || value.summary.length === 0 || Buffer.byteLength(value.summary, "utf8") > bounds.summaryBytes || /[\u0000\r\n]/u.test(value.summary)) {
-    throw new Error(`Invalid ${label}: summary is outside its bound`);
+    throw new Error(`Invalid ${label2}: summary is outside its bound`);
   }
   const summary = value.summary;
-  const durationMs = nonNegativeInteger6(value.durationMs, "durationMs", label);
+  const durationMs = nonNegativeInteger6(value.durationMs, "durationMs", label2);
   if (durationMs > MAX_DURATION_MS) {
-    throw new Error(`Invalid ${label}: durationMs exceeds its bound`);
+    throw new Error(`Invalid ${label2}: durationMs exceeds its bound`);
   }
   if (typeof value.truncated !== "boolean") {
-    throw new Error(`Invalid ${label}: truncated must be a boolean`);
+    throw new Error(`Invalid ${label2}: truncated must be a boolean`);
   }
   const evidence = {
     summary,
-    outputHash: hashValue3(value.outputHash, "outputHash", label),
+    outputHash: hashValue3(value.outputHash, "outputHash", label2),
     durationMs,
     truncated: value.truncated
   };
   if (options.requireRedacted && redactedSummary(summary, bounds.summaryBytes).value !== summary) {
-    throw new Error(`Invalid ${label}: summary is not safely redacted`);
+    throw new Error(`Invalid ${label2}: summary is not safely redacted`);
   }
   if (Buffer.byteLength(JSON.stringify(stableValue(evidence)), "utf8") > bounds.evidenceBytes) {
-    throw new Error(`Invalid ${label}: evidence exceeds its bound`);
+    throw new Error(`Invalid ${label2}: evidence exceeds its bound`);
   }
   return evidence;
 }
-function parseArtifactReference(value, label) {
-  if (!isRecord8(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields6(value, ARTIFACT_REFERENCE_KEYS, label);
+function parseArtifactReference(value, label2) {
+  if (!isRecord8(value)) throw new Error(`Invalid ${label2}: must be an object`);
+  assertKnownFields6(value, ARTIFACT_REFERENCE_KEYS, label2);
   return {
-    artifactId: boundedText3(value.artifactId, "artifactId", label),
-    versionId: boundedText3(value.versionId, "versionId", label),
-    contentHash: hashValue3(value.contentHash, "contentHash", label),
-    producer: parseProducer(value.producer, `${label}.producer`)
+    artifactId: boundedText3(value.artifactId, "artifactId", label2),
+    versionId: boundedText3(value.versionId, "versionId", label2),
+    contentHash: hashValue3(value.contentHash, "contentHash", label2),
+    producer: parseProducer(value.producer, `${label2}.producer`)
   };
 }
-function parseArtifactReferences(value, label) {
+function parseArtifactReferences(value, label2) {
   if (!Array.isArray(value))
-    throw new Error(`Invalid ${label}: must be an array`);
+    throw new Error(`Invalid ${label2}: must be an array`);
   if (value.length > WORKFLOW_VERIFICATION_RECEIPT_MAX_SCOPE_ENTRIES) {
-    throw new Error(`Invalid ${label}: too many entries`);
+    throw new Error(`Invalid ${label2}: too many entries`);
   }
   const entries = value.map(
-    (entry, index) => parseArtifactReference(entry, `${label}[${index}]`)
+    (entry, index) => parseArtifactReference(entry, `${label2}[${index}]`)
   );
   const keys = /* @__PURE__ */ new Set();
   for (const entry of entries) {
     const key = `${entry.artifactId}\0${entry.versionId}`;
-    if (keys.has(key)) throw new Error(`Invalid ${label}: duplicate entry`);
+    if (keys.has(key)) throw new Error(`Invalid ${label2}: duplicate entry`);
     keys.add(key);
   }
   if (entries.some((entry, index) => {
@@ -13150,7 +14818,7 @@ function parseArtifactReferences(value, label) {
       "en"
     ) > 0;
   })) {
-    throw new Error(`Invalid ${label}: entries are not canonically ordered`);
+    throw new Error(`Invalid ${label2}: entries are not canonically ordered`);
   }
   return entries;
 }
@@ -13223,10 +14891,10 @@ function assertWorkflowVerifierSignature(pin, receipt, localChecker) {
     `${RECEIPT_LABEL} has no valid pinned verifier signature: ${receipt.requirementId}`
   );
 }
-function signatureField(value, label) {
+function signatureField(value, label2) {
   if (value === void 0) return {};
   if (typeof value !== "string" || !/^[a-f0-9]{128}$/u.test(value))
-    throw new Error(`Invalid ${label}: verifierSignature is invalid`);
+    throw new Error(`Invalid ${label2}: verifierSignature is invalid`);
   return { verifierSignature: value };
 }
 function receiptId(hash4) {
@@ -13254,33 +14922,33 @@ function referenceFromReceipt(receipt) {
 function workflowVerificationReceiptReference(receipt) {
   return structuredClone(referenceFromReceipt(receipt));
 }
-function validateReceiptFields(value, label, bounds) {
-  assertKnownFields6(value, RECEIPT_KEYS, label);
+function validateReceiptFields(value, label2, bounds) {
+  assertKnownFields6(value, RECEIPT_KEYS, label2);
   if (value.schemaVersion !== WORKFLOW_VERIFICATION_RECEIPT_SCHEMA_VERSION) {
-    throw new Error(`Invalid ${label}: schemaVersion is unsupported`);
+    throw new Error(`Invalid ${label2}: schemaVersion is unsupported`);
   }
   if (value.kind !== "workflow-verification-receipt") {
-    throw new Error(`Invalid ${label}: kind is invalid`);
+    throw new Error(`Invalid ${label2}: kind is invalid`);
   }
   if (!KIND_VALUES.has(value.receiptKind)) {
-    throw new Error(`Invalid ${label}: receiptKind is invalid`);
+    throw new Error(`Invalid ${label2}: receiptKind is invalid`);
   }
   if (!STATUS_VALUES.has(value.status)) {
-    throw new Error(`Invalid ${label}: status is invalid`);
+    throw new Error(`Invalid ${label2}: status is invalid`);
   }
 }
 function parseWorkflowVerificationReceipt(value, profile) {
   const bounds = verificationBounds(profile);
-  const label = RECEIPT_LABEL;
-  if (!isRecord8(value)) throw new Error(`Invalid ${label}: must be an object`);
-  validateReceiptFields(value, label, bounds);
-  const scope = parseScope(value.scope, `${label}.scope`);
-  const evidence = parseEvidence(value.evidence, `${label}.evidence`, bounds, {
+  const label2 = RECEIPT_LABEL;
+  if (!isRecord8(value)) throw new Error(`Invalid ${label2}: must be an object`);
+  validateReceiptFields(value, label2, bounds);
+  const scope = parseScope(value.scope, `${label2}.scope`);
+  const evidence = parseEvidence(value.evidence, `${label2}.evidence`, bounds, {
     requireRedacted: true
   });
   const candidateArtifacts = parseArtifactReferences(
     value.candidateArtifacts,
-    `${label}.candidateArtifacts`
+    `${label2}.candidateArtifacts`
   );
   const expectedArtifacts = scope.artifacts.map((reference) => ({
     artifactId: reference.id,
@@ -13289,148 +14957,148 @@ function parseWorkflowVerificationReceipt(value, profile) {
     producer: reference.producer
   }));
   if (JSON.stringify(stableValue(candidateArtifacts)) !== JSON.stringify(stableValue(expectedArtifacts))) {
-    throw new Error(`Invalid ${label}: candidateArtifacts do not match scope`);
+    throw new Error(`Invalid ${label2}: candidateArtifacts do not match scope`);
   }
   const receipt = {
     schemaVersion: WORKFLOW_VERIFICATION_RECEIPT_SCHEMA_VERSION,
     kind: "workflow-verification-receipt",
-    receiptId: boundedText3(value.receiptId, "receiptId", label),
-    receiptHash: hashValue3(value.receiptHash, "receiptHash", label),
+    receiptId: boundedText3(value.receiptId, "receiptId", label2),
+    receiptHash: hashValue3(value.receiptHash, "receiptHash", label2),
     receiptKind: value.receiptKind,
     status: value.status,
-    requirementId: boundedText3(value.requirementId, "requirementId", label),
-    role: boundedText3(value.role, "role", label),
-    runId: boundedText3(value.runId, "runId", label),
-    revision: nonNegativeInteger6(value.revision, "revision", label),
-    actionId: boundedText3(value.actionId, "actionId", label),
-    nodeId: boundedText3(value.nodeId, "nodeId", label),
-    cycleId: value.cycleId === null ? null : boundedText3(value.cycleId, "cycleId", label),
-    attemptId: boundedText3(value.attemptId, "attemptId", label),
+    requirementId: boundedText3(value.requirementId, "requirementId", label2),
+    role: boundedText3(value.role, "role", label2),
+    runId: boundedText3(value.runId, "runId", label2),
+    revision: nonNegativeInteger6(value.revision, "revision", label2),
+    actionId: boundedText3(value.actionId, "actionId", label2),
+    nodeId: boundedText3(value.nodeId, "nodeId", label2),
+    cycleId: value.cycleId === null ? null : boundedText3(value.cycleId, "cycleId", label2),
+    attemptId: boundedText3(value.attemptId, "attemptId", label2),
     execution: parseExecutionIdentity(value.execution),
-    protocolHash: hashValue3(value.protocolHash, "protocolHash", label),
-    packageHash: hashValue3(value.packageHash, "packageHash", label),
-    snapshotHash: hashValue3(value.snapshotHash, "snapshotHash", label),
-    scopeHash: hashValue3(value.scopeHash, "scopeHash", label),
+    protocolHash: hashValue3(value.protocolHash, "protocolHash", label2),
+    packageHash: hashValue3(value.packageHash, "packageHash", label2),
+    snapshotHash: hashValue3(value.snapshotHash, "snapshotHash", label2),
+    scopeHash: hashValue3(value.scopeHash, "scopeHash", label2),
     contentSnapshotHash: nullableHash2(
       value.contentSnapshotHash,
       "contentSnapshotHash",
-      label
+      label2
     ),
     candidateArtifacts,
     verifierSubject: identityText(
       value.verifierSubject,
       "verifierSubject",
-      label
+      label2
     ),
-    provider: identityText(value.provider, "provider", label),
-    issuedAt: timestamp2(value.issuedAt, "issuedAt", label),
-    evidenceHash: hashValue3(value.evidenceHash, "evidenceHash", label),
+    provider: identityText(value.provider, "provider", label2),
+    issuedAt: timestamp2(value.issuedAt, "issuedAt", label2),
+    evidenceHash: hashValue3(value.evidenceHash, "evidenceHash", label2),
     truncated: value.truncated,
-    ...signatureField(value.verifierSignature, label),
+    ...signatureField(value.verifierSignature, label2),
     scope,
     evidence
   };
   if (typeof receipt.truncated !== "boolean") {
-    throw new Error(`Invalid ${label}: truncated must be a boolean`);
+    throw new Error(`Invalid ${label2}: truncated must be a boolean`);
   }
   if (receipt.truncated !== evidence.truncated) {
-    throw new Error(`Invalid ${label}: truncation identity is inconsistent`);
+    throw new Error(`Invalid ${label2}: truncation identity is inconsistent`);
   }
   if (receipt.scopeHash !== scopeHash(scope)) {
-    throw new Error(`Invalid ${label}: scopeHash is invalid`);
+    throw new Error(`Invalid ${label2}: scopeHash is invalid`);
   }
   if (receipt.evidenceHash !== evidenceHash(evidence)) {
-    throw new Error(`Invalid ${label}: evidenceHash is invalid`);
+    throw new Error(`Invalid ${label2}: evidenceHash is invalid`);
   }
   if (receipt.receiptId !== receiptId(receipt.receiptHash)) {
-    throw new Error(`Invalid ${label}: receiptId is invalid`);
+    throw new Error(`Invalid ${label2}: receiptId is invalid`);
   }
   if (receipt.receiptHash !== workflowVerificationReceiptHash(receipt)) {
-    throw new Error(`Invalid ${label}: receiptHash is invalid`);
+    throw new Error(`Invalid ${label2}: receiptHash is invalid`);
   }
   if (receipt.execution.protocolHash !== receipt.protocolHash || receipt.execution.packageHash !== receipt.packageHash || receipt.execution.snapshotHash !== receipt.snapshotHash) {
-    throw new Error(`Invalid ${label}: execution identity is inconsistent`);
+    throw new Error(`Invalid ${label2}: execution identity is inconsistent`);
   }
   if (JSON.stringify(stableValue(receipt)) !== JSON.stringify(stableValue(value))) {
-    throw new Error(`Invalid ${label}: record is not canonical`);
+    throw new Error(`Invalid ${label2}: record is not canonical`);
   }
   const encodedBytes = Buffer.byteLength(
     JSON.stringify(stableValue(receipt)),
     "utf8"
   );
   if (encodedBytes > bounds.receiptBytes) {
-    throw new Error(`Invalid ${label}: record exceeds its bound`);
+    throw new Error(`Invalid ${label2}: record exceeds its bound`);
   }
   return receipt;
 }
 function parseWorkflowVerificationReceiptReference(value, profile) {
   const bounds = verificationBounds(profile);
-  const label = "Workflow Verification Receipt reference";
-  if (!isRecord8(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields6(value, RECEIPT_REFERENCE_KEYS, label);
+  const label2 = "Workflow Verification Receipt reference";
+  if (!isRecord8(value)) throw new Error(`Invalid ${label2}: must be an object`);
+  assertKnownFields6(value, RECEIPT_REFERENCE_KEYS, label2);
   if (value.schemaVersion !== WORKFLOW_VERIFICATION_RECEIPT_SCHEMA_VERSION || value.kind !== "workflow-verification-receipt-reference") {
-    throw new Error(`Invalid ${label}: schema identity is invalid`);
+    throw new Error(`Invalid ${label2}: schema identity is invalid`);
   }
   if (!KIND_VALUES.has(value.receiptKind)) {
-    throw new Error(`Invalid ${label}: receiptKind is invalid`);
+    throw new Error(`Invalid ${label2}: receiptKind is invalid`);
   }
   if (!STATUS_VALUES.has(value.status)) {
-    throw new Error(`Invalid ${label}: status is invalid`);
+    throw new Error(`Invalid ${label2}: status is invalid`);
   }
   const candidateArtifacts = parseArtifactReferences(
     value.candidateArtifacts,
-    `${label}.candidateArtifacts`
+    `${label2}.candidateArtifacts`
   );
   const reference = {
     schemaVersion: WORKFLOW_VERIFICATION_RECEIPT_SCHEMA_VERSION,
     kind: "workflow-verification-receipt-reference",
-    receiptId: boundedText3(value.receiptId, "receiptId", label),
-    receiptHash: hashValue3(value.receiptHash, "receiptHash", label),
+    receiptId: boundedText3(value.receiptId, "receiptId", label2),
+    receiptHash: hashValue3(value.receiptHash, "receiptHash", label2),
     receiptKind: value.receiptKind,
     status: value.status,
-    requirementId: boundedText3(value.requirementId, "requirementId", label),
-    role: boundedText3(value.role, "role", label),
-    runId: boundedText3(value.runId, "runId", label),
-    revision: nonNegativeInteger6(value.revision, "revision", label),
-    actionId: boundedText3(value.actionId, "actionId", label),
-    nodeId: boundedText3(value.nodeId, "nodeId", label),
-    cycleId: value.cycleId === null ? null : boundedText3(value.cycleId, "cycleId", label),
-    attemptId: boundedText3(value.attemptId, "attemptId", label),
+    requirementId: boundedText3(value.requirementId, "requirementId", label2),
+    role: boundedText3(value.role, "role", label2),
+    runId: boundedText3(value.runId, "runId", label2),
+    revision: nonNegativeInteger6(value.revision, "revision", label2),
+    actionId: boundedText3(value.actionId, "actionId", label2),
+    nodeId: boundedText3(value.nodeId, "nodeId", label2),
+    cycleId: value.cycleId === null ? null : boundedText3(value.cycleId, "cycleId", label2),
+    attemptId: boundedText3(value.attemptId, "attemptId", label2),
     execution: parseExecutionIdentity(value.execution),
-    protocolHash: hashValue3(value.protocolHash, "protocolHash", label),
-    packageHash: hashValue3(value.packageHash, "packageHash", label),
-    snapshotHash: hashValue3(value.snapshotHash, "snapshotHash", label),
-    scopeHash: hashValue3(value.scopeHash, "scopeHash", label),
+    protocolHash: hashValue3(value.protocolHash, "protocolHash", label2),
+    packageHash: hashValue3(value.packageHash, "packageHash", label2),
+    snapshotHash: hashValue3(value.snapshotHash, "snapshotHash", label2),
+    scopeHash: hashValue3(value.scopeHash, "scopeHash", label2),
     contentSnapshotHash: nullableHash2(
       value.contentSnapshotHash,
       "contentSnapshotHash",
-      label
+      label2
     ),
     candidateArtifacts,
     verifierSubject: identityText(
       value.verifierSubject,
       "verifierSubject",
-      label
+      label2
     ),
-    provider: identityText(value.provider, "provider", label),
-    issuedAt: timestamp2(value.issuedAt, "issuedAt", label),
-    evidenceHash: hashValue3(value.evidenceHash, "evidenceHash", label),
+    provider: identityText(value.provider, "provider", label2),
+    issuedAt: timestamp2(value.issuedAt, "issuedAt", label2),
+    evidenceHash: hashValue3(value.evidenceHash, "evidenceHash", label2),
     truncated: value.truncated
   };
   if (typeof reference.truncated !== "boolean") {
-    throw new Error(`Invalid ${label}: truncated must be a boolean`);
+    throw new Error(`Invalid ${label2}: truncated must be a boolean`);
   }
   if (reference.receiptId !== receiptId(reference.receiptHash)) {
-    throw new Error(`Invalid ${label}: receiptId is invalid`);
+    throw new Error(`Invalid ${label2}: receiptId is invalid`);
   }
   if (reference.execution.protocolHash !== reference.protocolHash || reference.execution.packageHash !== reference.packageHash || reference.execution.snapshotHash !== reference.snapshotHash) {
-    throw new Error(`Invalid ${label}: execution identity is inconsistent`);
+    throw new Error(`Invalid ${label2}: execution identity is inconsistent`);
   }
   if (JSON.stringify(stableValue(reference)) !== JSON.stringify(stableValue(value))) {
-    throw new Error(`Invalid ${label}: record is not canonical`);
+    throw new Error(`Invalid ${label2}: record is not canonical`);
   }
   if (Buffer.byteLength(JSON.stringify(stableValue(reference)), "utf8") > bounds.receiptBytes) {
-    throw new Error(`Invalid ${label}: record exceeds its bound`);
+    throw new Error(`Invalid ${label2}: record exceeds its bound`);
   }
   return reference;
 }
@@ -13458,8 +15126,8 @@ function redactedSummary(value, maxBytes) {
 }
 function normalizeWorkflowVerificationProposal(value, profile) {
   const bounds = verificationBounds(profile);
-  const label = "Workflow Verification Receipt proposal";
-  if (!isRecord8(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow Verification Receipt proposal";
+  if (!isRecord8(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields6(
     value,
     /* @__PURE__ */ new Set([
@@ -13481,13 +15149,13 @@ function normalizeWorkflowVerificationProposal(value, profile) {
       "truncated",
       "verifierSignature"
     ]),
-    label
+    label2
   );
   if (!KIND_VALUES.has(value.kind)) {
-    throw new Error(`Invalid ${label}: kind is invalid`);
+    throw new Error(`Invalid ${label2}: kind is invalid`);
   }
   if (!STATUS_VALUES.has(value.status)) {
-    throw new Error(`Invalid ${label}: status is invalid`);
+    throw new Error(`Invalid ${label2}: status is invalid`);
   }
   const evidenceValue2 = value.evidence ?? (value.summary !== void 0 || value.outputHash !== void 0 || value.durationMs !== void 0 || value.truncated !== void 0 ? {
     summary: value.summary,
@@ -13496,9 +15164,9 @@ function normalizeWorkflowVerificationProposal(value, profile) {
     truncated: value.truncated
   } : void 0);
   if (!isRecord8(evidenceValue2)) {
-    throw new Error(`Invalid ${label}: evidence is required`);
+    throw new Error(`Invalid ${label2}: evidence is required`);
   }
-  const evidence = parseEvidence(evidenceValue2, `${label}.evidence`, {
+  const evidence = parseEvidence(evidenceValue2, `${label2}.evidence`, {
     ...bounds,
     summaryBytes: MAX_RAW_SUMMARY_BYTES,
     evidenceBytes: MAX_RAW_SUMMARY_BYTES
@@ -13510,37 +15178,37 @@ function normalizeWorkflowVerificationProposal(value, profile) {
     truncated: evidence.truncated || redacted.truncated
   };
   if (Buffer.byteLength(JSON.stringify(stableValue(normalizedEvidence)), "utf8") > bounds.evidenceBytes) {
-    throw new Error(`Invalid ${label}: evidence exceeds its bound`);
+    throw new Error(`Invalid ${label2}: evidence exceeds its bound`);
   }
   let artifactVersions;
   if (value.artifactVersions !== void 0) {
     if (!isRecord8(value.artifactVersions)) {
-      throw new Error(`Invalid ${label}: artifactVersions must be an object`);
+      throw new Error(`Invalid ${label2}: artifactVersions must be an object`);
     }
     const entries = Object.entries(value.artifactVersions);
     if (entries.length > WORKFLOW_VERIFICATION_RECEIPT_MAX_SCOPE_ENTRIES) {
-      throw new Error(`Invalid ${label}: too many artifact versions`);
+      throw new Error(`Invalid ${label2}: too many artifact versions`);
     }
     if (entries.some(
       ([key, entry]) => !key || typeof entry !== "string" || !entry
     )) {
       throw new Error(
-        `Invalid ${label}: artifactVersions must contain strings`
+        `Invalid ${label2}: artifactVersions must contain strings`
       );
     }
     artifactVersions = Object.fromEntries(
       entries.map(([key, entry]) => [key, entry])
     );
   }
-  const contentSnapshotHash = value.contentSnapshotHash === void 0 ? void 0 : nullableHash2(value.contentSnapshotHash, "contentSnapshotHash", label);
+  const contentSnapshotHash = value.contentSnapshotHash === void 0 ? void 0 : nullableHash2(value.contentSnapshotHash, "contentSnapshotHash", label2);
   const provider = value.provider ?? value.providerId;
   if (value.provider !== void 0 && value.providerId !== void 0) {
-    throw new Error(`Invalid ${label}: use provider or providerId, not both`);
+    throw new Error(`Invalid ${label2}: use provider or providerId, not both`);
   }
   const verifierSubject = value.verifierSubject ?? value.verifier;
   if (value.verifierSubject !== void 0 && value.verifier !== void 0) {
     throw new Error(
-      `Invalid ${label}: use verifierSubject or verifier, not both`
+      `Invalid ${label2}: use verifierSubject or verifier, not both`
     );
   }
   return {
@@ -13550,16 +15218,16 @@ function normalizeWorkflowVerificationProposal(value, profile) {
       requirementId: boundedText3(
         value.requirementId,
         "requirementId",
-        label
+        label2
       )
     } : {},
-    ...value.role !== void 0 ? { role: boundedText3(value.role, "role", label) } : {},
+    ...value.role !== void 0 ? { role: boundedText3(value.role, "role", label2) } : {},
     ...value.scope !== void 0 ? { scope: value.scope } : {},
     ...artifactVersions ? { artifactVersions } : {},
     ...contentSnapshotHash !== void 0 ? { contentSnapshotHash } : {},
-    verifierSubject: identityText(verifierSubject, "verifierSubject", label),
-    provider: identityText(provider, "provider", label),
-    ...signatureField(value.verifierSignature, label),
+    verifierSubject: identityText(verifierSubject, "verifierSubject", label2),
+    provider: identityText(provider, "provider", label2),
+    ...signatureField(value.verifierSignature, label2),
     evidence: normalizedEvidence
   };
 }
@@ -13660,9 +15328,9 @@ async function stageWorkflowVerificationReceipt(options) {
     options.receipt,
     options.profile
   );
-  const path24 = receiptPath(receipt.receiptHash);
+  const path26 = receiptPath(receipt.receiptHash);
   const existingRaw = await options.transition.read(
-    path24,
+    path26,
     bounds.receiptBytes,
     RECEIPT_LABEL
   );
@@ -13683,7 +15351,7 @@ async function stageWorkflowVerificationReceipt(options) {
     return workflowVerificationReceiptReference(existing);
   }
   await options.transition.write(
-    path24,
+    path26,
     serializedReceipt(receipt),
     bounds.receiptBytes,
     RECEIPT_LABEL
@@ -13694,7 +15362,7 @@ async function stageWorkflowVerificationReceipt(options) {
 // src/engine/state.ts
 function assertSafeRunReference(value, key) {
   const normalized = value.replaceAll("\\", "/");
-  if (path13.posix.isAbsolute(normalized) || path13.win32.isAbsolute(value) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(value) || /[*?]/u.test(value) || normalized.split("/").some(
+  if (path17.posix.isAbsolute(normalized) || path17.win32.isAbsolute(value) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(value) || /[*?]/u.test(value) || normalized.split("/").some(
     (segment) => segment.length === 0 || segment === "." || segment === ".."
   )) {
     throw new Error(
@@ -13742,75 +15410,75 @@ function nullableJsonString(value, key) {
   }
   return value;
 }
-function parseStringRecord(value, label) {
+function parseStringRecord(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   for (const [key, entry] of Object.entries(value)) {
     if (!key || typeof entry !== "string" || entry.length === 0) {
-      throw new Error(`Invalid Run state: ${label} must contain strings`);
+      throw new Error(`Invalid Run state: ${label2} must contain strings`);
     }
   }
   return Object.fromEntries(
     Object.entries(value).map(([key, entry]) => [key, entry])
   );
 }
-function parseJsonRecord(value, label) {
+function parseJsonRecord(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   try {
     JSON.stringify(value);
   } catch (error) {
-    throw new Error(`Invalid Run state: ${label} must be JSON-serializable`, {
+    throw new Error(`Invalid Run state: ${label2} must be JSON-serializable`, {
       cause: error
     });
   }
   return structuredClone(value);
 }
-function parseDecisionScalarRecord(value, label) {
+function parseDecisionScalarRecord(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const result = {};
   for (const [key, entry] of Object.entries(value)) {
     if (!key || entry === null) {
-      throw new Error(`Invalid Run state: ${label} must contain scalar values`);
+      throw new Error(`Invalid Run state: ${label2} must contain scalar values`);
     }
     if (typeof entry !== "string" && typeof entry !== "number" && typeof entry !== "boolean") {
-      throw new Error(`Invalid Run state: ${label} must contain scalar values`);
+      throw new Error(`Invalid Run state: ${label2} must contain scalar values`);
     }
     if (typeof entry === "number" && !Number.isFinite(entry)) {
       throw new Error(
-        `Invalid Run state: ${label} must contain finite numbers`
+        `Invalid Run state: ${label2} must contain finite numbers`
       );
     }
     result[key] = entry;
   }
   return result;
 }
-function parseReviewerAttestation(value, label) {
+function parseReviewerAttestation(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const reviewer = value;
   const unknown = Object.keys(reviewer).find(
     (key) => key !== "subject" && key !== "authorities"
   );
   if (unknown)
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   const subject = reviewer.subject;
   if (typeof subject !== "string" || subject.length === 0) {
-    throw new Error(`Invalid Run state: ${label}.subject must be non-empty`);
+    throw new Error(`Invalid Run state: ${label2}.subject must be non-empty`);
   }
   if (!Array.isArray(reviewer.authorities) || reviewer.authorities.length === 0 || reviewer.authorities.some(
     (authority) => typeof authority !== "string" || authority.length === 0
   )) {
-    throw new Error(`Invalid Run state: ${label}.authorities must be strings`);
+    throw new Error(`Invalid Run state: ${label2}.authorities must be strings`);
   }
   if (new Set(reviewer.authorities).size !== reviewer.authorities.length) {
     throw new Error(
-      `Invalid Run state: ${label}.authorities must not contain duplicates`
+      `Invalid Run state: ${label2}.authorities must not contain duplicates`
     );
   }
   return {
@@ -13818,9 +15486,9 @@ function parseReviewerAttestation(value, label) {
     authorities: [...reviewer.authorities]
   };
 }
-function parseDecisionScopeReference(value, label) {
+function parseDecisionScopeReference(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const reference = value;
   const keys = /* @__PURE__ */ new Set([
@@ -13832,22 +15500,22 @@ function parseDecisionScopeReference(value, label) {
   ]);
   const unknown = Object.keys(reference).find((key) => !keys.has(key));
   if (unknown) {
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   }
   const contentHash2 = requiredJsonString(
     reference.contentHash,
-    `${label}.contentHash`
+    `${label2}.contentHash`
   );
   if (!/^[a-f0-9]{64}$/u.test(contentHash2)) {
     throw new Error(
-      `Invalid Run state: ${label}.contentHash must be a SHA-256 hash`
+      `Invalid Run state: ${label2}.contentHash must be a SHA-256 hash`
     );
   }
   if (typeof reference.required !== "boolean") {
-    throw new Error(`Invalid Run state: ${label}.required must be a boolean`);
+    throw new Error(`Invalid Run state: ${label2}.required must be a boolean`);
   }
   if (!reference.producer || typeof reference.producer !== "object" || Array.isArray(reference.producer)) {
-    throw new Error(`Invalid Run state: ${label}.producer must be an object`);
+    throw new Error(`Invalid Run state: ${label2}.producer must be an object`);
   }
   const producer = reference.producer;
   const producerKeys = /* @__PURE__ */ new Set([
@@ -13863,39 +15531,39 @@ function parseDecisionScopeReference(value, label) {
   );
   if (unknownProducer) {
     throw new Error(
-      `Invalid Run state: ${label}.producer has unknown field ${unknownProducer}`
+      `Invalid Run state: ${label2}.producer has unknown field ${unknownProducer}`
     );
   }
   return {
-    id: requiredJsonString(reference.id, `${label}.id`),
+    id: requiredJsonString(reference.id, `${label2}.id`),
     required: reference.required,
-    versionId: requiredJsonString(reference.versionId, `${label}.versionId`),
+    versionId: requiredJsonString(reference.versionId, `${label2}.versionId`),
     contentHash: contentHash2,
-    producer: parseWorkflowArtifactCoordinate(producer, `${label}.producer`)
+    producer: parseWorkflowArtifactCoordinate(producer, `${label2}.producer`)
   };
 }
-function parseDecisionScope2(value, label) {
+function parseDecisionScope2(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const scope = value;
   const unknown = Object.keys(scope).find(
     (key) => key !== "artifacts" && key !== "evidence"
   );
   if (unknown) {
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   }
   const parseEntries = (kind) => {
     if (!Array.isArray(scope[kind])) {
-      throw new Error(`Invalid Run state: ${label}.${kind} must be an array`);
+      throw new Error(`Invalid Run state: ${label2}.${kind} must be an array`);
     }
     if (scope[kind].length > 64) {
       throw new Error(
-        `Invalid Run state: ${label}.${kind} has too many entries`
+        `Invalid Run state: ${label2}.${kind} has too many entries`
       );
     }
     return scope[kind].map(
-      (entry, index) => parseDecisionScopeReference(entry, `${label}.${kind}[${index}]`)
+      (entry, index) => parseDecisionScopeReference(entry, `${label2}.${kind}[${index}]`)
     );
   };
   return {
@@ -13904,9 +15572,9 @@ function parseDecisionScope2(value, label) {
   };
 }
 function parseDecisionReceipt(value, index) {
-  const label = `workflowRuntime.decisionReceipts[${index}]`;
+  const label2 = `workflowRuntime.decisionReceipts[${index}]`;
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const receipt = value;
   const keys = /* @__PURE__ */ new Set([
@@ -13933,12 +15601,12 @@ function parseDecisionReceipt(value, index) {
   ]);
   const unknown = Object.keys(receipt).find((key) => !keys.has(key));
   if (unknown)
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   const integer = (key) => {
     const entry = receipt[key];
     if (typeof entry !== "number" || !Number.isSafeInteger(entry) || entry < 0) {
       throw new Error(
-        `Invalid Run state: ${label}.${key} must be a non-negative integer`
+        `Invalid Run state: ${label2}.${key} must be a non-negative integer`
       );
     }
     return entry;
@@ -13947,13 +15615,13 @@ function parseDecisionReceipt(value, index) {
   const resultingRevision = integer("resultingRevision");
   if (resultingRevision !== revision + 1) {
     throw new Error(
-      `Invalid Run state: ${label} revisions are not consecutive`
+      `Invalid Run state: ${label2} revisions are not consecutive`
     );
   }
   const cycleId = receipt.cycleId;
   if (cycleId !== null && (typeof cycleId !== "string" || cycleId.length === 0)) {
     throw new Error(
-      `Invalid Run state: ${label}.cycleId must be a string or null`
+      `Invalid Run state: ${label2}.cycleId must be a string or null`
     );
   }
   const protocolHash = requiredJsonString(receipt.protocolHash, "protocolHash");
@@ -13966,12 +15634,12 @@ function parseDecisionReceipt(value, index) {
   ]) {
     if (!/^[a-f0-9]{64}$/u.test(hash4)) {
       throw new Error(
-        `Invalid Run state: ${label}.${key} must be a SHA-256 hash`
+        `Invalid Run state: ${label2}.${key} must be a SHA-256 hash`
       );
     }
   }
   if (receipt.rationale !== void 0 && typeof receipt.rationale !== "string") {
-    throw new Error(`Invalid Run state: ${label}.rationale must be a string`);
+    throw new Error(`Invalid Run state: ${label2}.rationale must be a string`);
   }
   let evidenceReferences;
   if (receipt.evidenceReferences !== void 0) {
@@ -13979,7 +15647,7 @@ function parseDecisionReceipt(value, index) {
       (reference) => typeof reference !== "string" || reference.length === 0
     )) {
       throw new Error(
-        `Invalid Run state: ${label}.evidenceReferences must be strings`
+        `Invalid Run state: ${label2}.evidenceReferences must be strings`
       );
     }
     evidenceReferences = [...receipt.evidenceReferences];
@@ -13990,17 +15658,17 @@ function parseDecisionReceipt(value, index) {
       (reference) => typeof reference !== "string" || reference.length === 0
     )) {
       throw new Error(
-        `Invalid Run state: ${label}.verificationReceiptIds must be bounded strings`
+        `Invalid Run state: ${label2}.verificationReceiptIds must be bounded strings`
       );
     }
     if (new Set(receipt.verificationReceiptIds).size !== receipt.verificationReceiptIds.length) {
       throw new Error(
-        `Invalid Run state: ${label}.verificationReceiptIds must not contain duplicates`
+        `Invalid Run state: ${label2}.verificationReceiptIds must not contain duplicates`
       );
     }
     verificationReceiptIds = [...receipt.verificationReceiptIds];
   }
-  const scope = receipt.scope === void 0 ? void 0 : parseDecisionScope2(receipt.scope, `${label}.scope`);
+  const scope = receipt.scope === void 0 ? void 0 : parseDecisionScope2(receipt.scope, `${label2}.scope`);
   const upstreamReturn = receipt.upstreamReturn;
   if (upstreamReturn !== void 0 && (!upstreamReturn || typeof upstreamReturn !== "object" || !Number.isSafeInteger(upstreamReturn.remaining) || upstreamReturn.remaining < 0 || typeof upstreamReturn.destination !== "string" || !Array.isArray(upstreamReturn.supersededAttempts) || !upstreamReturn.supersededAttempts.every(
     (attempt) => typeof attempt === "string"
@@ -14011,7 +15679,7 @@ function parseDecisionReceipt(value, index) {
       key
     )
   )))
-    throw new Error(`Invalid Run state: ${label}.upstreamReturn`);
+    throw new Error(`Invalid Run state: ${label2}.upstreamReturn`);
   return {
     runId: requiredJsonString(receipt.runId, "runId"),
     revision,
@@ -14023,8 +15691,8 @@ function parseDecisionReceipt(value, index) {
     attemptId: requiredJsonString(receipt.attemptId, "attemptId"),
     choiceId: requiredJsonString(receipt.choiceId, "choiceId"),
     ...upstreamReturn && { upstreamReturn: structuredClone(upstreamReturn) },
-    reviewer: parseReviewerAttestation(receipt.reviewer, `${label}.reviewer`),
-    inputs: parseDecisionScalarRecord(receipt.inputs, `${label}.inputs`),
+    reviewer: parseReviewerAttestation(receipt.reviewer, `${label2}.reviewer`),
+    inputs: parseDecisionScalarRecord(receipt.inputs, `${label2}.inputs`),
     ...receipt.rationale !== void 0 ? { rationale: receipt.rationale } : {},
     ...evidenceReferences ? { evidenceReferences } : {},
     ...scope ? { scope } : {},
@@ -14035,30 +15703,30 @@ function parseDecisionReceipt(value, index) {
     snapshotHash
   };
 }
-function parseWorkflowCycle(value, label) {
+function parseWorkflowCycle(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const cycle = value;
   const keys = /* @__PURE__ */ new Set(["id", "key", "instanceOrdinal"]);
   const unknown = Object.keys(cycle).find((key) => !keys.has(key));
   if (unknown)
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   const instanceOrdinal = cycle.instanceOrdinal;
   if (typeof instanceOrdinal !== "number" || !Number.isSafeInteger(instanceOrdinal) || instanceOrdinal < 1) {
     throw new Error(
-      `Invalid Run state: ${label}.instanceOrdinal must be a positive integer`
+      `Invalid Run state: ${label2}.instanceOrdinal must be a positive integer`
     );
   }
   return {
-    id: requiredJsonString(cycle.id, `${label}.id`),
-    key: requiredJsonString(cycle.key, `${label}.key`),
+    id: requiredJsonString(cycle.id, `${label2}.id`),
+    key: requiredJsonString(cycle.key, `${label2}.key`),
     instanceOrdinal
   };
 }
-function parseWorkflowAttempt(value, label) {
+function parseWorkflowAttempt(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const attempt = value;
   const keys = /* @__PURE__ */ new Set([
@@ -14070,31 +15738,31 @@ function parseWorkflowAttempt(value, label) {
   ]);
   const unknown = Object.keys(attempt).find((key) => !keys.has(key));
   if (unknown)
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   const id = requiredJsonString(
     attempt.id,
-    `${label}.id`
+    `${label2}.id`
   );
   const stepId2 = requiredJsonString(
     attempt.stepId,
-    `${label}.stepId`
+    `${label2}.stepId`
   );
   const cycleId = attempt.cycleId === void 0 ? null : attempt.cycleId;
   if (cycleId !== null && (typeof cycleId !== "string" || cycleId.length === 0)) {
     throw new Error(
-      `Invalid Run state: ${label}.cycleId must be a string or null`
+      `Invalid Run state: ${label2}.cycleId must be a string or null`
     );
   }
   const visitOrdinal = attempt.visitOrdinal;
   const retryOrdinal = attempt.retryOrdinal;
   if (typeof visitOrdinal !== "number" || !Number.isSafeInteger(visitOrdinal) || visitOrdinal < 1) {
     throw new Error(
-      `Invalid Run state: ${label}.visitOrdinal must be a positive integer`
+      `Invalid Run state: ${label2}.visitOrdinal must be a positive integer`
     );
   }
   if (typeof retryOrdinal !== "number" || !Number.isSafeInteger(retryOrdinal) || retryOrdinal < 0) {
     throw new Error(
-      `Invalid Run state: ${label}.retryOrdinal must be a non-negative integer`
+      `Invalid Run state: ${label2}.retryOrdinal must be a non-negative integer`
     );
   }
   return {
@@ -14105,9 +15773,9 @@ function parseWorkflowAttempt(value, label) {
     retryOrdinal
   };
 }
-function parseWorkflowOutcome(value, label) {
+function parseWorkflowOutcome(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const outcome = value;
   const keys = /* @__PURE__ */ new Set([
@@ -14123,22 +15791,22 @@ function parseWorkflowOutcome(value, label) {
   ]);
   const unknown = Object.keys(outcome).find((key) => !keys.has(key));
   if (unknown)
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   const actionId2 = requiredJsonString(
     outcome.actionId,
-    `${label}.actionId`
+    `${label2}.actionId`
   );
   const summary = requiredJsonString(
     outcome.summary,
-    `${label}.summary`
+    `${label2}.summary`
   );
   if (outcome.status !== "succeeded" && outcome.status !== "failed") {
-    throw new Error(`Invalid Run state: ${label}.status is invalid`);
+    throw new Error(`Invalid Run state: ${label2}.status is invalid`);
   }
   const retryOrdinal = outcome.retryOrdinal;
   if (typeof retryOrdinal !== "number" || !Number.isSafeInteger(retryOrdinal) || retryOrdinal < 0) {
     throw new Error(
-      `Invalid Run state: ${label}.retryOrdinal must be a non-negative integer`
+      `Invalid Run state: ${label2}.retryOrdinal must be a non-negative integer`
     );
   }
   return {
@@ -14146,12 +15814,12 @@ function parseWorkflowOutcome(value, label) {
     status: outcome.status,
     summary,
     retryOrdinal,
-    ...outcome.routing !== void 0 ? { routing: parseStringRecord(outcome.routing, `${label}.routing`) } : {},
-    ...outcome.evidence !== void 0 ? { evidence: parseJsonRecord(outcome.evidence, `${label}.evidence`) } : {},
+    ...outcome.routing !== void 0 ? { routing: parseStringRecord(outcome.routing, `${label2}.routing`) } : {},
+    ...outcome.evidence !== void 0 ? { evidence: parseJsonRecord(outcome.evidence, `${label2}.evidence`) } : {},
     ...outcome.artifactVersions !== void 0 ? {
       artifactVersions: parseStringRecord(
         outcome.artifactVersions,
-        `${label}.artifactVersions`
+        `${label2}.artifactVersions`
       )
     } : {},
     ...outcome.verificationReceiptIds !== void 0 ? (() => {
@@ -14159,12 +15827,12 @@ function parseWorkflowOutcome(value, label) {
         (reference) => typeof reference !== "string" || reference.length === 0
       )) {
         throw new Error(
-          `Invalid Run state: ${label}.verificationReceiptIds must be bounded strings`
+          `Invalid Run state: ${label2}.verificationReceiptIds must be bounded strings`
         );
       }
       if (new Set(outcome.verificationReceiptIds).size !== outcome.verificationReceiptIds.length) {
         throw new Error(
-          `Invalid Run state: ${label}.verificationReceiptIds must not contain duplicates`
+          `Invalid Run state: ${label2}.verificationReceiptIds must not contain duplicates`
         );
       }
       return {
@@ -14177,7 +15845,7 @@ function parseWorkflowOutcome(value, label) {
       const repair = outcome.repairDecision;
       if (!repair || typeof repair !== "object" || Array.isArray(repair)) {
         throw new Error(
-          `Invalid Run state: ${label}.repairDecision must be an object`
+          `Invalid Run state: ${label2}.repairDecision must be an object`
         );
       }
       const repairValue = repair;
@@ -14192,34 +15860,34 @@ function parseWorkflowOutcome(value, label) {
       );
       if (unknownRepair) {
         throw new Error(
-          `Invalid Run state: ${label}.repairDecision has unknown field ${unknownRepair}`
+          `Invalid Run state: ${label2}.repairDecision has unknown field ${unknownRepair}`
         );
       }
       const repairOutcome = repairValue.outcome;
       if (repairOutcome !== "retry" && repairOutcome !== "stop" && repairOutcome !== "contract-change") {
         throw new Error(
-          `Invalid Run state: ${label}.repairDecision.outcome is invalid`
+          `Invalid Run state: ${label2}.repairDecision.outcome is invalid`
         );
       }
       const signatureHash = requiredJsonString(
         repairValue.signatureHash,
-        `${label}.repairDecision.signatureHash`
+        `${label2}.repairDecision.signatureHash`
       );
       if (!/^[a-f0-9]{64}$/u.test(signatureHash)) {
         throw new Error(
-          `Invalid Run state: ${label}.repairDecision.signatureHash is invalid`
+          `Invalid Run state: ${label2}.repairDecision.signatureHash is invalid`
         );
       }
       return {
         repairDecision: {
           decisionId: requiredJsonString(
             repairValue.decisionId,
-            `${label}.repairDecision.decisionId`
+            `${label2}.repairDecision.decisionId`
           ),
           signatureHash,
           choiceId: requiredJsonString(
             repairValue.choiceId,
-            `${label}.repairDecision.choiceId`
+            `${label2}.repairDecision.choiceId`
           ),
           outcome: repairOutcome
         }
@@ -14228,9 +15896,9 @@ function parseWorkflowOutcome(value, label) {
   };
 }
 function parseWorkflowVisit(value, index) {
-  const label = `workflowRuntime.visits[${index}]`;
+  const label2 = `workflowRuntime.visits[${index}]`;
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const visit = value;
   const keys = /* @__PURE__ */ new Set([
@@ -14242,29 +15910,29 @@ function parseWorkflowVisit(value, index) {
   ]);
   const unknown = Object.keys(visit).find((key) => !keys.has(key));
   if (unknown)
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   const attemptId2 = requiredJsonString(
     visit.attemptId,
-    `${label}.attemptId`
+    `${label2}.attemptId`
   );
   const stepId2 = requiredJsonString(
     visit.stepId,
-    `${label}.stepId`
+    `${label2}.stepId`
   );
   const cycleId = visit.cycleId === void 0 ? null : visit.cycleId;
   if (cycleId !== null && (typeof cycleId !== "string" || cycleId.length === 0)) {
     throw new Error(
-      `Invalid Run state: ${label}.cycleId must be a string or null`
+      `Invalid Run state: ${label2}.cycleId must be a string or null`
     );
   }
   const visitOrdinal = visit.visitOrdinal;
   if (typeof visitOrdinal !== "number" || !Number.isSafeInteger(visitOrdinal) || visitOrdinal < 1) {
     throw new Error(
-      `Invalid Run state: ${label}.visitOrdinal must be a positive integer`
+      `Invalid Run state: ${label2}.visitOrdinal must be a positive integer`
     );
   }
   if (!Array.isArray(visit.outcomes)) {
-    throw new Error(`Invalid Run state: ${label}.outcomes must be an array`);
+    throw new Error(`Invalid Run state: ${label2}.outcomes must be an array`);
   }
   return {
     attemptId: attemptId2,
@@ -14272,19 +15940,19 @@ function parseWorkflowVisit(value, index) {
     cycleId,
     visitOrdinal,
     outcomes: visit.outcomes.map(
-      (outcome, outcomeIndex) => parseWorkflowOutcome(outcome, `${label}.outcomes[${outcomeIndex}]`)
+      (outcome, outcomeIndex) => parseWorkflowOutcome(outcome, `${label2}.outcomes[${outcomeIndex}]`)
     )
   };
 }
-function parseWorkflowArtifactLifetime(value, label) {
+function parseWorkflowArtifactLifetime(value, label2) {
   if (value !== "attempt" && value !== "cycle" && value !== "run") {
-    throw new Error(`Invalid Run state: ${label} must be a valid lifetime`);
+    throw new Error(`Invalid Run state: ${label2} must be a valid lifetime`);
   }
   return value;
 }
-function parseWorkflowArtifactProducer(value, label) {
+function parseWorkflowArtifactProducer(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const producer = value;
   const keys = /* @__PURE__ */ new Set([
@@ -14297,36 +15965,36 @@ function parseWorkflowArtifactProducer(value, label) {
   ]);
   const unknown = Object.keys(producer).find((key) => !keys.has(key));
   if (unknown) {
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   }
-  return parseWorkflowArtifactCoordinate(producer, label);
+  return parseWorkflowArtifactCoordinate(producer, label2);
 }
-function parseWorkflowArtifactCoordinate(coordinate, label) {
+function parseWorkflowArtifactCoordinate(coordinate, label2) {
   const cycleId = coordinate.cycleId;
   if (cycleId !== null && (typeof cycleId !== "string" || cycleId.length === 0)) {
     throw new Error(
-      `Invalid Run state: ${label}.cycleId must be a string or null`
+      `Invalid Run state: ${label2}.cycleId must be a string or null`
     );
   }
   const revision = coordinate.revision;
   if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) {
     throw new Error(
-      `Invalid Run state: ${label}.revision must be a non-negative integer`
+      `Invalid Run state: ${label2}.revision must be a non-negative integer`
     );
   }
   return {
-    runId: requiredJsonString(coordinate.runId, `${label}.runId`),
-    nodeId: requiredJsonString(coordinate.nodeId, `${label}.nodeId`),
+    runId: requiredJsonString(coordinate.runId, `${label2}.runId`),
+    nodeId: requiredJsonString(coordinate.nodeId, `${label2}.nodeId`),
     cycleId,
-    attemptId: requiredJsonString(coordinate.attemptId, `${label}.attemptId`),
-    actionId: requiredJsonString(coordinate.actionId, `${label}.actionId`),
+    attemptId: requiredJsonString(coordinate.attemptId, `${label2}.attemptId`),
+    actionId: requiredJsonString(coordinate.actionId, `${label2}.actionId`),
     revision
   };
 }
 function parseWorkflowExternalRoots(value) {
   if (value === void 0) return void 0;
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length > 32 || Object.entries(value).some(
-    ([name, directory]) => !name || name.length > 128 || typeof directory !== "string" || !path13.isAbsolute(directory)
+    ([name, directory]) => !name || name.length > 128 || typeof directory !== "string" || !path17.isAbsolute(directory)
   )) {
     throw new Error(
       "Invalid Run state: WorkflowRuntime externalRoots must map root names to absolute directories"
@@ -14334,9 +16002,9 @@ function parseWorkflowExternalRoots(value) {
   }
   return { ...value };
 }
-function parseWorkflowArtifactReceipt(value, label) {
+function parseWorkflowArtifactReceipt(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const receipt = value;
   const keys = /* @__PURE__ */ new Set([
@@ -14348,21 +16016,21 @@ function parseWorkflowArtifactReceipt(value, label) {
     "mtimeMs",
     "producer"
   ]);
-  const receiptPath2 = requiredJsonString(receipt.path, `${label}.path`);
+  const receiptPath2 = requiredJsonString(receipt.path, `${label2}.path`);
   const root = receipt.root;
-  if (root !== void 0 && (!root || typeof root !== "object" || Array.isArray(root) || Object.keys(root).some((key) => key !== "name" && key !== "path") || typeof root.name !== "string" || !root.name || typeof root.path !== "string" || !path13.isAbsolute(root.path))) {
+  if (root !== void 0 && (!root || typeof root !== "object" || Array.isArray(root) || Object.keys(root).some((key) => key !== "name" && key !== "path") || typeof root.name !== "string" || !root.name || typeof root.path !== "string" || !path17.isAbsolute(root.path))) {
     throw new Error(
-      `Invalid Run state: ${label}.root is an invalid external root`
+      `Invalid Run state: ${label2}.root is an invalid external root`
     );
   }
-  const hash4 = requiredJsonString(receipt.sha256, `${label}.sha256`);
-  if (Object.keys(receipt).some((key) => !keys.has(key)) || !path13.isAbsolute(receiptPath2) || !/^[a-f0-9]{64}$/u.test(hash4) || typeof receipt.size !== "number" || !Number.isSafeInteger(receipt.size) || receipt.size < 0 || typeof receipt.mtimeMs !== "number" || !Number.isFinite(receipt.mtimeMs)) {
+  const hash4 = requiredJsonString(receipt.sha256, `${label2}.sha256`);
+  if (Object.keys(receipt).some((key) => !keys.has(key)) || !path17.isAbsolute(receiptPath2) || !/^[a-f0-9]{64}$/u.test(hash4) || typeof receipt.size !== "number" || !Number.isSafeInteger(receipt.size) || receipt.size < 0 || typeof receipt.mtimeMs !== "number" || !Number.isFinite(receipt.mtimeMs)) {
     throw new Error(
-      `Invalid Run state: ${label} is an invalid artifact receipt`
+      `Invalid Run state: ${label2} is an invalid artifact receipt`
     );
   }
   return {
-    artifactId: requiredJsonString(receipt.artifactId, `${label}.artifactId`),
+    artifactId: requiredJsonString(receipt.artifactId, `${label2}.artifactId`),
     ...root !== void 0 ? { root: { name: root.name, path: root.path } } : {},
     path: receiptPath2,
     size: receipt.size,
@@ -14370,14 +16038,14 @@ function parseWorkflowArtifactReceipt(value, label) {
     mtimeMs: receipt.mtimeMs,
     producer: parseWorkflowArtifactProducer(
       receipt.producer,
-      `${label}.producer`
+      `${label2}.producer`
     )
   };
 }
 function parseWorkflowArtifactVersion(value, index) {
-  const label = `workflowRuntime.artifactVersions[${index}]`;
+  const label2 = `workflowRuntime.artifactVersions[${index}]`;
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const version = value;
   const keys = /* @__PURE__ */ new Set([
@@ -14394,47 +16062,47 @@ function parseWorkflowArtifactVersion(value, index) {
   ]);
   const unknown = Object.keys(version).find((key) => !keys.has(key));
   if (unknown) {
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   }
   const contentHash2 = requiredJsonString(
     version.contentHash,
-    `${label}.contentHash`
+    `${label2}.contentHash`
   );
   if (!/^[a-f0-9]{64}$/u.test(contentHash2)) {
     throw new Error(
-      `Invalid Run state: ${label}.contentHash must be a SHA-256 hash`
+      `Invalid Run state: ${label2}.contentHash must be a SHA-256 hash`
     );
   }
-  const artifactPath = requiredJsonString(version.path, `${label}.path`);
-  assertSafeRunReference(artifactPath, `${label}.path`);
+  const artifactPath = requiredJsonString(version.path, `${label2}.path`);
+  assertSafeRunReference(artifactPath, `${label2}.path`);
   return {
-    id: requiredJsonString(version.id, `${label}.id`),
-    artifactId: requiredJsonString(version.artifactId, `${label}.artifactId`),
-    schemaId: requiredJsonString(version.schemaId, `${label}.schemaId`),
+    id: requiredJsonString(version.id, `${label2}.id`),
+    artifactId: requiredJsonString(version.artifactId, `${label2}.artifactId`),
+    schemaId: requiredJsonString(version.schemaId, `${label2}.schemaId`),
     lifetime: parseWorkflowArtifactLifetime(
       version.lifetime,
-      `${label}.lifetime`
+      `${label2}.lifetime`
     ),
-    scopeId: requiredJsonString(version.scopeId, `${label}.scopeId`),
+    scopeId: requiredJsonString(version.scopeId, `${label2}.scopeId`),
     contentHash: contentHash2,
     path: artifactPath,
     producer: parseWorkflowArtifactProducer(
       version.producer,
-      `${label}.producer`
+      `${label2}.producer`
     ),
-    timestamp: requiredJsonString(version.timestamp, `${label}.timestamp`),
+    timestamp: requiredJsonString(version.timestamp, `${label2}.timestamp`),
     ...version.receipt !== void 0 ? {
       receipt: parseWorkflowArtifactReceipt(
         version.receipt,
-        `${label}.receipt`
+        `${label2}.receipt`
       )
     } : {}
   };
 }
 function parseWorkflowArtifactSelection(value, index) {
-  const label = `workflowRuntime.artifactSelections[${index}]`;
+  const label2 = `workflowRuntime.artifactSelections[${index}]`;
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Invalid Run state: ${label} must be an object`);
+    throw new Error(`Invalid Run state: ${label2} must be an object`);
   }
   const selection2 = value;
   const keys = /* @__PURE__ */ new Set([
@@ -14450,14 +16118,14 @@ function parseWorkflowArtifactSelection(value, index) {
   ]);
   const unknown = Object.keys(selection2).find((key) => !keys.has(key));
   if (unknown) {
-    throw new Error(`Invalid Run state: ${label} has unknown field ${unknown}`);
+    throw new Error(`Invalid Run state: ${label2} has unknown field ${unknown}`);
   }
-  const coordinate = parseWorkflowArtifactCoordinate(selection2, label);
+  const coordinate = parseWorkflowArtifactCoordinate(selection2, label2);
   return {
-    artifactId: requiredJsonString(selection2.artifactId, `${label}.artifactId`),
-    versionId: requiredJsonString(selection2.versionId, `${label}.versionId`),
+    artifactId: requiredJsonString(selection2.artifactId, `${label2}.artifactId`),
+    versionId: requiredJsonString(selection2.versionId, `${label2}.versionId`),
     ...coordinate,
-    timestamp: requiredJsonString(selection2.timestamp, `${label}.timestamp`)
+    timestamp: requiredJsonString(selection2.timestamp, `${label2}.timestamp`)
   };
 }
 function parseWorkflowRuntime(value, runId, durabilityProfile) {
@@ -14480,7 +16148,8 @@ function parseWorkflowRuntime(value, runId, durabilityProfile) {
     "contentSnapshots",
     "repairEpisode",
     "finalization",
-    "externalRoots"
+    "externalRoots",
+    "phaseStart"
   ]);
   const unknown = Object.keys(runtime).find((key) => !keys.has(key));
   if (unknown) {
@@ -14602,6 +16271,11 @@ function parseWorkflowRuntime(value, runId, durabilityProfile) {
     }
   }
   const externalRoots = parseWorkflowExternalRoots(runtime.externalRoots);
+  const phaseStart = runtime.phaseStart;
+  if (phaseStart !== void 0 && (!phaseStart || typeof phaseStart.entryPointId !== "string" || !/^[a-z][a-z0-9-]{0,63}$/u.test(phaseStart.entryPointId) || typeof phaseStart.previewHash !== "string" || !/^[a-f0-9]{64}$/u.test(phaseStart.previewHash) || !Array.isArray(phaseStart.sources) || phaseStart.sources.length > 32 || phaseStart.sources.some(
+    (id) => typeof id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u.test(id)
+  ) || new Set(phaseStart.sources).size !== phaseStart.sources.length))
+    throw new Error("Invalid phase start");
   const repairEpisode = runtime.repairEpisode === void 0 ? void 0 : (() => {
     if (!durabilityProfile?.capabilities.includes("repair-policy")) {
       throw new Error(
@@ -14840,7 +16514,8 @@ function parseWorkflowRuntime(value, runId, durabilityProfile) {
     ...contentSnapshots ? { contentSnapshots } : {},
     ...repairEpisode ? { repairEpisode } : {},
     ...finalization ? { finalization } : {},
-    ...externalRoots ? { externalRoots } : {}
+    ...externalRoots ? { externalRoots } : {},
+    ...phaseStart ? { phaseStart } : {}
   };
 }
 function parseRunStateJson(value) {
@@ -15030,1222 +16705,6 @@ async function writeRunState(changeDir, state, options = {}) {
   );
 }
 
-// src/workflow-runtime/artifacts.ts
-import { promises as fs11 } from "node:fs";
-
-// src/workflow-runtime/upstream-return.ts
-function supersededWorkflowAttempts(runtime) {
-  return new Set(
-    runtime?.decisionReceipts.flatMap(
-      (receipt) => receipt.upstreamReturn?.supersededAttempts ?? []
-    ) ?? []
-  );
-}
-function downstream(protocol, start) {
-  const reachable = /* @__PURE__ */ new Set();
-  const pending = [start];
-  while (pending.length) {
-    const current = pending.pop();
-    if (reachable.has(current)) continue;
-    reachable.add(current);
-    const outgoing = protocol.edges.filter(
-      (edge) => edge.from === current && edge.condition === "success"
-    );
-    if (outgoing.length) {
-      for (const edge of outgoing)
-        if (edge.to && edge.maxReturns === void 0) pending.push(edge.to);
-    } else {
-      const node = protocol.nodes.find((candidate) => candidate.id === current);
-      for (const choice of node?.decision?.choices ?? []) {
-        const target = choice.to ?? choice.target ?? choice.transition;
-        if (target) pending.push(target);
-      }
-    }
-  }
-  return reachable;
-}
-function returnEdge(protocol, nodeId, choiceId) {
-  const choice = protocol.nodes.find((node) => node.id === nodeId)?.decision?.choices.find((item) => item.id === choiceId);
-  const destination = choice?.to ?? choice?.target ?? choice?.transition;
-  return protocol.edges.find(
-    (edge) => edge.from === nodeId && edge.to === destination && edge.maxReturns !== void 0
-  );
-}
-function remainingReturns(protocol, nodeId, choiceId, runtime) {
-  const edge = returnEdge(protocol, nodeId, choiceId);
-  if (!edge) return void 0;
-  return edge.maxReturns - (runtime?.decisionReceipts.filter(
-    (receipt) => receipt.upstreamReturn?.destination === edge.to
-  ).length ?? 0);
-}
-function upstreamReturnRecord(protocol, nodeToStep, runtime, nodeId, choiceId) {
-  const edge = returnEdge(protocol, nodeId, choiceId);
-  if (!edge?.to) return void 0;
-  const remaining = remainingReturns(protocol, nodeId, choiceId, runtime);
-  if (remaining < 1)
-    throw new Error("Upstream return allowance exhausted for " + edge.to);
-  const affected = new Set(
-    [...downstream(protocol, edge.to)].map((node) => nodeToStep[node])
-  );
-  const superseded = supersededWorkflowAttempts(runtime);
-  const origin = protocol.nodes.find(
-    (node) => node.returnCheckpoint?.gate === nodeId
-  );
-  let spent;
-  if (origin?.returnCheckpoint?.budget) {
-    const sourceVisit = [...runtime.visits].reverse().find(
-      (visit) => visit.stepId === nodeToStep[origin.id] && !superseded.has(visit.attemptId)
-    );
-    const source = sourceVisit?.outcomes.at(-1);
-    const usage = source?.evidence?.["upstream-budget"];
-    if (!recoveryCheckpoint(origin, source?.routing) || !usage || typeof usage !== "object" || Array.isArray(usage))
-      throw new Error(
-        "The current return checkpoint has no measured operation budget"
-      );
-    spent = Object.fromEntries(
-      origin.returnCheckpoint.budget.counters.map((counter) => {
-        const count = usage[counter.id];
-        if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
-          throw new Error("Invalid checkpoint operation count");
-        return [counter.id, count];
-      })
-    );
-  }
-  return {
-    destination: edge.to,
-    remaining: remaining - 1,
-    supersededAttempts: runtime.visits.filter(
-      (visit) => affected.has(visit.stepId) && !superseded.has(visit.attemptId)
-    ).map((visit) => visit.attemptId),
-    ...spent && { spent }
-  };
-}
-function validateUpstreamReturns(protocol) {
-  const edges = protocol.edges.filter((edge) => edge.maxReturns !== void 0);
-  for (const node of protocol.nodes) {
-    const native = node.nativeReopen;
-    if (!native) continue;
-    const pathIsSafe = (file) => typeof file === "string" && file.length <= 512 && file.split("/").every((segment) => /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/u.test(segment));
-    if (!edges.some((edge) => edge.to === node.id) || !/^[a-f0-9]{64}$/u.test(native.skillHash) || !pathIsSafe(native.entrypoint) || !native.entrypoint.endsWith(".py") || !protocol.outputSchemas.some(
-      (schema) => Object.hasOwn(schema.externalRoots ?? {}, native.root)
-    ) || !Array.isArray(native.absentPaths) || !native.absentPaths.length || native.absentPaths.length > 64 || !native.absentPaths.every(pathIsSafe) || native.fixedArtifacts !== void 0 && (!Array.isArray(native.fixedArtifacts) || native.fixedArtifacts.length > 32 || native.fixedArtifacts.some(
-      (id) => !protocol.outputSchemas.some(
-        (schema) => node.outputSchemas.includes(schema.id) && schema.artifacts.some(
-          (artifact) => artifact.required && id === schema.id + "." + artifact.id
-        )
-      ) || edges.some(
-        (edge) => edge.to === node.id && !protocol.nodes.find((source) => source.id === edge.from)?.decision?.scope?.artifacts?.some(
-          (ref) => ref.required && ref.id === id
-        )
-      )
-    )) || !pathIsSafe(native.settings?.path) || !Array.isArray(native.settings.flags) || !native.settings.flags.every(
-      (flag) => typeof flag === "string" && /^[A-Za-z][A-Za-z0-9_-]*$/u.test(flag)
-    ))
-      throw new Error(
-        "A native reopen needs a bounded return, pinned entry point and declared episode state: " + node.id
-      );
-  }
-  if (!edges.length) return;
-  if (!protocol.capabilities?.features.includes("bounded-returns") || !protocol.capabilities.features.includes("versioned-artifacts"))
-    throw new Error(
-      "Upstream returns require bounded-returns and versioned-artifacts"
-    );
-  const perDestination = /* @__PURE__ */ new Map();
-  for (const edge of edges) {
-    const source = protocol.nodes.find(
-      (node) => node.id === edge.from && !node.disabled
-    );
-    const decision = source?.decision;
-    const choice = decision?.choices.find(
-      (item) => (item.to ?? item.target ?? item.transition) === edge.to
-    );
-    if (edge.condition !== "success" || !edge.to || edge.to === edge.from || !Number.isSafeInteger(edge.maxReturns) || edge.maxReturns < 1 || !choice || !decision?.scope?.artifacts?.some((item) => item.required) || !decision.rationale?.required || !(choice.inputs ?? decision.inputs)?.fields.some(
-      (field) => field.id === "new-scope" && field.type === "string" && field.required
-    ) || !(decision.reviewer?.authorities?.length || decision.reviewer?.subjects?.length) || !downstream(protocol, edge.to).has(edge.from))
-      throw new Error(
-        "A bounded upstream return needs a scoped reviewer Decision, rationale, new scope and an upstream destination"
-      );
-    if (perDestination.has(edge.to) && perDestination.get(edge.to) !== edge.maxReturns)
-      throw new Error(
-        "All upstream returns to " + edge.to + " must share the same allowance"
-      );
-    perDestination.set(edge.to, edge.maxReturns);
-  }
-}
-function recoveryCheckpoint(node, routing) {
-  const checkpoint = node?.returnCheckpoint;
-  return checkpoint && routing?.[checkpoint.when.field] === checkpoint.when.equals ? checkpoint : void 0;
-}
-function checkpointProtocol(protocol, nodeId, checkpoint) {
-  return {
-    ...protocol,
-    nodes: protocol.nodes.map(
-      (node) => node.id !== nodeId ? node : {
-        ...node,
-        outputSchemas: [checkpoint.outputSchema],
-        guardrails: [],
-        requiredSkillCalls: [],
-        augmentations: []
-      }
-    )
-  };
-}
-function validateReturnCheckpoints(protocol) {
-  for (const node of protocol.nodes) {
-    const checkpoint = node.returnCheckpoint;
-    if (!checkpoint) continue;
-    const schema = protocol.outputSchemas.find(
-      (item) => item.id === checkpoint.outputSchema
-    );
-    const gate = protocol.nodes.find(
-      (item) => item.id === checkpoint.gate && !item.disabled
-    )?.decision;
-    const outgoing = protocol.edges.filter(
-      (edge) => edge.from === node.id && edge.condition === "success"
-    );
-    const matching = outgoing.filter(
-      (edge) => edge.when && !Array.isArray(edge.when) && typeof edge.when === "object" && "field" in edge.when && edge.when.field === checkpoint.when?.field && edge.when.equals === checkpoint.when?.equals
-    );
-    if (!schema || node.kind === "decision" || !gate || !gate.choices.length || !gate.choices.every(
-      (choice) => returnEdge(protocol, checkpoint.gate, choice.id)
-    ) || !protocol.capabilities?.features.includes("bounded-returns") || matching.length !== 1 || matching[0].to !== checkpoint.gate || node.outputSchemas.includes(checkpoint.outputSchema) || !schema.artifacts.length || !schema.artifacts.every(
-      (artifact) => artifact.required && artifact.lifetime === "run" && gate.scope?.artifacts?.some(
-        (ref) => ref.required && ref.id === schema.id + "." + artifact.id
-      )
-    ))
-      throw new Error(
-        "An upstream checkpoint must bind its current artifacts to a human return gate and a unique conditional transition"
-      );
-    const trigger = checkpoint.trigger;
-    if (trigger && (!schema.artifacts.some(
-      (item) => schema.id + "." + item.id === trigger.artifact
-    ) || !schema.artifacts.some(
-      (item) => schema.id + "." + item.id === trigger.logArtifact
-    ) || !trigger.resultKey || !trigger.passedKey || trigger.runnerChange && (!schema.artifacts.find((item) => schema.id + "." + item.id === trigger.artifact)?.paths.includes(trigger.runnerChange.path) || !protocol.outputSchemas.some(
-      (output) => output.artifacts.some(
-        (item) => output.id + "." + item.id === trigger.runnerChange.scopeArtifact
-      )
-    ))))
-      throw new Error(
-        "An upstream checkpoint trigger must name declared report, log and scope artifacts"
-      );
-    const budget = checkpoint.budget;
-    if (!budget) continue;
-    const log = schema.artifacts.find(
-      (artifact) => schema.id + "." + artifact.id === budget.logArtifact
-    );
-    const policy = protocol.nodes.find(
-      (item) => item.decision?.id === budget.decisionId
-    )?.decision;
-    const scopes = policy?.choices.flatMap(
-      (choice) => (choice.inputs ?? policy.inputs)?.fields.find(
-        (field) => field.id === budget.scopeInput && field.required
-      )?.values ?? []
-    );
-    if (!log || log.kind !== "file" || log.paths.length !== 1 || /[*?]/u.test(log.paths[0]) || !scopes?.length || !Array.isArray(budget.counters) || !budget.counters.length || budget.counters.length > 16 || new Set(budget.counters.map((counter) => counter.id)).size !== budget.counters.length || budget.counters.some(
-      (counter) => !counter.id || !Array.isArray(counter.present) || !counter.present.length || !Array.isArray(counter.absent) || !Array.isArray(counter.operations) || !counter.operations.length || !counter.limits || scopes.some(
-        (scope) => typeof scope !== "string" || !Number.isSafeInteger(counter.limits[scope]) || counter.limits[scope] < 1
-      )
-    ))
-      throw new Error(
-        "Upstream checkpoint requires a versioned log and a finite budget for each approved scope"
-      );
-  }
-}
-
-// src/workflow-runtime/artifacts.ts
-import path15 from "node:path";
-
-// src/workflow-runtime/artifact-receipts.ts
-import { constants, promises as fs10 } from "node:fs";
-import { createHash as createHash4 } from "node:crypto";
-import path14 from "node:path";
-var MAX_EXTERNAL_ROOTS = 32;
-function validateArtifactReceiptDeclarations(schema) {
-  if (schema.externalRoots !== void 0) {
-    if (!schema.externalRoots || typeof schema.externalRoots !== "object" || Array.isArray(schema.externalRoots) || Object.keys(schema.externalRoots).length > MAX_EXTERNAL_ROOTS) {
-      throw new Error(
-        `Output Schema ${schema.id} artifact external roots must be a bounded map`
-      );
-    }
-    for (const [id, root] of Object.entries(schema.externalRoots)) {
-      if (!id || id.length > 128 || !root || typeof root !== "object" || Array.isArray(root) || Object.keys(root).some((key) => key !== "description") || typeof root.description !== "string" || !root.description.trim() || root.description.length > 1e3) {
-        throw new Error(
-          `Output Schema ${schema.id} artifact external root ${id} must declare only a description; the host binds its directory when a Run starts`
-        );
-      }
-      if (!schema.artifacts.some((artifact) => artifact.root === id)) {
-        throw new Error(
-          `Output Schema ${schema.id} declares external root ${id}, but no artifact uses it`
-        );
-      }
-    }
-  }
-  for (const artifact of schema.artifacts) {
-    const label = `Workflow artifact ${schema.id}.${artifact.id}`;
-    if (artifact.verification !== void 0 && artifact.verification !== "content" && artifact.verification !== "receipt" || artifact.requireCurrentAttempt !== void 0 && typeof artifact.requireCurrentAttempt !== "boolean") {
-      throw new Error(`${label} has an invalid receipt policy`);
-    }
-    if (artifact.verification !== "receipt") {
-      if (artifact.root !== void 0 || artifact.requireCurrentAttempt !== void 0) {
-        throw new Error(
-          `${label} external roots and Attempt freshness require receipt verification`
-        );
-      }
-      continue;
-    }
-    if (artifact.root !== void 0 && (typeof artifact.root !== "string" || !Object.hasOwn(schema.externalRoots ?? {}, artifact.root))) {
-      throw new Error(`${label} has an undeclared external root`);
-    }
-    for (const pattern of artifact.paths) {
-      const normalized = pattern.trim().replaceAll("\\", "/");
-      if (!normalized || path14.posix.isAbsolute(normalized) || path14.win32.isAbsolute(normalized) || /^(?:~|[\\/])/u.test(normalized) || normalized.includes("?") || normalized.includes("\0") || normalized.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
-        throw new Error(
-          `${label} receipt paths must stay relative to the declared root and support only * wildcards`
-        );
-      }
-    }
-  }
-}
-function externalRootDeclarations(schemas) {
-  const declared = /* @__PURE__ */ new Map();
-  for (const schema of schemas) {
-    const roots = schema?.externalRoots;
-    if (!roots || typeof roots !== "object" || Array.isArray(roots)) continue;
-    for (const [name, root] of Object.entries(roots)) {
-      if (!root || typeof root !== "object") continue;
-      const existing = declared.get(name);
-      if (existing && existing.description !== root.description) {
-        throw new Error(
-          `Output Schemas declare external root ${name} with different descriptions`
-        );
-      }
-      declared.set(name, root);
-    }
-  }
-  if (declared.size > MAX_EXTERNAL_ROOTS) {
-    throw new Error(
-      `A workflow declares at most ${MAX_EXTERNAL_ROOTS} external roots`
-    );
-  }
-  return declared;
-}
-function receiptDeclarationsForNode(protocol, nodeId) {
-  const node = protocol.nodes.find((item) => item.id === nodeId);
-  return (node?.outputSchemas ?? []).flatMap((schemaId) => {
-    const schema = protocol.outputSchemas.find((item) => item.id === schemaId);
-    return schema.artifacts.filter((artifact) => artifact.verification === "receipt").map((artifact) => ({
-      schema,
-      artifact,
-      requirement: {
-        artifactId: `${schema.id}.${artifact.id}`,
-        paths: [...artifact.paths],
-        requireCurrentAttempt: artifact.requireCurrentAttempt === true
-      }
-    }));
-  });
-}
-function workflowStartRequirements(protocol) {
-  return {
-    externalRoots: [...externalRootDeclarations(protocol.outputSchemas)].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).map(([name, root]) => ({
-      name,
-      description: root.description,
-      artifacts: protocol.nodes.flatMap(
-        (node) => receiptDeclarationsForNode(protocol, node.id).filter(({ artifact }) => artifact.root === name).map(({ requirement }) => ({ nodeId: node.id, ...requirement }))
-      )
-    }))
-  };
-}
-function workflowReceiptOutputs(protocol, nodeId, runRoot, externalRoots) {
-  return receiptDeclarationsForNode(protocol, nodeId).map(
-    ({ schema, artifact, requirement }) => ({
-      ...requirement,
-      root: {
-        name: artifact.root ?? null,
-        path: artifactStorageRoot(runRoot, externalRoots, schema, artifact)
-      }
-    })
-  );
-}
-function externalRootBindingError(message) {
-  return Object.assign(new Error(message), {
-    finding: createWorkflowFinding({
-      code: "external-root-binding-required",
-      severity: "warning",
-      message,
-      requiredAction: "execute",
-      operation: { id: "workflow.start", args: [] },
-      requiresUserDecision: true
-    })
-  });
-}
-async function bindWorkflowExternalRoots(schemas, supplied) {
-  const declared = externalRootDeclarations(schemas);
-  if (supplied !== void 0 && (!supplied || typeof supplied !== "object" || Array.isArray(supplied))) {
-    throw externalRootBindingError(
-      "Workflow artifact external roots must be a map"
-    );
-  }
-  for (const name of Object.keys(supplied ?? {})) {
-    if (!declared.has(name)) {
-      throw externalRootBindingError(
-        `Workflow artifact external root ${name} is not declared by this workflow: ${supplied[name]}`
-      );
-    }
-  }
-  if (declared.size === 0) return void 0;
-  const unbound = [...declared.keys()].sort().filter(
-    (name) => !Object.hasOwn(supplied ?? {}, name) || supplied?.[name] === void 0
-  );
-  if (unbound.length > 0) {
-    throw externalRootBindingError(
-      unbound.map(
-        (name) => `Workflow artifact external root ${name} needs a directory when the Run starts: ${declared.get(name).description}`
-      ).join("\n")
-    );
-  }
-  const bound = {};
-  for (const name of [...declared.keys()].sort()) {
-    const value = supplied?.[name];
-    if (typeof value !== "string" || !path14.isAbsolute(value) || value.includes("\0")) {
-      throw externalRootBindingError(
-        `Workflow artifact external root ${name} must be bound to an absolute directory: ${value}`
-      );
-    }
-    const directory = path14.resolve(value);
-    let stat;
-    try {
-      stat = await fs10.lstat(directory);
-    } catch {
-      throw externalRootBindingError(
-        `Workflow artifact external root ${name} directory does not exist: ${directory}`
-      );
-    }
-    if (!stat.isDirectory() || stat.isSymbolicLink()) {
-      throw externalRootBindingError(
-        `Workflow artifact external root ${name} must be a real directory, not a link: ${directory}`
-      );
-    }
-    bound[name] = directory;
-  }
-  return bound;
-}
-function artifactStorageRoot(runRoot, externalRoots, schema, artifact) {
-  if (artifact.root === void 0) return runRoot;
-  if (artifact.verification !== "receipt" || !Object.hasOwn(schema.externalRoots ?? {}, artifact.root)) {
-    throw new Error(
-      `Workflow artifact ${schema.id}.${artifact.id} has an undeclared external root`
-    );
-  }
-  const root = externalRoots?.[artifact.root];
-  if (typeof root !== "string" || !path14.isAbsolute(root)) {
-    throw new Error(
-      `Workflow artifact external root ${artifact.root} is not bound for this Run`
-    );
-  }
-  return root;
-}
-function sameStat2(left, right) {
-  return left.dev === right.dev && left.ino === right.ino && left.birthtimeNs === right.birthtimeNs && left.size === right.size && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
-}
-function receiptRoot(options) {
-  return options.rootName === void 0 ? {} : {
-    root: {
-      name: options.rootName,
-      path: path14.resolve(options.storageRoot)
-    }
-  };
-}
-function assertFresh(stat, options) {
-  if (options.attemptStartedAt !== void 0 && stat.mtimeNs < BigInt(options.attemptStartedAt) * 1000000n) {
-    throw new Error(
-      `Workflow artifact ${options.artifactId} is stale for this Attempt: ${options.relativePath}`
-    );
-  }
-}
-function mtimeMs(stat) {
-  return Number(stat.mtimeNs / 1000000n) + Number(stat.mtimeNs % 1000000n) / 1e6;
-}
-async function captureDirectoryReceipt(options) {
-  const label = `Workflow artifact ${options.artifactId}`;
-  const manifest = [];
-  const observed = [];
-  let size = 0;
-  let fileCount = 0;
-  async function walk(relativePath2) {
-    const inspection = await inspectProtectedProjectPath(
-      options.storageRoot,
-      relativePath2,
-      { label, expected: "any" }
-    );
-    if (!inspection.exists) throw new Error(`${label} does not exist`);
-    const stat = await fs10.lstat(inspection.target, { bigint: true });
-    observed.push({ relativePath: relativePath2, stat });
-    if (observed.length > 256)
-      throw new Error(`${label} exceeds 256 receipt entries`);
-    const manifestPath = path14.posix.relative(
-      options.relativePath,
-      relativePath2
-    );
-    if (stat.isDirectory()) {
-      if (manifestPath)
-        manifest.push({ path: manifestPath, kind: "directory" });
-      const entries = await fs10.readdir(inspection.target);
-      for (const entry of entries.sort())
-        await walk(path14.posix.join(relativePath2, entry));
-    } else {
-      const receipt = await captureArtifactReceipt({
-        ...options,
-        relativePath: relativePath2
-      });
-      manifest.push({
-        path: manifestPath,
-        kind: "file",
-        sha256: receipt.sha256
-      });
-      size += receipt.size;
-      if (!Number.isSafeInteger(size))
-        throw new Error(`${label} receipt size is not a safe integer`);
-      fileCount += 1;
-    }
-  }
-  await walk(options.relativePath);
-  for (const entry of observed) {
-    const inspection = await inspectProtectedProjectPath(
-      options.storageRoot,
-      entry.relativePath,
-      { label, expected: "any" }
-    );
-    if (!inspection.exists || !sameStat2(entry.stat, await fs10.lstat(inspection.target, { bigint: true }))) {
-      throw new Error(`${label} changed during receipt verification`);
-    }
-  }
-  const directoryStat = observed[0].stat;
-  if (fileCount === 0) assertFresh(directoryStat, options);
-  return {
-    artifactId: options.artifactId,
-    ...receiptRoot(options),
-    path: path14.resolve(options.storageRoot, options.relativePath),
-    size,
-    sha256: createHash4("sha256").update(JSON.stringify({ kind: "directory", manifest })).digest("hex"),
-    mtimeMs: mtimeMs(directoryStat),
-    producer: structuredClone(options.producer)
-  };
-}
-async function captureArtifactReceipt(options) {
-  const label = `Workflow artifact ${options.artifactId}`;
-  const inspect = () => inspectProtectedProjectPath(options.storageRoot, options.relativePath, {
-    label,
-    expected: "any"
-  });
-  const inspection = await inspect();
-  if (!inspection.exists) throw new Error(`${label} does not exist`);
-  if (inspection.kind === "directory") return captureDirectoryReceipt(options);
-  const before = await fs10.lstat(inspection.target, { bigint: true });
-  if (before.size > BigInt(Number.MAX_SAFE_INTEGER))
-    throw new Error(`${label} receipt size is not a safe integer`);
-  assertFresh(before, options);
-  const realPath = await fs10.realpath(inspection.target);
-  const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-  const handle = await fs10.open(inspection.target, flags);
-  try {
-    const assertUnchanged = async () => {
-      await inspect();
-      const opened = await handle.stat({ bigint: true });
-      const current = await fs10.lstat(inspection.target, { bigint: true });
-      if (!opened.isFile() || !current.isFile() || current.isSymbolicLink() || !sameStat2(before, opened) || !sameStat2(before, current) || await fs10.realpath(inspection.target) !== realPath) {
-        throw new Error(`${label} changed during receipt verification`);
-      }
-    };
-    await assertUnchanged();
-    const hash4 = createHash4("sha256");
-    const buffer = Buffer.allocUnsafe(64 * 1024);
-    let size = 0;
-    for (; ; ) {
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-      if (bytesRead === 0) break;
-      size += bytesRead;
-      if (BigInt(size) > before.size) {
-        throw new Error(`${label} changed during receipt verification`);
-      }
-      hash4.update(buffer.subarray(0, bytesRead));
-    }
-    await assertUnchanged();
-    if (BigInt(size) !== before.size) {
-      throw new Error(`${label} changed during receipt verification`);
-    }
-    return {
-      artifactId: options.artifactId,
-      ...receiptRoot(options),
-      path: path14.resolve(inspection.target),
-      size,
-      sha256: hash4.digest("hex"),
-      mtimeMs: mtimeMs(before),
-      producer: structuredClone(options.producer)
-    };
-  } finally {
-    await handle.close();
-  }
-}
-
-// src/workflow-runtime/artifacts.ts
-var ARTIFACT_MAX_BYTES = 2 * 1024 * 1024;
-var ARTIFACT_MAX_ENTRIES = 256;
-var WorkflowArtifactValidationError = class extends Error {
-  blockers;
-  constructor(blockers) {
-    super(blockers.join("\n"));
-    this.name = "WorkflowArtifactValidationError";
-    this.blockers = [...blockers];
-  }
-};
-function fail(message) {
-  throw new WorkflowArtifactValidationError([message]);
-}
-function versioningEnabled(protocol) {
-  return Boolean(
-    protocol.capabilities?.features.includes("versioned-artifacts")
-  );
-}
-function declarations(protocol) {
-  return protocol.outputSchemas.flatMap(
-    (schema) => schema.artifacts.map((artifact) => ({
-      artifactId: `${schema.id}.${artifact.id}`,
-      schemaId: schema.id,
-      schema,
-      artifact
-    }))
-  );
-}
-function declarationsForNode(protocol, nodeId) {
-  const node = protocol.nodes.find((candidate) => candidate.id === nodeId);
-  if (!node) fail(`Workflow artifact producer Node is unknown: ${nodeId}`);
-  const schemaIds = new Set(node.outputSchemas);
-  return declarations(protocol).filter((item) => schemaIds.has(item.schemaId));
-}
-function declarationFor(key, candidates) {
-  const exact = candidates.filter((candidate) => candidate.artifactId === key);
-  if (exact.length === 1) return exact[0];
-  if (exact.length > 1) fail(`Workflow artifact id is ambiguous: ${key}`);
-  const short = candidates.filter((candidate) => candidate.artifact.id === key);
-  if (short.length === 1) return short[0];
-  if (short.length > 1) {
-    fail(`Workflow artifact id requires a schema-qualified name: ${key}`);
-  }
-  fail(`Workflow artifact id is not declared: ${key}`);
-}
-function artifactPatternSegments(value, label) {
-  const normalized = value.trim().replaceAll("\\", "/");
-  if (normalized.length === 0 || path15.posix.isAbsolute(normalized) || path15.win32.isAbsolute(normalized) || /^(?:~|[\\/])/u.test(normalized)) {
-    throw new Error(`${label} must be relative to the Run root`);
-  }
-  const segments = normalized.split("/");
-  if (segments.some((segment) => segment === "..")) {
-    throw new Error(`${label} must stay inside the Run root`);
-  }
-  if (segments.some((segment) => segment.length === 0 || segment === ".")) {
-    throw new Error(`${label} must not contain empty or dot path segments`);
-  }
-  if (segments.some((segment) => segment.includes("?"))) {
-    throw new Error(`${label} supports only * wildcards`);
-  }
-  return segments;
-}
-function patternMatcher(pattern) {
-  return new RegExp(
-    `^${pattern.split("*").map((part) => part.replace(/[|\\{}()[\]^$+?.]/gu, "\\$&")).join(".*")}$`,
-    "u"
-  );
-}
-function artifactPathMatches(artifactPath, patterns) {
-  const candidateSegments = artifactPatternSegments(
-    artifactPath,
-    "Workflow artifact path"
-  );
-  return patterns.some((pattern) => {
-    const patternSegments = artifactPatternSegments(
-      pattern,
-      "Workflow artifact declaration"
-    );
-    return candidateSegments.length === patternSegments.length && candidateSegments.every(
-      (segment, index) => patternMatcher(patternSegments[index]).test(segment)
-    );
-  });
-}
-function workflowArtifactExpectedKind(artifact) {
-  return artifact.kind === "directory" ? "directory" : "file";
-}
-async function realRunRoot(runRoot, label) {
-  const stat = await fs11.lstat(runRoot);
-  if (!stat.isDirectory() || stat.isSymbolicLink()) {
-    throw new Error(`${label} Run root must be a real directory`);
-  }
-  return path15.resolve(runRoot);
-}
-async function matchingWorkflowArtifactPaths(runRoot, artifactPath, expected, label, options = { maxMatches: ARTIFACT_MAX_ENTRIES }) {
-  const segments = artifactPatternSegments(artifactPath, label);
-  const root = await realRunRoot(runRoot, label);
-  async function walk(relative, index) {
-    if (index >= segments.length) {
-      const inspection = await inspectProtectedProjectPath(runRoot, relative, {
-        label,
-        expected
-      });
-      return inspection.exists ? [inspection.relative] : [];
-    }
-    const current = relative.length === 0 ? root : path15.join(root, relative);
-    if (relative.length > 0) {
-      const inspection = await inspectProtectedProjectPath(runRoot, relative, {
-        label,
-        expected: "directory"
-      });
-      if (!inspection.exists) return [];
-    }
-    const segment = segments[index];
-    if (!segment.includes("*")) {
-      return walk(
-        relative.length === 0 ? segment : path15.posix.join(relative, segment),
-        index + 1
-      );
-    }
-    let entries;
-    try {
-      entries = await fs11.readdir(current, { withFileTypes: true });
-    } catch (error) {
-      const code = error.code;
-      if (code === "ENOENT" || code === "ENOTDIR") return [];
-      throw error;
-    }
-    const matcher = patternMatcher(segment);
-    const matches = [];
-    for (const entry of entries.sort(
-      (left, right) => left.name.localeCompare(right.name)
-    )) {
-      if (entry.isSymbolicLink()) {
-        throw new Error(
-          `${label} crosses a symbolic link or junction at ${path15.join(current, entry.name)}`
-        );
-      }
-      if (!matcher.test(entry.name)) continue;
-      const final = index === segments.length - 1;
-      if (!final && !entry.isDirectory()) continue;
-      if (final && (expected === "file" && !entry.isFile() || expected === "directory" && !entry.isDirectory())) {
-        continue;
-      }
-      const next = relative.length === 0 ? entry.name : path15.posix.join(relative, entry.name);
-      matches.push(...await walk(next, index + 1));
-      if (options.maxMatches !== void 0 && matches.length > options.maxMatches) {
-        throw new Error(
-          `${label} exceeds ${options.maxMatches} matching paths`
-        );
-      }
-    }
-    return matches;
-  }
-  return walk("", 0);
-}
-async function resolveArtifactPath(runRoot, externalRoots, declaration, requestedPath) {
-  const label = `Workflow artifact ${declaration.artifactId}`;
-  if (!artifactPathMatches(requestedPath, declaration.artifact.paths)) {
-    fail(`${label} path is outside its declaration: ${requestedPath}`);
-  }
-  const normalized = artifactPatternSegments(requestedPath, label).join("/");
-  if (normalized.includes("*")) {
-    fail(`${label} update path must identify one physical artifact`);
-  }
-  const storageRoot = artifactStorageRoot(
-    runRoot,
-    externalRoots,
-    declaration.schema,
-    declaration.artifact
-  );
-  const inspection = await inspectProtectedProjectPath(
-    storageRoot,
-    normalized,
-    {
-      label,
-      expected: workflowArtifactExpectedKind(declaration.artifact)
-    }
-  );
-  return inspection.exists ? inspection.relative : null;
-}
-async function hashDirectoryArtifact(runRoot, relativePath2, label) {
-  const manifest = [];
-  let totalBytes = 0;
-  async function walk(directory) {
-    const inspection = await inspectProtectedProjectPath(runRoot, directory, {
-      label,
-      expected: "directory"
-    });
-    if (!inspection.exists) throw new Error(`${label} does not exist`);
-    const entries = (await fs11.readdir(inspection.target, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name));
-    for (const entry of entries) {
-      const relative = path15.posix.join(directory, entry.name);
-      if (entry.isSymbolicLink()) {
-        throw new Error(
-          `${label} crosses a symbolic link or junction at ${relative}`
-        );
-      }
-      if (entry.isDirectory()) {
-        await walk(relative);
-        continue;
-      }
-      if (!entry.isFile()) {
-        throw new Error(
-          `${label} contains an unsupported object at ${relative}`
-        );
-      }
-      const result = await readProtectedProjectFile(
-        runRoot,
-        relative,
-        ARTIFACT_MAX_BYTES,
-        { label }
-      );
-      totalBytes += result.bytes.length;
-      if (totalBytes > ARTIFACT_MAX_BYTES) {
-        throw new Error(`${label} exceeds ${ARTIFACT_MAX_BYTES} bytes`);
-      }
-      manifest.push({ path: relative, contentHash: sha256(result.bytes) });
-      if (manifest.length > ARTIFACT_MAX_ENTRIES) {
-        throw new Error(`${label} exceeds ${ARTIFACT_MAX_ENTRIES} entries`);
-      }
-    }
-  }
-  await walk(relativePath2);
-  return sha256(JSON.stringify(stableValue({ kind: "directory", manifest })));
-}
-async function hashArtifactPath(runRoot, externalRoots, declaration, relativePath2, producer, attemptStartedAt) {
-  const label = `Workflow artifact ${declaration.artifactId}`;
-  if (!artifactPathMatches(relativePath2, declaration.artifact.paths)) {
-    fail(`${label} path is outside its declaration: ${relativePath2}`);
-  }
-  if (declaration.artifact.verification === "receipt") {
-    if (!producer) fail(`${label} receipt requires a producer`);
-    const receipt = await captureArtifactReceipt({
-      storageRoot: artifactStorageRoot(
-        runRoot,
-        externalRoots,
-        declaration.schema,
-        declaration.artifact
-      ),
-      ...declaration.artifact.root !== void 0 ? { rootName: declaration.artifact.root } : {},
-      relativePath: relativePath2,
-      artifactId: declaration.artifactId,
-      producer,
-      ...declaration.artifact.requireCurrentAttempt ? { attemptStartedAt } : {}
-    });
-    return { contentHash: receipt.sha256, receipt };
-  }
-  if (declaration.artifact.kind === "directory") {
-    return {
-      contentHash: await hashDirectoryArtifact(runRoot, relativePath2, label)
-    };
-  }
-  const result = await readProtectedProjectFile(
-    runRoot,
-    relativePath2,
-    ARTIFACT_MAX_BYTES,
-    { label }
-  );
-  return { contentHash: sha256(result.bytes) };
-}
-async function validateWorkflowArtifactVersion(runRoot, protocol, version) {
-  const declaration = declarationFor(
-    version.artifactId,
-    declarations(protocol)
-  );
-  if (version.schemaId !== declaration.schemaId || version.lifetime !== artifactLifetime(declaration) || !artifactPathMatches(version.path, declaration.artifact.paths)) {
-    fail(`Workflow artifact version identity is invalid: ${version.id}`);
-  }
-  const root = version.receipt?.root;
-  const current = await hashArtifactPath(
-    runRoot,
-    root ? { [root.name]: root.path } : void 0,
-    declaration,
-    version.path,
-    version.producer
-  );
-  if (current.contentHash !== version.contentHash || version.receipt && (current.receipt?.path !== version.receipt.path || current.receipt.size !== version.receipt.size)) {
-    fail(`Workflow artifact content drift detected: ${version.id}`);
-  }
-}
-function artifactLifetime(declaration) {
-  return declaration.artifact.lifetime ?? "attempt";
-}
-function artifactScopeId(lifetime, state) {
-  const attempt = state.workflowRuntime?.currentAttempt;
-  if (!attempt) fail("Workflow artifact update requires a current Attempt");
-  if (lifetime === "attempt") return attempt.id;
-  if (lifetime === "cycle") {
-    if (!attempt.cycleId) {
-      fail("Cycle-persistent artifact update requires a current Cycle");
-    }
-    return attempt.cycleId;
-  }
-  return state.runId;
-}
-function selection(artifactId, versionId, state, nodeId, actionId2, timestamp6) {
-  const runtime = state.workflowRuntime;
-  const attempt = runtime?.currentAttempt;
-  if (!runtime || !attempt) {
-    fail("Workflow artifact selection requires a current Attempt");
-  }
-  return {
-    artifactId,
-    versionId,
-    runId: state.runId,
-    nodeId,
-    cycleId: attempt.cycleId,
-    attemptId: attempt.id,
-    actionId: actionId2,
-    revision: runtime.revision,
-    timestamp: timestamp6
-  };
-}
-function artifactVersionId(artifactId, contentHash2, pathValue, producer, scopeId, receipt) {
-  return `artifact-version-${sha256(
-    JSON.stringify(
-      stableValue({
-        artifactId,
-        contentHash: contentHash2,
-        path: pathValue,
-        producer,
-        scopeId,
-        ...receipt ? { receipt } : {}
-      })
-    )
-  ).slice(0, 24)}`;
-}
-function assertSelectionScope(version, state) {
-  const attempt = state.workflowRuntime?.currentAttempt;
-  if (!attempt) fail("Workflow artifact selection requires a current Attempt");
-  if (version.producer.runId !== state.runId) {
-    fail(`Workflow artifact version belongs to another Run: ${version.id}`);
-  }
-  if (version.lifetime === "attempt" && version.scopeId !== attempt.id) {
-    fail(`Attempt artifact version is stale for this Attempt: ${version.id}`);
-  }
-  if (version.lifetime === "cycle" && version.scopeId !== attempt.cycleId) {
-    fail(`Cycle artifact version is stale for this Cycle: ${version.id}`);
-  }
-  if (version.lifetime === "run" && version.scopeId !== state.runId) {
-    fail(`Run artifact version has an invalid scope: ${version.id}`);
-  }
-}
-function requestedDeclarations(values, candidates, label) {
-  const result = /* @__PURE__ */ new Map();
-  for (const [key, value] of Object.entries(values)) {
-    const declaration = declarationFor(key, candidates);
-    if (result.has(declaration.artifactId)) {
-      fail(`${label} repeats artifact ${declaration.artifactId}`);
-    }
-    result.set(declaration.artifactId, { declaration, value });
-  }
-  return result;
-}
-async function prepareWorkflowArtifactMutation(options) {
-  const empty = {
-    versions: [],
-    selections: [],
-    artifactPaths: {},
-    selectedVersionIds: {}
-  };
-  if (!versioningEnabled(options.protocol)) {
-    if (Object.keys(options.artifactVersions ?? {}).length > 0) {
-      fail(
-        "Workflow artifact selections require versioned-artifacts capability"
-      );
-    }
-    return empty;
-  }
-  const runtime = options.state.workflowRuntime;
-  const attempt = runtime?.currentAttempt;
-  if (!runtime || !attempt) {
-    fail("Versioned artifact submission requires revisioned Run state");
-  }
-  const allDeclarations = declarations(options.protocol);
-  const outputDeclarations = declarationsForNode(
-    options.protocol,
-    options.nodeId
-  );
-  const requestedUpdates = requestedDeclarations(
-    options.artifacts ?? {},
-    outputDeclarations,
-    "Workflow artifact updates"
-  );
-  const requestedSelections = requestedDeclarations(
-    options.artifactVersions ?? {},
-    allDeclarations,
-    "Workflow artifact selections"
-  );
-  for (const artifactId of requestedSelections.keys()) {
-    if (requestedUpdates.has(artifactId)) {
-      fail(
-        `Workflow artifact cannot be updated and carried forward: ${artifactId}`
-      );
-    }
-  }
-  for (const declaration of outputDeclarations) {
-    if (declaration.artifact.required && !requestedUpdates.has(declaration.artifactId) && !requestedSelections.has(declaration.artifactId)) {
-      fail(
-        `Required Workflow artifact needs an explicit update or version: ${declaration.artifactId}`
-      );
-    }
-  }
-  const mutation = structuredClone(empty);
-  const timestamp6 = (/* @__PURE__ */ new Date()).toISOString();
-  for (const { declaration, value: requested } of requestedUpdates.values()) {
-    const artifactPath = await resolveArtifactPath(
-      options.runRoot,
-      runtime.externalRoots,
-      declaration,
-      requested
-    );
-    if (!artifactPath) {
-      fail(
-        `Workflow artifact update does not exist: ${declaration.artifactId}`
-      );
-    }
-    const lifetime = artifactLifetime(declaration);
-    if (lifetime === "attempt" && !artifactPath.split("/").includes(attempt.id)) {
-      fail(
-        `Attempt artifact path must include the current Attempt id: ${declaration.artifactId}`
-      );
-    }
-    const scopeId = artifactScopeId(lifetime, options.state);
-    const producer = {
-      runId: options.state.runId,
-      nodeId: options.nodeId,
-      cycleId: attempt.cycleId,
-      attemptId: attempt.id,
-      actionId: options.actionId,
-      revision: runtime.revision
-    };
-    if (declaration.artifact.requireCurrentAttempt && options.attemptStartedAt === void 0) {
-      fail(
-        `Workflow artifact ${declaration.artifactId} requires persisted Attempt start evidence`
-      );
-    }
-    let material;
-    try {
-      material = await hashArtifactPath(
-        options.runRoot,
-        runtime.externalRoots,
-        declaration,
-        artifactPath,
-        producer,
-        options.attemptStartedAt
-      );
-    } catch (error) {
-      fail(error.message);
-    }
-    const { contentHash: contentHash2, receipt } = material;
-    const id = artifactVersionId(
-      declaration.artifactId,
-      contentHash2,
-      artifactPath,
-      producer,
-      scopeId,
-      receipt
-    );
-    if (runtime.artifactVersions.some((version2) => version2.id === id)) {
-      fail(`Workflow artifact version already exists: ${id}`);
-    }
-    const version = {
-      id,
-      artifactId: declaration.artifactId,
-      schemaId: declaration.schemaId,
-      lifetime,
-      scopeId,
-      contentHash: contentHash2,
-      path: artifactPath,
-      producer,
-      timestamp: timestamp6,
-      ...receipt ? { receipt } : {}
-    };
-    mutation.versions.push(version);
-    mutation.selections.push(
-      selection(
-        declaration.artifactId,
-        id,
-        options.state,
-        options.nodeId,
-        options.actionId,
-        timestamp6
-      )
-    );
-    mutation.artifactPaths[declaration.artifactId] = artifactPath;
-    mutation.selectedVersionIds[declaration.artifactId] = id;
-  }
-  for (const {
-    declaration,
-    value: versionId
-  } of requestedSelections.values()) {
-    const version = runtime.artifactVersions.find(
-      (candidate) => candidate.id === versionId
-    );
-    if (!version) fail(`Workflow artifact version is unknown: ${versionId}`);
-    if (supersededWorkflowAttempts(runtime).has(version.producer.attemptId))
-      fail("Workflow artifact belongs to a superseded Attempt: " + versionId);
-    if (version.artifactId !== declaration.artifactId) {
-      fail(
-        `Workflow artifact version ${versionId} does not belong to ${declaration.artifactId}`
-      );
-    }
-    if (version.lifetime !== artifactLifetime(declaration)) {
-      fail(
-        `Workflow artifact lifetime is incompatible: ${declaration.artifactId}`
-      );
-    }
-    assertSelectionScope(version, options.state);
-    if (declaration.artifact.requireCurrentAttempt && version.producer.attemptId !== attempt.id) {
-      fail(
-        `Workflow artifact ${declaration.artifactId} is stale for this Attempt`
-      );
-    }
-    await validateWorkflowArtifactVersion(
-      options.runRoot,
-      options.protocol,
-      version
-    );
-    mutation.selections.push(
-      selection(
-        declaration.artifactId,
-        version.id,
-        options.state,
-        options.nodeId,
-        options.actionId,
-        timestamp6
-      )
-    );
-    mutation.artifactPaths[declaration.artifactId] = version.path;
-    mutation.selectedVersionIds[declaration.artifactId] = version.id;
-  }
-  return mutation;
-}
-function currentWorkflowArtifactVersions(runtime) {
-  const current = {};
-  const superseded = supersededWorkflowAttempts(runtime);
-  for (const selection2 of runtime?.artifactSelections ?? []) {
-    const version = runtime?.artifactVersions?.find(
-      (candidate) => candidate.id === selection2.versionId
-    );
-    if (!version || superseded.has(version.producer.attemptId) || superseded.has(selection2.attemptId))
-      continue;
-    if (version.lifetime === "attempt" && version.scopeId !== runtime?.currentAttempt?.id || version.lifetime === "cycle" && version.scopeId !== runtime?.currentCycle?.id) {
-      continue;
-    }
-    current[selection2.artifactId] = selection2.versionId;
-  }
-  return current;
-}
-function validateWorkflowExternalRootBinding(protocol, runtime) {
-  const declared = [...externalRootDeclarations(protocol.outputSchemas).keys()].sort().join("\n");
-  const bound = Object.keys(runtime.externalRoots ?? {}).sort().join("\n");
-  if (declared !== bound || Object.values(runtime.externalRoots ?? {}).some(
-    (directory) => !path15.isAbsolute(directory)
-  )) {
-    throw new Error(
-      "WorkflowRuntime external roots do not match the declared roots"
-    );
-  }
-}
-function validateWorkflowArtifactState(protocol, runId, nodeToStep, runtime) {
-  validateWorkflowExternalRootBinding(protocol, runtime);
-  const versions = runtime.artifactVersions ?? [];
-  const selections = runtime.artifactSelections ?? [];
-  if (!versioningEnabled(protocol)) {
-    if (versions.length > 0 || selections.length > 0) {
-      throw new Error(
-        "WorkflowRuntime artifact state requires versioned-artifacts capability"
-      );
-    }
-    return;
-  }
-  const declared = declarations(protocol);
-  const versionsById = new Map(
-    versions.map((version) => [version.id, version])
-  );
-  for (const version of versions) {
-    const declaration = declarationFor(version.artifactId, declared);
-    const receipt = version.receipt;
-    const rootName = declaration.artifact.root;
-    const boundRoot = rootName === void 0 ? void 0 : runtime.externalRoots?.[rootName];
-    const receiptMatches = receipt !== void 0 && receipt.artifactId === version.artifactId && receipt.sha256 === version.contentHash && (rootName === void 0 ? receipt.root === void 0 : boundRoot !== void 0 && receipt.root?.name === rootName && receipt.root.path === boundRoot && receipt.path === path15.resolve(boundRoot, version.path)) && JSON.stringify(stableValue(receipt.producer)) === JSON.stringify(stableValue(version.producer));
-    if (declaration.artifact.verification === "receipt" ? !receiptMatches : receipt !== void 0) {
-      throw new Error(
-        `WorkflowRuntime artifact receipt identity is invalid: ${version.id}`
-      );
-    }
-    if (version.schemaId !== declaration.schemaId || version.lifetime !== artifactLifetime(declaration) || !artifactPathMatches(version.path, declaration.artifact.paths) || version.producer.runId !== runId || version.producer.revision >= runtime.revision) {
-      throw new Error(
-        `WorkflowRuntime artifact version identity is invalid: ${version.id}`
-      );
-    }
-    const stepId2 = nodeToStep[version.producer.nodeId];
-    const visit = runtime.visits.find(
-      (candidate) => candidate.attemptId === version.producer.attemptId
-    );
-    const outcome = visit?.outcomes.find(
-      (candidate) => candidate.actionId === version.producer.actionId
-    );
-    if (!stepId2 || !visit || visit.stepId !== stepId2 || visit.cycleId !== version.producer.cycleId || !outcome || outcome.status !== "succeeded" || outcome.artifactVersions?.[version.artifactId] !== version.id) {
-      throw new Error(
-        `WorkflowRuntime artifact producer is invalid: ${version.id}`
-      );
-    }
-    if (version.id !== artifactVersionId(
-      version.artifactId,
-      version.contentHash,
-      version.path,
-      version.producer,
-      version.scopeId,
-      version.receipt
-    )) {
-      throw new Error(
-        `WorkflowRuntime artifact version identity is invalid: ${version.id}`
-      );
-    }
-    if (!selections.some(
-      (item) => item.artifactId === version.artifactId && item.versionId === version.id && item.attemptId === version.producer.attemptId && item.actionId === version.producer.actionId
-    )) {
-      throw new Error(
-        `WorkflowRuntime artifact version has no accepted selection: ${version.id}`
-      );
-    }
-  }
-  for (const item of selections) {
-    const version = versionsById.get(item.versionId);
-    const stepId2 = nodeToStep[item.nodeId];
-    const visit = runtime.visits.find(
-      (candidate) => candidate.attemptId === item.attemptId
-    );
-    const outcome = visit?.outcomes.find(
-      (candidate) => candidate.actionId === item.actionId
-    );
-    if (!version || version.artifactId !== item.artifactId || item.runId !== runId || item.revision >= runtime.revision || !stepId2 || !visit || visit.stepId !== stepId2 || visit.cycleId !== item.cycleId || !outcome || outcome.status !== "succeeded" || outcome.artifactVersions?.[item.artifactId] !== item.versionId || version.lifetime === "attempt" && version.scopeId !== item.attemptId || version.lifetime === "cycle" && version.scopeId !== item.cycleId || version.lifetime === "run" && version.scopeId !== runId) {
-      throw new Error(
-        `WorkflowRuntime artifact selection is invalid: ${item.versionId}`
-      );
-    }
-  }
-  for (const visit of runtime.visits) {
-    for (const outcome of visit.outcomes) {
-      for (const [artifactId, versionId] of Object.entries(
-        outcome.artifactVersions ?? {}
-      )) {
-        if (!selections.some(
-          (item) => item.artifactId === artifactId && item.versionId === versionId && item.attemptId === visit.attemptId && item.actionId === outcome.actionId
-        )) {
-          throw new Error(
-            `WorkflowRuntime outcome has an unknown artifact selection: ${versionId}`
-          );
-        }
-      }
-    }
-  }
-}
-
 // src/workflow-runtime/completion.ts
 var ARTIFACT_MAX_BYTES2 = 2 * 1024 * 1024;
 function unique(values) {
@@ -16302,12 +16761,12 @@ function schemaFor(protocol, schemaId) {
 async function artifactExists(runRoot, schema, artifact) {
   let found = false;
   for (const artifactPath of artifact.paths) {
-    const label = `Output Schema artifact ${schema.id}.${artifact.id}`;
+    const label2 = `Output Schema artifact ${schema.id}.${artifact.id}`;
     const matches = await matchingWorkflowArtifactPaths(
       runRoot,
       artifactPath,
       workflowArtifactExpectedKind(artifact),
-      label
+      label2
     );
     if (matches.length === 0) continue;
     found = true;
@@ -16315,13 +16774,13 @@ async function artifactExists(runRoot, schema, artifact) {
       for (const match of matches) {
         try {
           await readProtectedProjectFile(runRoot, match, ARTIFACT_MAX_BYTES2, {
-            label
+            label: label2
           });
         } catch (error) {
           if (error instanceof RaceSafeReadError) {
             throw new RaceSafeReadError(
               error.reason,
-              `${label}: ${error.message}`,
+              `${label2}: ${error.message}`,
               { cause: error }
             );
           }
@@ -17259,6 +17718,11 @@ function resolveWorkflowTransition(protocol, nodeId, outcome, runtime, runId) {
     );
   }
   if (selected.maxReturns !== void 0) {
+    const intake = protocol.phaseHandoffs?.intake;
+    if (intake && runtime?.phaseStart?.entryPointId === intake.id && selected.to && intake.forbiddenReturns.includes(selected.to))
+      throw new WorkflowRouteResolutionError(
+        "Cannot reopen an imported source"
+      );
     if (outcome.kind !== "decision" || !outcome.choiceId || !outcome.reviewer || !outcome.scope?.artifacts.length || typeof outcome.inputs?.["new-scope"] !== "string" || !outcome.inputs["new-scope"].trim() || !outcome.rationale?.trim())
       throw new WorkflowRouteResolutionError(
         "Upstream return requires a current scoped human Decision and a new scope"
@@ -17296,191 +17760,181 @@ function resolverHash(protocol) {
   );
 }
 
-// src/workflow-runtime/approval-requirements.ts
-function approvalRequirementProblems(nodes, schemas) {
-  const artifacts = new Map(
-    schemas.flatMap(
-      (schema) => schema.artifacts.map(
-        (artifact) => [`${schema.id}.${artifact.id}`, artifact]
-      )
+// src/workflow/phase-handoffs.ts
+function check(condition, message) {
+  if (!condition) throw new Error(`Invalid Phase handoff: ${message}`);
+}
+function validatePhaseHandoffs(protocol) {
+  const contract = protocol.phaseHandoffs;
+  const features = protocol.capabilities?.features ?? [];
+  check(
+    protocol.schemaVersion === 2 === !!contract && features.includes("verified-phase-handoffs") === !!contract,
+    "schema and capability must agree"
+  );
+  if (!contract) return;
+  const { dispatch, intake, fresh, phases, boundaries, terminals } = contract;
+  check(
+    contract.version === 1 && features.includes("versioned-artifacts") && features.includes("decision-nodes"),
+    "requires versioned artifacts and Decisions"
+  );
+  const active = protocol.nodes.filter((node2) => !node2.disabled);
+  const byId = new Map(active.map((node2) => [node2.id, node2]));
+  const node = (id) => {
+    const value = byId.get(id);
+    check(value, `missing active Node ${id}`);
+    return value;
+  };
+  const success = protocol.edges.filter(
+    (edge) => edge.condition === "success" && edge.maxReturns === void 0
+  );
+  const outgoing = (id) => success.filter((edge) => edge.from === id);
+  const identifiers = [
+    fresh.id,
+    intake.id,
+    ...phases.map((item) => item.id),
+    ...boundaries.map((item) => item.id)
+  ];
+  check(
+    identifiers.every(
+      (id) => typeof id === "string" && /^[a-z][a-z0-9-]{0,63}$/u.test(id)
+    ) && new Set(identifiers).size === identifiers.length,
+    "duplicate or invalid identifiers"
+  );
+  const members = phases.flatMap((phase) => phase.nodes);
+  check(
+    phases.length && phases.every((phase) => phase.nodes.length) && members.every((id) => byId.has(id)) && new Set(members).size === members.length,
+    "invalid or overlapping Phase membership"
+  );
+  check(
+    active[0]?.id === dispatch && !node(dispatch).decision && !success.some((edge) => edge.to === dispatch) && outgoing(dispatch).length === 2,
+    "require one initial dispatch"
+  );
+  for (const entry of [fresh, intake]) {
+    check(
+      !node(entry.firstNode).approvalRequirements?.length && outgoing(dispatch).some(
+        (edge) => edge.to === entry.firstNode && typeof edge.when === "object" && "field" in edge.when && edge.when.field === "phase-entry" && edge.when.equals === entry.id
+      ),
+      `missing entry ${entry.id}`
+    );
+  }
+  check(
+    Number.isSafeInteger(intake.maxSources) && intake.maxSources >= 1 && intake.maxSources <= 32 && Number.isSafeInteger(intake.maxBytes) && intake.maxBytes > 0 && intake.maxBytes <= 32 * 1024 * 1024,
+    "unbounded intake"
+  );
+  check(
+    fresh.firstNode !== intake.firstNode && intake.forbiddenReturns.every((id) => byId.has(id)),
+    "invalid entry or return"
+  );
+  const outputs = (id) => node(id).outputSchemas.flatMap(
+    (schemaId) => protocol.outputSchemas.filter((schema) => schema.id === schemaId).flatMap(
+      (schema) => schema.artifacts.filter((item) => item.required && item.lifetime === "run").map((item) => ({ id: `${schemaId}.${item.id}`, item }))
     )
   );
-  const active = nodes.filter((node) => !node.disabled);
-  const problems = [];
-  for (const node of active) {
-    const report = (message) => problems.push({ nodeId: node.id, message: `${node.id}: ${message}` });
-    const declarations2 = node.approvalRequirements === void 0 ? [] : [node.approvalRequirements];
-    for (const choice of node.decision?.choices ?? []) {
-      const rule = choice.eligibility;
-      if (rule === void 0) continue;
-      if (!rule || typeof rule !== "object" || Object.keys(rule).some(
-        (key) => !["approvals", "outcomes"].includes(key)
-      ) || !Array.isArray(rule.outcomes) || rule.outcomes.length > 32 || !Array.isArray(rule.approvals) || !rule.outcomes.length && !rule.approvals.length) {
-        report(`Invalid eligibility for choice ${choice.id}`);
-        continue;
-      }
-      if (rule.approvals.length) declarations2.push(rule.approvals);
-      for (const condition of rule.outcomes) {
-        const producer = active.find(
-          (candidate) => candidate.id === condition?.nodeId
-        );
-        if (!producer || producer === node || Object.keys(condition).some(
-          (key) => !["nodeId", "routing", "artifacts", "evidence"].includes(key)
-        ) || condition.evidence !== void 0 && (!Array.isArray(condition.evidence) || condition.evidence.length > 32 || condition.evidence.some(
-          (test) => !test || typeof test.key !== "string" || !test.key || !["string", "boolean"].includes(typeof test.equals) || test.whenMissing !== void 0 && typeof test.whenMissing !== "boolean" || !schemas.some(
-            (schema) => producer.outputSchemas?.includes(schema.id) && schema.evidence?.some((field) => field.id === test.field)
-          )
-        )) || condition.routing !== void 0 && (!condition.routing || typeof condition.routing !== "object" || Array.isArray(condition.routing) || Object.values(condition.routing).some(
-          (value) => typeof value !== "string"
-        )) || condition.artifacts !== void 0 && (!Array.isArray(condition.artifacts) || condition.artifacts.length > 32 || condition.artifacts.some(
-          (id) => !producer.outputSchemas?.some(
-            (schema) => typeof id === "string" && id.startsWith(schema + ".") && artifacts.has(id)
-          ) || !["run", "cycle"].includes(artifacts.get(id)?.lifetime ?? "")
-        ))) {
-          report(
-            `Choice ${choice.id} requires an active producer and its versioned artifacts`
-          );
-        }
-      }
-    }
-    for (const requirements of declarations2) {
-      if (!Array.isArray(requirements) || !requirements.length || requirements.length > 32) {
-        report("approvalRequirements must list one to 32 scoped decisions");
-        continue;
-      }
-      if (node === active[0])
-        report("the entry Node cannot require a prior approval");
-      const seen = /* @__PURE__ */ new Set();
-      for (const requirement of requirements) {
-        const reviewer = active.find(
-          (candidate) => candidate.kind === "decision" && candidate.decision?.id === requirement?.decisionId
-        );
-        const decision = reviewer?.decision;
-        if (!requirement || typeof requirement !== "object" || Object.keys(requirement).some(
-          (key) => !["decisionId", "choiceId", "artifacts"].includes(key)
-        ) || !decision || reviewer === node || seen.has(requirement.decisionId) || !decision.choices.some((choice) => choice.id === requirement.choiceId)) {
-          report(
-            "an approval must name an active prior Decision and its declared choice once"
-          );
-          continue;
-        }
-        seen.add(requirement.decisionId);
-        if (!Array.isArray(requirement.artifacts) || !requirement.artifacts.length || requirement.artifacts.length > 32 || new Set(requirement.artifacts).size !== requirement.artifacts.length || requirement.artifacts.some(
-          (id) => !["run", "cycle"].includes(artifacts.get(id)?.lifetime ?? "") || !decision.scope?.artifacts?.some(
-            (entry) => entry.id === id && entry.required
-          )
-        ))
-          report(
-            `approval ${requirement.decisionId} requires declared Run or Cycle artifacts in the Decision's required scope`
-          );
-      }
-    }
-  }
-  return problems;
-}
-async function workflowApprovalBlockers(runRoot, protocol, nodeToStep, nodeId, runtime, outcome, explicitRequirements) {
-  const requirements = explicitRequirements ?? protocol.nodes.find(({ id }) => id === nodeId)?.approvalRequirements;
-  if (!requirements) return [];
-  const current = currentWorkflowArtifactVersions(runtime);
-  const superseded = supersededWorkflowAttempts(runtime);
-  const versions = new Map(
-    runtime?.artifactVersions.map((version) => [version.id, version])
-  );
-  const visits = new Map(
-    runtime?.visits.filter((visit) => !superseded.has(visit.attemptId)).map((visit) => [visit.stepId, visit.attemptId])
-  );
-  if (runtime?.currentAttempt)
-    visits.set(runtime.currentAttempt.stepId, runtime.currentAttempt.id);
-  const receipts = new Map(
-    runtime?.decisionReceipts.filter((receipt) => !superseded.has(receipt.attemptId)).map((receipt) => [receipt.decisionId, receipt])
-  );
-  const blockers = [];
-  for (const { decisionId, choiceId, artifacts } of requirements) {
-    const latest = outcome?.kind === "decision" && outcome.decisionId === decisionId ? outcome : receipts.get(decisionId);
-    if (!latest || latest.choiceId !== choiceId || !latest.nodeId || latest.attemptId !== visits.get(nodeToStep[latest.nodeId])) {
-      blockers.push(
-        `Approval required for ${nodeId}: ${decisionId} must record ${choiceId} in the current Attempt`
-      );
-      continue;
-    }
-    for (const artifactId of artifacts) {
-      const version = versions.get(current[artifactId]);
-      const approved = latest.scope?.artifacts.find(
-        ({ id }) => id === artifactId
-      );
-      if (!version || !approved || approved.versionId !== version.id || approved.contentHash !== version.contentHash || version.producer.attemptId !== visits.get(nodeToStep[version.producer.nodeId])) {
-        blockers.push(
-          `Approval required for ${nodeId}: ${decisionId} must cover the current ${artifactId}`
-        );
-        continue;
-      }
-      try {
-        await validateWorkflowArtifactVersion(runRoot, protocol, version);
-      } catch (error) {
-        blockers.push(
-          `Approval required for ${nodeId}: ${artifactId} has changed (${error.message})`
-        );
-      }
-    }
-  }
-  return blockers;
-}
-async function choiceEligibilityBlockers(runRoot, protocol, nodeToStep, nodeId, choice, runtime) {
-  const rule = choice.eligibility;
-  const allowance = remainingReturns(protocol, nodeId, choice.id, runtime);
-  if (allowance !== void 0 && allowance < 1)
-    return [
-      "Upstream return allowance exhausted for " + (choice.to ?? choice.target ?? choice.transition)
-    ];
-  if (!rule) return [];
-  const blockers = await workflowApprovalBlockers(
-    runRoot,
-    protocol,
-    nodeToStep,
-    nodeId,
-    runtime,
-    void 0,
-    rule.approvals
-  );
-  const selected = currentWorkflowArtifactVersions(runtime);
-  const superseded = supersededWorkflowAttempts(runtime);
-  for (const condition of rule.outcomes) {
-    const visit = runtime?.visits.slice().reverse().find(
-      (entry) => entry.stepId === nodeToStep[condition.nodeId] && !superseded.has(entry.attemptId)
+  const file = (id, artifact) => {
+    const item = outputs(id).find((output) => output.id === artifact)?.item;
+    check(
+      item && item.kind === "file" && item.paths.length === 1 && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.json$/u.test(item.paths[0]) && !node(id).decision,
+      `expected fixed required JSON artifact: ${artifact}`
     );
-    const latest = visit?.outcomes.at(-1);
-    const evidenceMatches = (condition.evidence ?? []).every((test) => {
-      const record = latest?.evidence?.[test.field];
-      if (!record || typeof record !== "object" || Array.isArray(record))
-        return false;
-      return (Object.hasOwn(record, test.key) ? record[test.key] : test.whenMissing) === test.equals;
-    });
-    if (!visit || !latest || latest.status !== "succeeded" || !evidenceMatches || Object.entries(condition.routing ?? {}).some(
-      ([key, value]) => latest.routing?.[key] !== value
-    )) {
-      blockers.push(
-        `Choice ${choice.id} requires a current successful outcome from ${condition.nodeId}`
-      );
-      continue;
-    }
-    for (const artifactId of condition.artifacts ?? []) {
-      const version = runtime?.artifactVersions.find(
-        (candidate) => candidate.id === selected[artifactId]
-      );
-      if (!version || version.producer.nodeId !== condition.nodeId || version.producer.attemptId !== visit.attemptId || version.producer.actionId !== latest.actionId || latest.artifactVersions?.[artifactId] !== version.id) {
-        blockers.push(`Choice ${choice.id} requires the current ${artifactId}`);
-        continue;
-      }
-      try {
-        await validateWorkflowArtifactVersion(runRoot, protocol, version);
-      } catch {
-        blockers.push(
-          `Choice ${choice.id} requires unchanged bytes for ${artifactId}`
-        );
-      }
-    }
+  };
+  file(intake.firstNode, intake.artifact);
+  check(
+    boundaries.some((item) => item.id === intake.boundary && !item.attachesTo),
+    "missing base boundary"
+  );
+  for (const boundary of boundaries) {
+    file(boundary.node, boundary.artifact);
+    check(
+      members.includes(boundary.node) && (boundary.id === intake.boundary ? !boundary.attachesTo : boundary.attachesTo === intake.boundary),
+      "unknown attachment or unassigned seal"
+    );
+    check(
+      boundary.requiredDecisions.length && boundary.requiredDecisions.every(
+        (rule) => active.some(
+          (candidate) => candidate.decision?.id === rule.decisionId && candidate.decision.choices.some(
+            (choice) => choice.id === rule.choiceId
+          )
+        )
+      ),
+      "unknown source review"
+    );
   }
-  return blockers;
+  check(
+    terminals.length && terminals.every(
+      (end) => outgoing(end.node).some((edge) => edge.to === null) && (node(end.node).decision ? !!end.choiceId && node(end.node).decision.choices.some(
+        (choice) => choice.id === end.choiceId && choice.to === null
+      ) : !!end.evidence)
+    ),
+    "terminal must identify a successful outcome"
+  );
+  const requireScope = (review, producer) => {
+    const slots = outputs(producer);
+    check(
+      slots.length && slots.every(
+        (slot) => node(review).decision?.scope?.artifacts?.some(
+          (item) => item.required && item.id === slot.id
+        )
+      ),
+      `Decision ${review} must cover ${producer}`
+    );
+  };
+  requireScope(intake.review, intake.firstNode);
+  requireScope(intake.review, intake.reconcile);
+  requireScope(intake.authorize, intake.prepare);
+  const only = (from, to) => check(
+    outgoing(from).length === 1 && outgoing(from)[0].to === to,
+    `expected ${from} \u2192 ${to}`
+  );
+  only(intake.firstNode, intake.reconcile);
+  only(intake.reconcile, intake.review);
+  only(intake.prepare, intake.authorize);
+  for (const [gate, choiceId, to] of [
+    [intake.review, intake.accept, intake.prepare],
+    [intake.authorize, intake.proceed, intake.destination]
+  ]) {
+    const decision = node(gate).decision;
+    check(
+      decision?.choices.some(
+        (choice) => choice.id === choiceId && choice.to === to
+      ) && decision.choices.every(
+        (choice) => choice.id === choiceId || choice.to === null
+      ),
+      `unsafe route from ${gate}`
+    );
+  }
+  const approval = node(intake.destination).approvalRequirements?.find(
+    (rule) => rule.decisionId === node(intake.authorize).decision?.id && rule.choiceId === intake.proceed
+  );
+  check(
+    approval && outputs(intake.prepare).every(
+      (slot) => approval.artifacts.includes(slot.id)
+    ),
+    "missing downstream authorization"
+  );
+  for (const [target, from] of [
+    [intake.firstNode, dispatch],
+    [intake.reconcile, intake.firstNode],
+    [intake.review, intake.reconcile],
+    [intake.authorize, intake.prepare],
+    [intake.destination, intake.authorize]
+  ]) {
+    check(
+      success.filter((edge) => edge.to === target).every((edge) => edge.from === from),
+      `bypass into ${target}`
+    );
+  }
+  const visited = /* @__PURE__ */ new Set();
+  const pending = [fresh.firstNode];
+  while (pending.length) {
+    const id = pending.pop();
+    if (visited.has(id)) continue;
+    visited.add(id);
+    for (const edge of outgoing(id)) if (edge.to) pending.push(edge.to);
+  }
+  check(
+    visited.has(intake.prepare) && boundaries.every((item) => visited.has(item.node)),
+    "unreachable fresh boundary or generation gate"
+  );
 }
 
 // src/workflow/contract.ts
@@ -17499,26 +17953,26 @@ function scalarMatchesType(value, type) {
     return typeof value === "number" && Number.isFinite(value);
   return typeof value === "boolean";
 }
-function decisionInputErrors(schema, label) {
+function decisionInputErrors(schema, label2) {
   const errors = [];
-  if (!isRecord10(schema)) return [`${label} must be an object`];
+  if (!isRecord10(schema)) return [`${label2} must be an object`];
   const schemaKeys = /* @__PURE__ */ new Set(["type", "fields"]);
   const unknownSchemaKey = Object.keys(schema).find(
     (key) => !schemaKeys.has(key)
   );
   if (unknownSchemaKey) {
-    errors.push(`${label} has unsupported field: ${unknownSchemaKey}`);
+    errors.push(`${label2} has unsupported field: ${unknownSchemaKey}`);
   }
   if (schema.type !== "object") {
-    errors.push(`${label}.type must be object`);
+    errors.push(`${label2}.type must be object`);
   }
   if (!Array.isArray(schema.fields)) {
-    errors.push(`${label}.fields must be an array`);
+    errors.push(`${label2}.fields must be an array`);
     return errors;
   }
   const ids = /* @__PURE__ */ new Set();
   for (const [index, field] of schema.fields.entries()) {
-    const fieldLabel = `${label}.fields[${index}]`;
+    const fieldLabel = `${label2}.fields[${index}]`;
     if (!isRecord10(field)) {
       errors.push(`${fieldLabel} must be an object`);
       continue;
@@ -17533,7 +17987,7 @@ function decisionInputErrors(schema, label) {
     if (typeof field.id !== "string" || field.id.length === 0) {
       errors.push(`${fieldLabel}.id must be a non-empty string`);
     } else if (ids.has(field.id)) {
-      errors.push(`${label} has duplicate input field: ${field.id}`);
+      errors.push(`${label2} has duplicate input field: ${field.id}`);
     } else {
       ids.add(field.id);
     }
@@ -17570,23 +18024,23 @@ function decisionInputErrors(schema, label) {
   }
   return errors;
 }
-function decisionScopeErrors(scope, label) {
+function decisionScopeErrors(scope, label2) {
   const errors = [];
-  if (!isRecord10(scope)) return [`${label} must be an object`];
+  if (!isRecord10(scope)) return [`${label2} must be an object`];
   const scopeKeys = /* @__PURE__ */ new Set(["artifacts", "evidence"]);
   const unknown = Object.keys(scope).find((key) => !scopeKeys.has(key));
-  if (unknown) errors.push(`${label} has unsupported field: ${unknown}`);
+  if (unknown) errors.push(`${label2} has unsupported field: ${unknown}`);
   let entryCount = 0;
   for (const kind of ["artifacts", "evidence"]) {
     const entries = scope[kind];
     if (entries === void 0) continue;
     if (!Array.isArray(entries)) {
-      errors.push(`${label}.${kind} must be an array`);
+      errors.push(`${label2}.${kind} must be an array`);
       continue;
     }
     const ids = /* @__PURE__ */ new Set();
     for (const [index, entry] of entries.entries()) {
-      const entryLabel = `${label}.${kind}[${index}]`;
+      const entryLabel = `${label2}.${kind}[${index}]`;
       if (!isRecord10(entry)) {
         errors.push(`${entryLabel} must be an object`);
         continue;
@@ -17600,7 +18054,7 @@ function decisionScopeErrors(scope, label) {
       if (typeof entry.id !== "string" || entry.id.length === 0) {
         errors.push(`${entryLabel}.id must be a non-empty string`);
       } else if (ids.has(entry.id)) {
-        errors.push(`${label}.${kind} has duplicate entry: ${entry.id}`);
+        errors.push(`${label2}.${kind} has duplicate entry: ${entry.id}`);
       } else {
         ids.add(entry.id);
       }
@@ -17611,14 +18065,14 @@ function decisionScopeErrors(scope, label) {
     }
   }
   if (entryCount > 64) {
-    errors.push(`${label} must not contain more than 64 entries`);
+    errors.push(`${label2} must not contain more than 64 entries`);
   }
   return errors;
 }
 function decisionErrors(decision, nodeId) {
-  const label = `Decision Node ${nodeId}`;
+  const label2 = `Decision Node ${nodeId}`;
   const errors = [];
-  if (!isRecord10(decision)) return [`${label} requires a decision definition`];
+  if (!isRecord10(decision)) return [`${label2} requires a decision definition`];
   const keys = /* @__PURE__ */ new Set([
     "id",
     "question",
@@ -17629,20 +18083,20 @@ function decisionErrors(decision, nodeId) {
     "scope"
   ]);
   const unknown = Object.keys(decision).find((key) => !keys.has(key));
-  if (unknown) errors.push(`${label} has unsupported field: ${unknown}`);
+  if (unknown) errors.push(`${label2} has unsupported field: ${unknown}`);
   if (typeof decision.id !== "string" || decision.id.length === 0) {
-    errors.push(`${label} id must be a non-empty string`);
+    errors.push(`${label2} id must be a non-empty string`);
   }
   if (typeof decision.question !== "string" || decision.question.length === 0) {
-    errors.push(`${label} question must be a non-empty string`);
+    errors.push(`${label2} question must be a non-empty string`);
   }
   if (!Array.isArray(decision.choices) || decision.choices.length === 0) {
-    errors.push(`${label} choices must be a non-empty array`);
+    errors.push(`${label2} choices must be a non-empty array`);
   } else {
     const choiceIds = /* @__PURE__ */ new Set();
     const targets = /* @__PURE__ */ new Set();
     for (const [index, choice] of decision.choices.entries()) {
-      const choiceLabel2 = `${label}.choices[${index}]`;
+      const choiceLabel2 = `${label2}.choices[${index}]`;
       if (!isRecord10(choice)) {
         errors.push(`${choiceLabel2} must be an object`);
         continue;
@@ -17666,7 +18120,7 @@ function decisionErrors(decision, nodeId) {
       if (typeof choice.id !== "string" || choice.id.length === 0) {
         errors.push(`${choiceLabel2}.id must be a non-empty string`);
       } else if (choiceIds.has(choice.id)) {
-        errors.push(`${label} has duplicate choice id: ${choice.id}`);
+        errors.push(`${label2} has duplicate choice id: ${choice.id}`);
       } else {
         choiceIds.add(choice.id);
       }
@@ -17687,7 +18141,7 @@ function decisionErrors(decision, nodeId) {
       if (target === void 0 || target === "") {
         errors.push(`${choiceLabel2} requires a transition target`);
       } else if (targets.has(target)) {
-        errors.push(`${label} has duplicate choice mapping to: ${target}`);
+        errors.push(`${label2} has duplicate choice mapping to: ${target}`);
       } else {
         targets.add(target);
       }
@@ -17708,18 +18162,18 @@ function decisionErrors(decision, nodeId) {
     }
   }
   if (decision.inputs !== void 0) {
-    errors.push(...decisionInputErrors(decision.inputs, `${label}.inputs`));
+    errors.push(...decisionInputErrors(decision.inputs, `${label2}.inputs`));
   }
   if (decision.rationale !== void 0) {
     if (!isRecord10(decision.rationale)) {
-      errors.push(`${label}.rationale must be an object`);
+      errors.push(`${label2}.rationale must be an object`);
     } else if (Object.keys(decision.rationale).some((key) => key !== "required") || decision.rationale.required !== void 0 && typeof decision.rationale.required !== "boolean") {
-      errors.push(`${label}.rationale.required must be a boolean`);
+      errors.push(`${label2}.rationale.required must be a boolean`);
     }
   }
   if (decision.reviewer !== void 0) {
     if (!isRecord10(decision.reviewer)) {
-      errors.push(`${label}.reviewer must be an object`);
+      errors.push(`${label2}.reviewer must be an object`);
     } else {
       const reviewerKeys = /* @__PURE__ */ new Set(["subjects", "authorities"]);
       const unknownReviewer = Object.keys(decision.reviewer).find(
@@ -17727,7 +18181,7 @@ function decisionErrors(decision, nodeId) {
       );
       if (unknownReviewer) {
         errors.push(
-          `${label}.reviewer has unsupported field: ${unknownReviewer}`
+          `${label2}.reviewer has unsupported field: ${unknownReviewer}`
         );
       }
       for (const key of ["subjects", "authorities"]) {
@@ -17737,16 +18191,16 @@ function decisionErrors(decision, nodeId) {
           (value) => typeof value !== "string" || value.length === 0
         )) {
           errors.push(
-            `${label}.reviewer.${key} must be a non-empty string array`
+            `${label2}.reviewer.${key} must be a non-empty string array`
           );
         } else if (new Set(values).size !== values.length) {
-          errors.push(`${label}.reviewer.${key} must not contain duplicates`);
+          errors.push(`${label2}.reviewer.${key} must not contain duplicates`);
         }
       }
     }
   }
   if (decision.scope !== void 0) {
-    errors.push(...decisionScopeErrors(decision.scope, `${label}.scope`));
+    errors.push(...decisionScopeErrors(decision.scope, `${label2}.scope`));
   }
   return errors;
 }
@@ -17794,7 +18248,7 @@ function evidenceDeclarations(protocol) {
     }))
   );
 }
-function resolveDeclaration(requested, declarations2, label) {
+function resolveDeclaration(requested, declarations2, label2) {
   const exact = declarations2.find(
     (declaration) => declaration.id === requested
   );
@@ -17804,9 +18258,9 @@ function resolveDeclaration(requested, declarations2, label) {
   );
   if (matches.length === 1) return matches[0];
   if (matches.length > 1) {
-    fail2(`${label} requires a schema-qualified id: ${requested}`);
+    fail2(`${label2} requires a schema-qualified id: ${requested}`);
   }
-  fail2(`${label} is not declared: ${requested}`);
+  fail2(`${label2} is not declared: ${requested}`);
 }
 function referenceKey(reference) {
   return `${reference.id}\0${reference.versionId}`;
@@ -18074,22 +18528,22 @@ function pendingReference(references, id) {
   }
   return matches[0];
 }
-function validateScopeList(references, pending, label) {
+function validateScopeList(references, pending, label2) {
   const keys = /* @__PURE__ */ new Set();
   for (const reference of references) {
-    if (!isRecord11(reference)) fail2(`${label} entries must be objects`);
+    if (!isRecord11(reference)) fail2(`${label2} entries must be objects`);
     const unknown = Object.keys(reference).find(
       (key2) => !["id", "required", "versionId", "contentHash", "producer"].includes(
         key2
       )
     );
-    if (unknown) fail2(`${label} has unsupported field: ${unknown}`);
+    if (unknown) fail2(`${label2} has unsupported field: ${unknown}`);
     if (typeof reference.id !== "string" || typeof reference.versionId !== "string" || typeof reference.contentHash !== "string" || !/^[a-f0-9]{64}$/u.test(reference.contentHash) || reference.required !== void 0 && typeof reference.required !== "boolean" || reference.producer !== void 0 && !isRecord11(reference.producer)) {
-      fail2(`${label} contains an invalid reference`);
+      fail2(`${label2} contains an invalid reference`);
     }
     const key = referenceKey(reference);
     if (keys.has(key))
-      fail2(`${label} contains a duplicate reference: ${reference.id}`);
+      fail2(`${label2} contains a duplicate reference: ${reference.id}`);
     keys.add(key);
     const expected = pendingReference(pending, reference.id);
     if (reference.required !== void 0 && reference.required !== expected.required) {
@@ -18337,19 +18791,19 @@ function compiledSkillIds(protocol, nodes) {
     ])
   ];
 }
-function bindingIsValid(binding2, nodeId, label) {
+function bindingIsValid(binding2, nodeId, label2) {
   if (!binding2 || typeof binding2 !== "object") {
-    throw new Error(`${nodeId}: ${label} must be an object`);
+    throw new Error(`${nodeId}: ${label2} must be an object`);
   }
   if (typeof binding2.skill !== "string" || binding2.skill.length === 0) {
-    throw new Error(`${nodeId}: ${label} requires a Skill`);
+    throw new Error(`${nodeId}: ${label2} requires a Skill`);
   }
 }
 function validateProtocolShape(protocol) {
   if (!protocol || typeof protocol !== "object") {
     throw new Error("Workflow Protocol must be an object");
   }
-  if (protocol.schemaVersion !== 1 || protocol.kind !== "workflow-kernel") {
+  if (![1, 2].includes(protocol.schemaVersion) || protocol.kind !== "workflow-kernel") {
     throw new Error("Unsupported Workflow Protocol");
   }
   if (typeof protocol.name !== "string" || protocol.name.length === 0) {
@@ -18369,7 +18823,7 @@ function validateProtocolShape(protocol) {
   }
   if (protocol.capabilities !== void 0) {
     if (!protocol.capabilities || protocol.capabilities.version !== 3 || !Array.isArray(protocol.capabilities.features) || protocol.capabilities.features.some(
-      (feature) => feature !== "conditional-routing" && feature !== "revisioned-attempts" && feature !== "decision-nodes" && feature !== "bounded-cycles" && feature !== "bounded-returns" && feature !== "versioned-artifacts"
+      (feature) => feature !== "conditional-routing" && feature !== "revisioned-attempts" && feature !== "decision-nodes" && feature !== "bounded-cycles" && feature !== "bounded-returns" && feature !== "verified-phase-handoffs" && feature !== "versioned-artifacts"
     ) || !protocol.capabilities.features.includes("conditional-routing") || !protocol.capabilities.features.includes("revisioned-attempts")) {
       throw new Error("Workflow Protocol capabilities are invalid");
     }
@@ -18856,6 +19310,7 @@ async function compileWorkflow(protocol) {
     )
   } : normalizedProtocol;
   validateProtocolShape(executableProtocol);
+  validatePhaseHandoffs(executableProtocol);
   validateWorkflowDecisionScopeDefinition(executableProtocol);
   const approvalProblems = approvalRequirementProblems(
     executableProtocol.nodes,
@@ -19184,7 +19639,7 @@ function boundWorkflowRunSnapshot(projection, continuation2) {
 
 // src/workflow-runtime/transition-journal.ts
 import { randomUUID as randomUUID5 } from "node:crypto";
-import path16 from "node:path";
+import path18 from "node:path";
 var WORKFLOW_TRANSITION_JOURNAL_PATH = ".badger/transition-journal.json";
 var WORKFLOW_TRANSITION_JOURNAL_SCHEMA_VERSION = 1;
 var WORKFLOW_TRANSITION_JOURNAL_MAX_RECORDS = 16;
@@ -19228,9 +19683,9 @@ var WorkflowTransitionJournalPendingError = class extends Error {
   journal;
 };
 var WorkflowTransitionRecordConflictError = class extends Error {
-  constructor(path24) {
-    super(`Workflow transition record changed before journaling: ${path24}`);
-    this.path = path24;
+  constructor(path26) {
+    super(`Workflow transition record changed before journaling: ${path26}`);
+    this.path = path26;
     this.name = "WorkflowTransitionRecordConflictError";
   }
   path;
@@ -19242,73 +19697,73 @@ var configuredFault2;
 function isRecord12(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function assertKnownFields7(value, keys, label) {
+function assertKnownFields7(value, keys, label2) {
   const unknown = Object.keys(value).find((key) => !keys.has(key));
-  if (unknown) throw new Error(`Invalid ${label}: unknown field ${unknown}`);
+  if (unknown) throw new Error(`Invalid ${label2}: unknown field ${unknown}`);
 }
-function requiredText3(value, key, label) {
+function requiredText3(value, key, label2) {
   if (typeof value !== "string" || value.length === 0 || value.length > MAX_IDENTIFIER_LENGTH2 || /[\u0000\r\n]/u.test(value)) {
-    throw new Error(`Invalid ${label}: ${key} must be a bounded string`);
+    throw new Error(`Invalid ${label2}: ${key} must be a bounded string`);
   }
   return value;
 }
-function timestamp3(value, key, label) {
-  const result = requiredText3(value, key, label);
+function timestamp3(value, key, label2) {
+  const result = requiredText3(value, key, label2);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(result)) {
-    throw new Error(`Invalid ${label}: ${key} must be an ISO timestamp`);
+    throw new Error(`Invalid ${label2}: ${key} must be an ISO timestamp`);
   }
   return result;
 }
-function nonNegativeInteger7(value, key, label) {
+function nonNegativeInteger7(value, key, label2) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`Invalid ${label}: ${key} must be a non-negative integer`);
+    throw new Error(`Invalid ${label2}: ${key} must be a non-negative integer`);
   }
   return value;
 }
-function hash2(value, key, label) {
-  const result = requiredText3(value, key, label);
+function hash2(value, key, label2) {
+  const result = requiredText3(value, key, label2);
   if (!/^[a-f0-9]{64}$/u.test(result)) {
-    throw new Error(`Invalid ${label}: ${key} must be a SHA-256 hash`);
+    throw new Error(`Invalid ${label2}: ${key} must be a SHA-256 hash`);
   }
   return result;
 }
-function uuid(value, key, label) {
-  const result = requiredText3(value, key, label);
+function uuid(value, key, label2) {
+  const result = requiredText3(value, key, label2);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
     result
   )) {
-    throw new Error(`Invalid ${label}: ${key} is invalid`);
+    throw new Error(`Invalid ${label2}: ${key} is invalid`);
   }
   return result;
 }
-function nullableActionId(value, key, label) {
-  return value === null ? null : requiredText3(value, key, label);
+function nullableActionId(value, key, label2) {
+  return value === null ? null : requiredText3(value, key, label2);
 }
-function parseMaterialIdentity2(value, key, label) {
+function parseMaterialIdentity2(value, key, label2) {
   if (!isRecord12(value))
-    throw new Error(`Invalid ${label}: ${key} must be an object`);
+    throw new Error(`Invalid ${label2}: ${key} must be an object`);
   assertKnownFields7(
     value,
     /* @__PURE__ */ new Set(["exists", "bytes", "sha256"]),
-    `${label}.${key}`
+    `${label2}.${key}`
   );
   if (typeof value.exists !== "boolean") {
-    throw new Error(`Invalid ${label}: ${key}.exists must be a boolean`);
+    throw new Error(`Invalid ${label2}: ${key}.exists must be a boolean`);
   }
-  const bytes = nonNegativeInteger7(value.bytes, `${key}.bytes`, label);
-  const digest = value.sha256 === null ? null : hash2(value.sha256, `${key}.sha256`, label);
+  const bytes = nonNegativeInteger7(value.bytes, `${key}.bytes`, label2);
+  const digest = value.sha256 === null ? null : hash2(value.sha256, `${key}.sha256`, label2);
   if (!value.exists && (bytes !== 0 || digest !== null) || value.exists && (bytes < 1 || digest === null)) {
-    throw new Error(`Invalid ${label}: ${key} identity is inconsistent`);
+    throw new Error(`Invalid ${label2}: ${key} identity is inconsistent`);
   }
   return { exists: value.exists, bytes, sha256: digest };
 }
-function parseMaterial(value, key, label, maxBytes) {
+function parseMaterial(value, key, label2, maxBytes) {
   if (!isRecord12(value))
-    throw new Error(`Invalid ${label}: ${key} must be an object`);
+    throw new Error(`Invalid ${label2}: ${key} must be an object`);
   assertKnownFields7(
     value,
     /* @__PURE__ */ new Set(["content", "exists", "bytes", "sha256"]),
-    `${label}.${key}`
+    `${label2}.${key}`
   );
   const identity = parseMaterialIdentity2(
     {
@@ -19317,20 +19772,20 @@ function parseMaterial(value, key, label, maxBytes) {
       sha256: value.sha256
     },
     key,
-    label
+    label2
   );
   if (identity.exists !== (value.content !== null)) {
-    throw new Error(`Invalid ${label}: ${key}.content does not match exists`);
+    throw new Error(`Invalid ${label2}: ${key}.content does not match exists`);
   }
   if (identity.exists && typeof value.content !== "string") {
-    throw new Error(`Invalid ${label}: ${key}.content must be a string`);
+    throw new Error(`Invalid ${label2}: ${key}.content must be a string`);
   }
   if (!identity.exists && value.content !== null) {
-    throw new Error(`Invalid ${label}: ${key}.content must be null`);
+    throw new Error(`Invalid ${label2}: ${key}.content must be null`);
   }
   const content = value.content;
   if (content !== null && (Buffer.byteLength(content, "utf8") !== identity.bytes || Buffer.byteLength(content, "utf8") > maxBytes || sha256(content) !== identity.sha256)) {
-    throw new Error(`Invalid ${label}: ${key} content identity is invalid`);
+    throw new Error(`Invalid ${label2}: ${key} content identity is invalid`);
   }
   return { ...identity, content };
 }
@@ -19351,57 +19806,57 @@ function orderOf(record) {
   const rank = record.kind === "other" ? RECORD_ORDER.length : RECORD_ORDER.indexOf(record.kind);
   return `${String(rank).padStart(2, "0")}\0${record.path}`;
 }
-function assertSafeRecordPath(value, label) {
+function assertSafeRecordPath(value, label2) {
   const normalized = typeof value === "string" ? value.replaceAll("\\", "/") : "";
-  if (normalized.length === 0 || normalized.length > MAX_IDENTIFIER_LENGTH2 || path16.posix.isAbsolute(normalized) || path16.win32.isAbsolute(String(value)) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(String(value)) || normalized.split("/").some(
+  if (normalized.length === 0 || normalized.length > MAX_IDENTIFIER_LENGTH2 || path18.posix.isAbsolute(normalized) || path18.win32.isAbsolute(String(value)) || /^(?:[A-Za-z]:|[\\/]|~)/u.test(String(value)) || normalized.split("/").some(
     (segment) => segment.length === 0 || segment === "." || segment === ".."
   )) {
-    throw new Error(`Invalid ${label}: path must stay inside the Run root`);
+    throw new Error(`Invalid ${label2}: path must stay inside the Run root`);
   }
   if (normalized === WORKFLOW_TRANSITION_JOURNAL_PATH) {
-    throw new Error(`Invalid ${label}: journal cannot contain itself`);
+    throw new Error(`Invalid ${label2}: journal cannot contain itself`);
   }
   return normalized;
 }
-function parseRevisionIdentity(value, key, label) {
+function parseRevisionIdentity(value, key, label2) {
   if (!isRecord12(value))
-    throw new Error(`Invalid ${label}: ${key} must be an object`);
+    throw new Error(`Invalid ${label2}: ${key} must be an object`);
   assertKnownFields7(
     value,
     /* @__PURE__ */ new Set(["revision", "actionId"]),
-    `${label}.${key}`
+    `${label2}.${key}`
   );
   return {
-    revision: nonNegativeInteger7(value.revision, `${key}.revision`, label),
-    actionId: nullableActionId(value.actionId, `${key}.actionId`, label)
+    revision: nonNegativeInteger7(value.revision, `${key}.revision`, label2),
+    actionId: nullableActionId(value.actionId, `${key}.actionId`, label2)
   };
 }
 function parseRecoveryEvent(value) {
-  const label = "Workflow transition journal recovery event";
-  if (!isRecord12(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow transition journal recovery event";
+  if (!isRecord12(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields7(
     value,
     /* @__PURE__ */ new Set(["sequence", "timestamp", "type", "runId", "data"]),
-    label
+    label2
   );
   if (value.type !== "recovery_reconciled") {
-    throw new Error(`Invalid ${label}: type is invalid`);
+    throw new Error(`Invalid ${label2}: type is invalid`);
   }
   if (!isRecord12(value.data))
-    throw new Error(`Invalid ${label}: data must be an object`);
-  const sequence = nonNegativeInteger7(value.sequence, "sequence", label);
-  if (sequence < 1) throw new Error(`Invalid ${label}: sequence is invalid`);
+    throw new Error(`Invalid ${label2}: data must be an object`);
+  const sequence = nonNegativeInteger7(value.sequence, "sequence", label2);
+  if (sequence < 1) throw new Error(`Invalid ${label2}: sequence is invalid`);
   return {
     sequence,
-    timestamp: timestamp3(value.timestamp, "timestamp", label),
+    timestamp: timestamp3(value.timestamp, "timestamp", label2),
     type: "recovery_reconciled",
-    runId: requiredText3(value.runId, "runId", label),
+    runId: requiredText3(value.runId, "runId", label2),
     data: value.data
   };
 }
 function parseCommitEvidence(value) {
-  const label = "Workflow transition commit evidence";
-  if (!isRecord12(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow transition commit evidence";
+  if (!isRecord12(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields7(
     value,
     /* @__PURE__ */ new Set([
@@ -19414,41 +19869,41 @@ function parseCommitEvidence(value) {
       "recovered",
       "committedAt"
     ]),
-    label
+    label2
   );
   if (value.kind !== "workflow-transition-commit") {
-    throw new Error(`Invalid ${label}: kind is invalid`);
+    throw new Error(`Invalid ${label2}: kind is invalid`);
   }
   if (!TRANSITION_OPERATION_IDS.includes(
     value.operation
   )) {
-    throw new Error(`Invalid ${label}: operation is invalid`);
+    throw new Error(`Invalid ${label2}: operation is invalid`);
   }
   if (typeof value.recovered !== "boolean") {
-    throw new Error(`Invalid ${label}: recovered is invalid`);
+    throw new Error(`Invalid ${label2}: recovered is invalid`);
   }
   return {
     kind: "workflow-transition-commit",
-    journalId: uuid(value.journalId, "journalId", label),
+    journalId: uuid(value.journalId, "journalId", label2),
     operation: value.operation,
-    runId: requiredText3(value.runId, "runId", label),
+    runId: requiredText3(value.runId, "runId", label2),
     previousRevision: nonNegativeInteger7(
       value.previousRevision,
       "previousRevision",
-      label
+      label2
     ),
     intendedRevision: nonNegativeInteger7(
       value.intendedRevision,
       "intendedRevision",
-      label
+      label2
     ),
     recovered: value.recovered,
-    committedAt: timestamp3(value.committedAt, "committedAt", label)
+    committedAt: timestamp3(value.committedAt, "committedAt", label2)
   };
 }
 function parseRecovery(value, maxBytes) {
-  const label = "Workflow transition journal recovery";
-  if (!isRecord12(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow transition journal recovery";
+  if (!isRecord12(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields7(
     value,
     /* @__PURE__ */ new Set([
@@ -19458,29 +19913,29 @@ function parseRecovery(value, maxBytes) {
       "event",
       "intendedTrajectory"
     ]),
-    label
+    label2
   );
   if (value.status !== "prepared" && value.status !== "recorded") {
-    throw new Error(`Invalid ${label}: status is invalid`);
+    throw new Error(`Invalid ${label2}: status is invalid`);
   }
   return {
     status: value.status,
-    crashBoundary: requiredText3(value.crashBoundary, "crashBoundary", label),
+    crashBoundary: requiredText3(value.crashBoundary, "crashBoundary", label2),
     trajectoryPath: assertSafeRecordPath(
       value.trajectoryPath,
-      `${label} trajectory`
+      `${label2} trajectory`
     ),
     event: parseRecoveryEvent(value.event),
     intendedTrajectory: parseMaterialIdentity2(
       value.intendedTrajectory,
       "intendedTrajectory",
-      label
+      label2
     )
   };
 }
 function parseWorkflowTransitionJournal(value, maxBytes = WORKFLOW_DURABILITY_MAX_RECORD_BYTES) {
-  const label = "Workflow transition journal";
-  if (!isRecord12(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow transition journal";
+  if (!isRecord12(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields7(
     value,
     /* @__PURE__ */ new Set([
@@ -19500,91 +19955,91 @@ function parseWorkflowTransitionJournal(value, maxBytes = WORKFLOW_DURABILITY_MA
       "commitEvidence",
       "recovery"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_TRANSITION_JOURNAL_SCHEMA_VERSION || value.kind !== "workflow-transition-journal") {
-    throw new Error(`Invalid ${label}: schema identity is invalid`);
+    throw new Error(`Invalid ${label2}: schema identity is invalid`);
   }
   if (value.status !== "prepared" && value.status !== "committed") {
-    throw new Error(`Invalid ${label}: status is invalid`);
+    throw new Error(`Invalid ${label2}: status is invalid`);
   }
   if (!TRANSITION_OPERATION_IDS.includes(
     value.operation
   )) {
-    throw new Error(`Invalid ${label}: operation is invalid`);
+    throw new Error(`Invalid ${label2}: operation is invalid`);
   }
   if (!Array.isArray(value.records) || value.records.length === 0 || value.records.length > WORKFLOW_TRANSITION_JOURNAL_MAX_RECORDS) {
-    throw new Error(`Invalid ${label}: records are outside the allowed bound`);
+    throw new Error(`Invalid ${label2}: records are outside the allowed bound`);
   }
   const records = [];
   const paths = /* @__PURE__ */ new Set();
   for (const [index, entry] of value.records.entries()) {
     if (!isRecord12(entry))
-      throw new Error(`Invalid ${label}: records[${index}] must be an object`);
+      throw new Error(`Invalid ${label2}: records[${index}] must be an object`);
     assertKnownFields7(
       entry,
       /* @__PURE__ */ new Set(["path", "kind", "previous", "intended"]),
-      `${label} record`
+      `${label2} record`
     );
-    const recordPath = assertSafeRecordPath(entry.path, `${label} record`);
+    const recordPath = assertSafeRecordPath(entry.path, `${label2} record`);
     if (paths.has(recordPath))
-      throw new Error(`Invalid ${label}: duplicate record path ${recordPath}`);
+      throw new Error(`Invalid ${label2}: duplicate record path ${recordPath}`);
     paths.add(recordPath);
     const kind = entry.kind;
     if (kind !== "state" && kind !== "pending" && kind !== "artifacts" && kind !== "verification-receipt" && kind !== "trajectory" && kind !== "revision-claim" && kind !== "other") {
-      throw new Error(`Invalid ${label}: record kind is invalid`);
+      throw new Error(`Invalid ${label2}: record kind is invalid`);
     }
     if (kind !== recordKind(recordPath)) {
-      throw new Error(`Invalid ${label}: record kind does not match path`);
+      throw new Error(`Invalid ${label2}: record kind does not match path`);
     }
     records.push({
       path: recordPath,
       kind,
-      previous: parseMaterial(entry.previous, "previous", label, maxBytes),
-      intended: parseMaterial(entry.intended, "intended", label, maxBytes)
+      previous: parseMaterial(entry.previous, "previous", label2, maxBytes),
+      intended: parseMaterial(entry.intended, "intended", label2, maxBytes)
     });
   }
   if (records.map(orderOf).some((entry, index, values) => index > 0 && entry <= values[index - 1])) {
-    throw new Error(`Invalid ${label}: records are not in deterministic order`);
+    throw new Error(`Invalid ${label2}: records are not in deterministic order`);
   }
   const execution = parseExecutionIdentity(value.execution);
-  const previous = parseRevisionIdentity(value.previous, "previous", label);
-  const intended = parseRevisionIdentity(value.intended, "intended", label);
+  const previous = parseRevisionIdentity(value.previous, "previous", label2);
+  const intended = parseRevisionIdentity(value.intended, "intended", label2);
   const revisionIncrement = value.operation === "workflow.submit" ? 1 : 0;
   if (intended.revision !== previous.revision + revisionIncrement) {
-    throw new Error(`Invalid ${label}: revisions are inconsistent`);
+    throw new Error(`Invalid ${label2}: revisions are inconsistent`);
   }
-  const committedAt = value.committedAt === void 0 ? void 0 : timestamp3(value.committedAt, "committedAt", label);
+  const committedAt = value.committedAt === void 0 ? void 0 : timestamp3(value.committedAt, "committedAt", label2);
   const commitEvidence = value.commitEvidence === void 0 ? void 0 : parseCommitEvidence(value.commitEvidence);
   if (value.status === "committed" !== (committedAt !== void 0 && commitEvidence !== void 0)) {
-    throw new Error(`Invalid ${label}: commit evidence does not match status`);
+    throw new Error(`Invalid ${label2}: commit evidence does not match status`);
   }
   if (commitEvidence && (commitEvidence.journalId !== value.journalId || commitEvidence.runId !== value.runId || commitEvidence.operation !== value.operation || commitEvidence.previousRevision !== previous.revision || commitEvidence.intendedRevision !== intended.revision || commitEvidence.committedAt !== committedAt)) {
-    throw new Error(`Invalid ${label}: commit evidence identity is invalid`);
+    throw new Error(`Invalid ${label2}: commit evidence identity is invalid`);
   }
   const recovery = value.recovery === void 0 ? void 0 : parseRecovery(value.recovery, maxBytes);
   if (recovery && recovery.event.runId !== value.runId) {
-    throw new Error(`Invalid ${label}: recovery event Run identity is invalid`);
+    throw new Error(`Invalid ${label2}: recovery event Run identity is invalid`);
   }
   if (value.status === "committed" && recovery?.status !== "recorded" && recovery !== void 0) {
     throw new Error(
-      `Invalid ${label}: committed recovery evidence is incomplete`
+      `Invalid ${label2}: committed recovery evidence is incomplete`
     );
   }
   const journal = {
     schemaVersion: 1,
     kind: "workflow-transition-journal",
     status: value.status,
-    journalId: uuid(value.journalId, "journalId", label),
+    journalId: uuid(value.journalId, "journalId", label2),
     operation: value.operation,
-    runId: requiredText3(value.runId, "runId", label),
+    runId: requiredText3(value.runId, "runId", label2),
     execution,
     previous,
     intended,
     records,
-    createdAt: timestamp3(value.createdAt, "createdAt", label),
+    createdAt: timestamp3(value.createdAt, "createdAt", label2),
     ...value.lastBoundary === void 0 ? {} : {
-      lastBoundary: requiredText3(value.lastBoundary, "lastBoundary", label)
+      lastBoundary: requiredText3(value.lastBoundary, "lastBoundary", label2)
     },
     ...committedAt ? { committedAt } : {},
     ...commitEvidence ? { commitEvidence } : {},
@@ -19674,31 +20129,31 @@ function validateJournalPendingIdentity(journal) {
     [stateRecord2.previous.content, "previous"],
     [stateRecord2.intended.content, "intended"]
   ];
-  for (const [content, label] of states) {
+  for (const [content, label2] of states) {
     if (content === null) continue;
     const state = parseRunStateValue(JSON.parse(content));
     const pendingRecord = journal.records.find(
       (candidate) => candidate.path === state.pendingRef
     );
     if (state.pending === null) {
-      if (pendingRecord?.[label].content !== null) {
+      if (pendingRecord?.[label2].content !== null) {
         throw new Error(
-          `Workflow transition journal ${label} pending identity is invalid`
+          `Workflow transition journal ${label2} pending identity is invalid`
         );
       }
       continue;
     }
-    if (!pendingRecord || pendingRecord[label].content === null) {
+    if (!pendingRecord || pendingRecord[label2].content === null) {
       throw new Error(
-        `Workflow transition journal ${label} pending action is missing`
+        `Workflow transition journal ${label2} pending action is missing`
       );
     }
     const action = parsePendingActionValue(
-      JSON.parse(pendingRecord[label].content)
+      JSON.parse(pendingRecord[label2].content)
     );
     if (action.id !== state.pending) {
       throw new Error(
-        `Workflow transition journal ${label} pending action identity is invalid`
+        `Workflow transition journal ${label2} pending action identity is invalid`
       );
     }
   }
@@ -20019,8 +20474,8 @@ var WorkflowTransitionImpl = class {
   baseline = /* @__PURE__ */ new Map();
   committing = false;
   committed = false;
-  async read(relativePath2, maxBytes, label) {
-    const normalized = assertSafeRecordPath(relativePath2, label);
+  async read(relativePath2, maxBytes, label2) {
+    const normalized = assertSafeRecordPath(relativePath2, label2);
     if (this.staged.has(normalized)) return this.staged.get(normalized) ?? null;
     if (!this.baseline.has(normalized)) {
       this.baseline.set(
@@ -20029,26 +20484,26 @@ var WorkflowTransitionImpl = class {
           this.input.runRoot,
           normalized,
           maxBytes,
-          label
+          label2
         )
       );
     }
     return this.baseline.get(normalized) ?? null;
   }
-  async write(relativePath2, content, maxBytes, label) {
-    const normalized = assertSafeRecordPath(relativePath2, label);
+  async write(relativePath2, content, maxBytes, label2) {
+    const normalized = assertSafeRecordPath(relativePath2, label2);
     if (Buffer.byteLength(content, "utf8") > maxBytes) {
-      throw new Error(`${label} exceeds ${maxBytes} bytes`);
+      throw new Error(`${label2} exceeds ${maxBytes} bytes`);
     }
-    await this.read(normalized, maxBytes, label);
+    await this.read(normalized, maxBytes, label2);
     this.staged.set(normalized, content);
   }
-  async remove(relativePath2, label) {
-    const normalized = assertSafeRecordPath(relativePath2, label);
+  async remove(relativePath2, label2) {
+    const normalized = assertSafeRecordPath(relativePath2, label2);
     await this.read(
       normalized,
       recordMaxBytes(this.input.profile, recordKind(normalized)),
-      label
+      label2
     );
     this.staged.set(normalized, null);
     return this.baseline.get(normalized) !== null;
@@ -20391,9 +20846,9 @@ async function recoverWorkflowTransition(runRoot, profile) {
 
 // src/workflow-runtime/run-lock.ts
 import { randomUUID as randomUUID6 } from "node:crypto";
-import { promises as fs12 } from "node:fs";
+import { promises as fs13 } from "node:fs";
 import os2 from "node:os";
-import path17 from "node:path";
+import path19 from "node:path";
 var WORKFLOW_RUN_LOCK_PATH = ".badger/run-lock.json";
 var WORKFLOW_RUN_LOCK_RECOVERY_PATH = ".badger/run-lock-recovery.jsonl";
 var WORKFLOW_RUN_LOCK_QUARANTINE_DIRECTORY = ".badger/run-lock-quarantine";
@@ -20426,33 +20881,33 @@ async function invokeConfiguredFault2(boundary) {
 function isRecord13(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function assertKnownFields8(value, keys, label) {
+function assertKnownFields8(value, keys, label2) {
   const unknown = Object.keys(value).find((key) => !keys.has(key));
-  if (unknown) throw new Error(`${label} has unknown field: ${unknown}`);
+  if (unknown) throw new Error(`${label2} has unknown field: ${unknown}`);
 }
-function boundedText4(value, key, label) {
+function boundedText4(value, key, label2) {
   if (typeof value !== "string" || value.length === 0 || value.length > MAX_LOCK_TEXT_LENGTH || /[\u0000\r\n]/u.test(value)) {
-    throw new Error(`${label} ${key} must be a bounded string`);
+    throw new Error(`${label2} ${key} must be a bounded string`);
   }
   return value;
 }
-function timestamp4(value, key, label) {
-  const result = boundedText4(value, key, label);
+function timestamp4(value, key, label2) {
+  const result = boundedText4(value, key, label2);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(result)) {
-    throw new Error(`${label} ${key} must be an ISO timestamp`);
+    throw new Error(`${label2} ${key} must be an ISO timestamp`);
   }
   return result;
 }
-function parseHostId(value, label) {
+function parseHostId(value, label2) {
   if (value === void 0 || value === null) return value;
   if (typeof value !== "string" || !/^[a-f0-9]{64}$/u.test(value)) {
-    throw new Error(`${label} hostId is invalid`);
+    throw new Error(`${label2} hostId is invalid`);
   }
   return value;
 }
 function parseWorkflowRunLockRecord(value) {
-  const label = "Workflow Run lock";
-  if (!isRecord13(value)) throw new Error(`${label} must be an object`);
+  const label2 = "Workflow Run lock";
+  if (!isRecord13(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields8(
     value,
     /* @__PURE__ */ new Set([
@@ -20465,37 +20920,37 @@ function parseWorkflowRunLockRecord(value) {
       "createdAt",
       "operation"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_RUN_LOCK_SCHEMA_VERSION || value.kind !== "workflow-run-lock") {
-    throw new Error(`${label} schema identity is invalid`);
+    throw new Error(`${label2} schema identity is invalid`);
   }
-  const ownerToken = boundedText4(value.ownerToken, "ownerToken", label);
+  const ownerToken = boundedText4(value.ownerToken, "ownerToken", label2);
   if (!UUID_PATTERN.test(ownerToken)) {
-    throw new Error(`${label} ownerToken is invalid`);
+    throw new Error(`${label2} ownerToken is invalid`);
   }
   if (typeof value.pid !== "number" || !Number.isSafeInteger(value.pid) || value.pid < 1) {
-    throw new Error(`${label} pid is invalid`);
+    throw new Error(`${label2} pid is invalid`);
   }
-  const operation2 = boundedText4(value.operation, "operation", label);
+  const operation2 = boundedText4(value.operation, "operation", label2);
   if (!LOCK_OPERATIONS.includes(operation2)) {
-    throw new Error(`${label} operation is invalid`);
+    throw new Error(`${label2} operation is invalid`);
   }
-  const hostId = parseHostId(value.hostId, label);
+  const hostId = parseHostId(value.hostId, label2);
   return {
     schemaVersion: WORKFLOW_RUN_LOCK_SCHEMA_VERSION,
     kind: "workflow-run-lock",
     ownerToken,
     pid: value.pid,
-    hostname: boundedText4(value.hostname, "hostname", label),
+    hostname: boundedText4(value.hostname, "hostname", label2),
     ...hostId === void 0 ? {} : { hostId },
-    createdAt: timestamp4(value.createdAt, "createdAt", label),
+    createdAt: timestamp4(value.createdAt, "createdAt", label2),
     operation: operation2
   };
 }
 function parseWorkflowRunLockTakeoverEvidence(value) {
-  const label = "Workflow Run lock takeover evidence";
-  if (!isRecord13(value)) throw new Error(`${label} must be an object`);
+  const label2 = "Workflow Run lock takeover evidence";
+  if (!isRecord13(value)) throw new Error(`${label2} must be an object`);
   assertKnownFields8(
     value,
     /* @__PURE__ */ new Set([
@@ -20510,46 +20965,46 @@ function parseWorkflowRunLockTakeoverEvidence(value) {
       "quarantinePath",
       "recordedAt"
     ]),
-    label
+    label2
   );
-  const ownerToken = boundedText4(value.ownerToken, "ownerToken", label);
+  const ownerToken = boundedText4(value.ownerToken, "ownerToken", label2);
   if (!UUID_PATTERN.test(ownerToken)) {
-    throw new Error(`${label} ownerToken is invalid`);
+    throw new Error(`${label2} ownerToken is invalid`);
   }
   if (value.schemaVersion !== WORKFLOW_RUN_LOCK_SCHEMA_VERSION || value.kind !== LOCK_TAKEOVER_KIND || value.operation !== "workflow.recover") {
-    throw new Error(`${label} schema identity is invalid`);
+    throw new Error(`${label2} schema identity is invalid`);
   }
   if (typeof value.pid !== "number" || !Number.isSafeInteger(value.pid) || value.pid < 1) {
-    throw new Error(`${label} pid is invalid`);
+    throw new Error(`${label2} pid is invalid`);
   }
   const ownerOperation = boundedText4(
     value.ownerOperation,
     "ownerOperation",
-    label
+    label2
   );
   if (!LOCK_OPERATIONS.includes(ownerOperation)) {
-    throw new Error(`${label} ownerOperation is invalid`);
+    throw new Error(`${label2} ownerOperation is invalid`);
   }
   const quarantinePath = boundedText4(
     value.quarantinePath,
     "quarantinePath",
-    label
+    label2
   );
   if (quarantinePath !== WORKFLOW_RUN_LOCK_QUARANTINE_DIRECTORY && !quarantinePath.startsWith(`${WORKFLOW_RUN_LOCK_QUARANTINE_DIRECTORY}/`)) {
-    throw new Error(`${label} quarantinePath is invalid`);
+    throw new Error(`${label2} quarantinePath is invalid`);
   }
-  const hostId = parseHostId(value.hostId, label);
+  const hostId = parseHostId(value.hostId, label2);
   return {
     schemaVersion: WORKFLOW_RUN_LOCK_SCHEMA_VERSION,
     kind: LOCK_TAKEOVER_KIND,
     ownerToken,
     pid: value.pid,
-    hostname: boundedText4(value.hostname, "hostname", label),
+    hostname: boundedText4(value.hostname, "hostname", label2),
     ...hostId === void 0 ? {} : { hostId },
     ownerOperation,
     operation: "workflow.recover",
     quarantinePath,
-    recordedAt: timestamp4(value.recordedAt, "recordedAt", label)
+    recordedAt: timestamp4(value.recordedAt, "recordedAt", label2)
   };
 }
 function identityOf3(stat) {
@@ -20602,9 +21057,9 @@ function validateMaxBytes(value) {
   return value;
 }
 async function readSnapshot2(runRoot, relativePath2 = WORKFLOW_RUN_LOCK_PATH, maxBytes = WORKFLOW_RUN_LOCK_MAX_BYTES) {
-  const label = relativePath2 === WORKFLOW_RUN_LOCK_PATH ? "Workflow Run lock" : "Workflow Run lock quarantine";
+  const label2 = relativePath2 === WORKFLOW_RUN_LOCK_PATH ? "Workflow Run lock" : "Workflow Run lock quarantine";
   const inspection = await inspectProtectedProjectPath(runRoot, relativePath2, {
-    label,
+    label: label2,
     expected: "file"
   });
   if (!inspection.exists) return null;
@@ -20613,7 +21068,7 @@ async function readSnapshot2(runRoot, relativePath2 = WORKFLOW_RUN_LOCK_PATH, ma
       runRoot,
       relativePath2,
       validateMaxBytes(maxBytes),
-      { label }
+      { label: label2 }
     );
     const owner = parseWorkflowRunLockRecord(JSON.parse(decode(result.bytes)));
     return {
@@ -20825,7 +21280,7 @@ async function takeOverStaleLock(runRoot, expected, maxBytes) {
     return { status: "changed", diagnosis: verifiedDiagnosis };
   }
   try {
-    await fs12.rename(verified.file, quarantine.target);
+    await fs13.rename(verified.file, quarantine.target);
   } catch (error) {
     if (error.code === "ENOENT") {
       return { status: "missing" };
@@ -20851,7 +21306,7 @@ async function takeOverStaleLock(runRoot, expected, maxBytes) {
         { label: "Workflow Run lock quarantine", expected: "file" }
       );
       if (!source.exists && quarantined.exists) {
-        await fs12.rename(quarantined.target, source.target);
+        await fs13.rename(quarantined.target, source.target);
       }
     } catch {
       return {
@@ -20913,7 +21368,7 @@ async function releaseLock(runRoot, handle) {
   }
   try {
     await removeContainedFile(current.file, {
-      containedRoot: path17.resolve(runRoot),
+      containedRoot: path19.resolve(runRoot),
       beforeRemove: async () => {
         const latest = await readSnapshot2(runRoot, WORKFLOW_RUN_LOCK_PATH);
         if (!latest || latest.owner.ownerToken !== handle.owner.ownerToken || !sameLockVersion(latest.identity, handle.identity)) {
@@ -21096,8 +21551,8 @@ async function recordWorkflowRunLockTakeover(runRoot, evidence, maxBytes = WORKF
 
 // src/workflow-runtime/checkpoints.ts
 import { randomUUID as randomUUID7 } from "node:crypto";
-import { promises as fs13 } from "node:fs";
-import path18 from "node:path";
+import { promises as fs14 } from "node:fs";
+import path20 from "node:path";
 var WORKFLOW_CHECKPOINT_DIRECTORY = ".badger/checkpoints";
 var WORKFLOW_CHECKPOINT_INDEX_PATH = ".badger/checkpoints/index.json";
 var WORKFLOW_CHECKPOINT_MANIFEST_DIRECTORY = ".badger/checkpoints/manifests";
@@ -21131,47 +21586,47 @@ var configuredFault4;
 function isRecord14(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function assertKnownFields9(value, keys, label) {
+function assertKnownFields9(value, keys, label2) {
   const unknown = Object.keys(value).find((key) => !keys.has(key));
-  if (unknown) throw new Error(`Invalid ${label}: unknown field ${unknown}`);
+  if (unknown) throw new Error(`Invalid ${label2}: unknown field ${unknown}`);
 }
-function boundedText5(value, key, label) {
+function boundedText5(value, key, label2) {
   if (typeof value !== "string" || value.length === 0 || value.length > MAX_IDENTIFIER_LENGTH3 || /[\u0000\r\n]/u.test(value)) {
-    throw new Error(`Invalid ${label}: ${key} must be a bounded string`);
+    throw new Error(`Invalid ${label2}: ${key} must be a bounded string`);
   }
   return value;
 }
-function timestamp5(value, key, label) {
-  const result = boundedText5(value, key, label);
+function timestamp5(value, key, label2) {
+  const result = boundedText5(value, key, label2);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(result)) {
-    throw new Error(`Invalid ${label}: ${key} must be an ISO timestamp`);
+    throw new Error(`Invalid ${label2}: ${key} must be an ISO timestamp`);
   }
   return result;
 }
-function nonNegativeInteger8(value, key, label) {
+function nonNegativeInteger8(value, key, label2) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`Invalid ${label}: ${key} must be a non-negative integer`);
+    throw new Error(`Invalid ${label2}: ${key} must be a non-negative integer`);
   }
   return value;
 }
-function positiveInteger2(value, key, label) {
-  const result = nonNegativeInteger8(value, key, label);
-  if (result < 1) throw new Error(`Invalid ${label}: ${key} must be positive`);
+function positiveInteger2(value, key, label2) {
+  const result = nonNegativeInteger8(value, key, label2);
+  if (result < 1) throw new Error(`Invalid ${label2}: ${key} must be positive`);
   return result;
 }
-function hash3(value, key, label) {
-  const result = boundedText5(value, key, label);
+function hash3(value, key, label2) {
+  const result = boundedText5(value, key, label2);
   if (!HASH_PATTERN5.test(result)) {
-    throw new Error(`Invalid ${label}: ${key} must be a SHA-256 hash`);
+    throw new Error(`Invalid ${label2}: ${key} must be a SHA-256 hash`);
   }
   return result;
 }
-function nullableHash3(value, key, label) {
-  return value === null ? null : hash3(value, key, label);
+function nullableHash3(value, key, label2) {
+  return value === null ? null : hash3(value, key, label2);
 }
-function safePath(value, key, label) {
-  const result = boundedText5(value, key, label);
-  return normalizeWorkflowRelativePath(result, `${label}: ${key}`);
+function safePath(value, key, label2) {
+  const result = boundedText5(value, key, label2);
+  return normalizeWorkflowRelativePath(result, `${label2}: ${key}`);
 }
 function canonical(value) {
   return `${JSON.stringify(stableValue(value), null, 2)}
@@ -21247,8 +21702,8 @@ function maxBytesForPath(profile, relativePath2) {
   if (relativePath2 === ARTIFACTS_PATH) return profile.bounds.artifactsBytes;
   return Math.max(profile.bounds.runStateBytes, profile.bounds.artifactsBytes);
 }
-function parseExecutionIdentity2(value, label) {
-  if (!isRecord14(value)) throw new Error(`Invalid ${label}: must be an object`);
+function parseExecutionIdentity2(value, label2) {
+  if (!isRecord14(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set([
@@ -21261,31 +21716,31 @@ function parseExecutionIdentity2(value, label) {
       "findingCatalogVersion",
       "durabilityProfile"
     ]),
-    label
+    label2
   );
   if (!value.nodeToStep || typeof value.nodeToStep !== "object" || Array.isArray(value.nodeToStep)) {
-    throw new Error(`Invalid ${label}: nodeToStep is invalid`);
+    throw new Error(`Invalid ${label2}: nodeToStep is invalid`);
   }
   const nodeToStep = {};
   for (const [nodeId, stepId2] of Object.entries(value.nodeToStep)) {
     if (!nodeId || typeof stepId2 !== "string" || stepId2.length === 0) {
-      throw new Error(`Invalid ${label}: nodeToStep is invalid`);
+      throw new Error(`Invalid ${label2}: nodeToStep is invalid`);
     }
     nodeToStep[nodeId] = stepId2;
   }
   if (value.capabilityVersion !== void 0 && value.capabilityVersion !== 3) {
-    throw new Error(`Invalid ${label}: capabilityVersion is invalid`);
+    throw new Error(`Invalid ${label2}: capabilityVersion is invalid`);
   }
   if (value.findingCatalogVersion !== void 0 && value.findingCatalogVersion !== 1) {
-    throw new Error(`Invalid ${label}: findingCatalogVersion is invalid`);
+    throw new Error(`Invalid ${label2}: findingCatalogVersion is invalid`);
   }
   const identity = {
-    protocolHash: hash3(value.protocolHash, "protocolHash", label),
-    packageHash: hash3(value.packageHash, "packageHash", label),
-    snapshotHash: hash3(value.snapshotHash, "snapshotHash", label),
+    protocolHash: hash3(value.protocolHash, "protocolHash", label2),
+    packageHash: hash3(value.packageHash, "packageHash", label2),
+    snapshotHash: hash3(value.snapshotHash, "snapshotHash", label2),
     nodeToStep,
     ...value.capabilityVersion === 3 ? { capabilityVersion: 3 } : {},
-    ...value.resolverHash !== void 0 ? { resolverHash: hash3(value.resolverHash, "resolverHash", label) } : {},
+    ...value.resolverHash !== void 0 ? { resolverHash: hash3(value.resolverHash, "resolverHash", label2) } : {},
     ...value.findingCatalogVersion === 1 ? { findingCatalogVersion: 1 } : {}
   };
   if (value.durabilityProfile !== void 0) {
@@ -21295,93 +21750,93 @@ function parseExecutionIdentity2(value, label) {
   }
   return identity;
 }
-function parseMaterialIdentity3(value, label) {
-  if (!isRecord14(value)) throw new Error(`Invalid ${label}: must be an object`);
+function parseMaterialIdentity3(value, label2) {
+  if (!isRecord14(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set(["path", "exists", "bytes", "sha256"]),
-    label
+    label2
   );
-  const pathValue = safePath(value.path, "path", label);
+  const pathValue = safePath(value.path, "path", label2);
   if (typeof value.exists !== "boolean") {
-    throw new Error(`Invalid ${label}: exists must be a boolean`);
+    throw new Error(`Invalid ${label2}: exists must be a boolean`);
   }
-  const bytes = nonNegativeInteger8(value.bytes, "bytes", label);
-  const digest = nullableHash3(value.sha256, "sha256", label);
+  const bytes = nonNegativeInteger8(value.bytes, "bytes", label2);
+  const digest = nullableHash3(value.sha256, "sha256", label2);
   if (!value.exists && (bytes !== 0 || digest !== null) || value.exists && (bytes < 1 || digest === null)) {
-    throw new Error(`Invalid ${label}: identity is inconsistent`);
+    throw new Error(`Invalid ${label2}: identity is inconsistent`);
   }
   return { path: pathValue, exists: value.exists, bytes, sha256: digest };
 }
-function parseMaterialReference(value, label) {
-  if (!isRecord14(value)) throw new Error(`Invalid ${label}: must be an object`);
+function parseMaterialReference(value, label2) {
+  if (!isRecord14(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set(["path", "contentPath", "exists", "bytes", "sha256"]),
-    label
+    label2
   );
   const { contentPath: rawContentPath, ...material } = value;
-  const identity = parseMaterialIdentity3(material, label);
-  const contentPath = rawContentPath === null ? null : safePath(rawContentPath, "contentPath", label);
+  const identity = parseMaterialIdentity3(material, label2);
+  const contentPath = rawContentPath === null ? null : safePath(rawContentPath, "contentPath", label2);
   if (!identity.exists && contentPath !== null) {
-    throw new Error(`Invalid ${label}: missing material cannot have content`);
+    throw new Error(`Invalid ${label2}: missing material cannot have content`);
   }
   if (identity.exists && (contentPath === null || contentPath !== contentPathFor(identity.sha256))) {
-    throw new Error(`Invalid ${label}: contentPath is not content-addressed`);
+    throw new Error(`Invalid ${label2}: contentPath is not content-addressed`);
   }
   return { ...identity, contentPath };
 }
-function parsePendingActionIdentity(value, label) {
-  if (!isRecord14(value)) throw new Error(`Invalid ${label}: must be an object`);
+function parsePendingActionIdentity(value, label2) {
+  if (!isRecord14(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set(["id", "path", "exists", "bytes", "sha256"]),
-    label
+    label2
   );
   const { id, ...material } = value;
   return {
-    id: boundedText5(id, "id", label),
-    ...parseMaterialIdentity3(material, label)
+    id: boundedText5(id, "id", label2),
+    ...parseMaterialIdentity3(material, label2)
   };
 }
-function parseTrajectoryIdentity(value, label) {
-  if (!isRecord14(value)) throw new Error(`Invalid ${label}: must be an object`);
+function parseTrajectoryIdentity(value, label2) {
+  if (!isRecord14(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set(["path", "exists", "bytes", "sha256", "offset", "prefixSha256"]),
-    label
+    label2
   );
   const {
     offset: rawOffset,
     prefixSha256: rawPrefixSha256,
     ...material
   } = value;
-  const identity = parseMaterialIdentity3(material, label);
-  const offset = nonNegativeInteger8(rawOffset, "offset", label);
-  const prefixSha256 = hash3(rawPrefixSha256, "prefixSha256", label);
+  const identity = parseMaterialIdentity3(material, label2);
+  const offset = nonNegativeInteger8(rawOffset, "offset", label2);
+  const prefixSha256 = hash3(rawPrefixSha256, "prefixSha256", label2);
   if (!identity.exists || offset > identity.bytes) {
-    throw new Error(`Invalid ${label}: offset is inconsistent`);
+    throw new Error(`Invalid ${label2}: offset is inconsistent`);
   }
   return { ...identity, offset, prefixSha256 };
 }
-function parseArtifactVersionReference(value, label) {
-  if (!isRecord14(value)) throw new Error(`Invalid ${label}: must be an object`);
+function parseArtifactVersionReference(value, label2) {
+  if (!isRecord14(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set(["artifactId", "versionId", "path", "contentHash", "bytes"]),
-    label
+    label2
   );
   return {
-    artifactId: boundedText5(value.artifactId, "artifactId", label),
-    versionId: boundedText5(value.versionId, "versionId", label),
-    path: safePath(value.path, "path", label),
-    contentHash: hash3(value.contentHash, "contentHash", label),
-    bytes: positiveInteger2(value.bytes, "bytes", label)
+    artifactId: boundedText5(value.artifactId, "artifactId", label2),
+    versionId: boundedText5(value.versionId, "versionId", label2),
+    path: safePath(value.path, "path", label2),
+    contentHash: hash3(value.contentHash, "contentHash", label2),
+    bytes: positiveInteger2(value.bytes, "bytes", label2)
   };
 }
 function parseCheckpointManifest(value, bounds) {
-  const label = "Workflow checkpoint manifest";
-  if (!isRecord14(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow checkpoint manifest";
+  if (!isRecord14(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set([
@@ -21402,52 +21857,52 @@ function parseCheckpointManifest(value, bounds) {
       "artifactVersions",
       "createdAt"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_CHECKPOINT_SCHEMA_VERSION || value.kind !== "workflow-checkpoint-manifest") {
-    throw new Error(`Invalid ${label}: schema identity is invalid`);
+    throw new Error(`Invalid ${label2}: schema identity is invalid`);
   }
   const artifactVersions = value.artifactVersions;
   if (!Array.isArray(artifactVersions) || artifactVersions.length > MAX_CHECKPOINT_ENTRIES) {
-    throw new Error(`Invalid ${label}: artifactVersions are outside the bound`);
+    throw new Error(`Invalid ${label2}: artifactVersions are outside the bound`);
   }
   const parsed = {
     schemaVersion: WORKFLOW_CHECKPOINT_SCHEMA_VERSION,
     kind: "workflow-checkpoint-manifest",
-    manifestHash: hash3(value.manifestHash, "manifestHash", label),
-    runId: boundedText5(value.runId, "runId", label),
-    revision: nonNegativeInteger8(value.revision, "revision", label),
-    execution: parseExecutionIdentity2(value.execution, `${label}.execution`),
+    manifestHash: hash3(value.manifestHash, "manifestHash", label2),
+    runId: boundedText5(value.runId, "runId", label2),
+    revision: nonNegativeInteger8(value.revision, "revision", label2),
+    execution: parseExecutionIdentity2(value.execution, `${label2}.execution`),
     pendingAction: value.pendingAction === null ? null : parsePendingActionIdentity(
       value.pendingAction,
-      `${label}.pendingAction`
+      `${label2}.pendingAction`
     ),
-    nodeId: value.nodeId === null ? null : boundedText5(value.nodeId, "nodeId", label),
-    cycleId: value.cycleId === null ? null : boundedText5(value.cycleId, "cycleId", label),
-    attemptId: value.attemptId === null ? null : boundedText5(value.attemptId, "attemptId", label),
-    state: parseMaterialIdentity3(value.state, `${label}.state`),
-    context: parseMaterialIdentity3(value.context, `${label}.context`),
-    artifacts: parseMaterialIdentity3(value.artifacts, `${label}.artifacts`),
+    nodeId: value.nodeId === null ? null : boundedText5(value.nodeId, "nodeId", label2),
+    cycleId: value.cycleId === null ? null : boundedText5(value.cycleId, "cycleId", label2),
+    attemptId: value.attemptId === null ? null : boundedText5(value.attemptId, "attemptId", label2),
+    state: parseMaterialIdentity3(value.state, `${label2}.state`),
+    context: parseMaterialIdentity3(value.context, `${label2}.context`),
+    artifacts: parseMaterialIdentity3(value.artifacts, `${label2}.artifacts`),
     trajectory: parseTrajectoryIdentity(
       value.trajectory,
-      `${label}.trajectory`
+      `${label2}.trajectory`
     ),
     artifactVersions: artifactVersions.map(
       (entry, index) => parseArtifactVersionReference(
         entry,
-        `${label}.artifactVersions[${index}]`
+        `${label2}.artifactVersions[${index}]`
       )
     ),
-    createdAt: timestamp5(value.createdAt, "createdAt", label)
+    createdAt: timestamp5(value.createdAt, "createdAt", label2)
   };
   if (Buffer.byteLength(canonical(parsed), "utf8") > bounds.manifestBytes) {
-    throw new Error(`Invalid ${label}: exceeds ${bounds.manifestBytes} bytes`);
+    throw new Error(`Invalid ${label2}: exceeds ${bounds.manifestBytes} bytes`);
   }
   return parsed;
 }
 function parseCheckpointRecord(value, bounds) {
-  const label = "Workflow checkpoint record";
-  if (!isRecord14(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow checkpoint record";
+  if (!isRecord14(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set([
@@ -21463,66 +21918,66 @@ function parseCheckpointRecord(value, bounds) {
       "artifacts",
       "trajectory"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_CHECKPOINT_SCHEMA_VERSION || value.kind !== "workflow-checkpoint-record") {
-    throw new Error(`Invalid ${label}: schema identity is invalid`);
+    throw new Error(`Invalid ${label2}: schema identity is invalid`);
   }
   const parsed = {
     schemaVersion: WORKFLOW_CHECKPOINT_SCHEMA_VERSION,
     kind: "workflow-checkpoint-record",
-    recordHash: hash3(value.recordHash, "recordHash", label),
-    runId: boundedText5(value.runId, "runId", label),
-    revision: nonNegativeInteger8(value.revision, "revision", label),
-    manifestHash: hash3(value.manifestHash, "manifestHash", label),
-    state: parseMaterialReference(value.state, `${label}.state`),
+    recordHash: hash3(value.recordHash, "recordHash", label2),
+    runId: boundedText5(value.runId, "runId", label2),
+    revision: nonNegativeInteger8(value.revision, "revision", label2),
+    manifestHash: hash3(value.manifestHash, "manifestHash", label2),
+    state: parseMaterialReference(value.state, `${label2}.state`),
     pendingAction: parseMaterialReference(
       value.pendingAction,
-      `${label}.pendingAction`
+      `${label2}.pendingAction`
     ),
-    context: parseMaterialReference(value.context, `${label}.context`),
-    artifacts: parseMaterialReference(value.artifacts, `${label}.artifacts`),
-    trajectory: parseMaterialReference(value.trajectory, `${label}.trajectory`)
+    context: parseMaterialReference(value.context, `${label2}.context`),
+    artifacts: parseMaterialReference(value.artifacts, `${label2}.artifacts`),
+    trajectory: parseMaterialReference(value.trajectory, `${label2}.trajectory`)
   };
   if (Buffer.byteLength(canonical(parsed), "utf8") > bounds.recordBytes) {
-    throw new Error(`Invalid ${label}: exceeds ${bounds.recordBytes} bytes`);
+    throw new Error(`Invalid ${label2}: exceeds ${bounds.recordBytes} bytes`);
   }
   return parsed;
 }
 function parseCheckpointIndex(value, bounds) {
-  const label = "Workflow checkpoint index";
-  if (!isRecord14(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow checkpoint index";
+  if (!isRecord14(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set(["schemaVersion", "kind", "runId", "records"]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_CHECKPOINT_SCHEMA_VERSION || value.kind !== "workflow-checkpoint-index") {
-    throw new Error(`Invalid ${label}: schema identity is invalid`);
+    throw new Error(`Invalid ${label2}: schema identity is invalid`);
   }
   if (!Array.isArray(value.records) || value.records.length > (bounds?.count ?? MAX_CHECKPOINT_ENTRIES)) {
-    throw new Error(`Invalid ${label}: records are outside the bound`);
+    throw new Error(`Invalid ${label2}: records are outside the bound`);
   }
   const records = value.records.map((entry, index) => {
     if (!isRecord14(entry)) {
-      throw new Error(`Invalid ${label}: records[${index}] must be an object`);
+      throw new Error(`Invalid ${label2}: records[${index}] must be an object`);
     }
     assertKnownFields9(
       entry,
       /* @__PURE__ */ new Set(["recordHash", "manifestHash", "revision"]),
-      label
+      label2
     );
     return {
-      recordHash: hash3(entry.recordHash, "recordHash", label),
-      manifestHash: hash3(entry.manifestHash, "manifestHash", label),
-      revision: nonNegativeInteger8(entry.revision, "revision", label)
+      recordHash: hash3(entry.recordHash, "recordHash", label2),
+      manifestHash: hash3(entry.manifestHash, "manifestHash", label2),
+      revision: nonNegativeInteger8(entry.revision, "revision", label2)
     };
   });
   const recordKeys = /* @__PURE__ */ new Set();
   const manifestHashes = /* @__PURE__ */ new Set();
   for (const record of records) {
     if (recordKeys.has(record.recordHash) || manifestHashes.has(record.manifestHash)) {
-      throw new Error(`Invalid ${label}: duplicate record identity`);
+      throw new Error(`Invalid ${label2}: duplicate record identity`);
     }
     recordKeys.add(record.recordHash);
     manifestHashes.add(record.manifestHash);
@@ -21533,13 +21988,13 @@ function parseCheckpointIndex(value, bounds) {
   return {
     schemaVersion: WORKFLOW_CHECKPOINT_SCHEMA_VERSION,
     kind: "workflow-checkpoint-index",
-    runId: boundedText5(value.runId, "runId", label),
+    runId: boundedText5(value.runId, "runId", label2),
     records
   };
 }
 function parseRecoveryJournal(value, bounds) {
-  const label = "Workflow checkpoint recovery journal";
-  if (!isRecord14(value)) throw new Error(`Invalid ${label}: must be an object`);
+  const label2 = "Workflow checkpoint recovery journal";
+  if (!isRecord14(value)) throw new Error(`Invalid ${label2}: must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set([
@@ -21555,46 +22010,46 @@ function parseRecoveryJournal(value, bounds) {
       "createdAt",
       "committedAt"
     ]),
-    label
+    label2
   );
   if (value.schemaVersion !== WORKFLOW_CHECKPOINT_RECOVERY_SCHEMA_VERSION || value.kind !== "workflow-checkpoint-recovery-journal" || value.status !== "prepared" && value.status !== "committed") {
-    throw new Error(`Invalid ${label}: schema identity is invalid`);
+    throw new Error(`Invalid ${label2}: schema identity is invalid`);
   }
   if (!Array.isArray(value.records) || value.records.length === 0 || value.records.length > MAX_RECOVERY_RECORDS) {
-    throw new Error(`Invalid ${label}: records are outside the bound`);
+    throw new Error(`Invalid ${label2}: records are outside the bound`);
   }
   const records = value.records.map(
     (entry, index) => {
       if (!isRecord14(entry)) {
         throw new Error(
-          `Invalid ${label}: records[${index}] must be an object`
+          `Invalid ${label2}: records[${index}] must be an object`
         );
       }
       assertKnownFields9(
         entry,
         /* @__PURE__ */ new Set(["path", "previous", "intended", "contentPath"]),
-        label
+        label2
       );
       const intended = parseMaterialIdentity3(
         entry.intended,
-        `${label}.intended`
+        `${label2}.intended`
       );
-      const contentPath = entry.contentPath === null ? null : safePath(entry.contentPath, "contentPath", label);
+      const contentPath = entry.contentPath === null ? null : safePath(entry.contentPath, "contentPath", label2);
       if (intended.exists && contentPath !== contentPathFor(intended.sha256)) {
-        throw new Error(`Invalid ${label}: intended content is not addressed`);
+        throw new Error(`Invalid ${label2}: intended content is not addressed`);
       }
       if (!intended.exists && contentPath !== null) {
         throw new Error(
-          `Invalid ${label}: missing intended content is addressed`
+          `Invalid ${label2}: missing intended content is addressed`
         );
       }
-      const pathValue = safePath(entry.path, "path", label);
+      const pathValue = safePath(entry.path, "path", label2);
       const previous = parseMaterialIdentity3(
         entry.previous,
-        `${label}.previous`
+        `${label2}.previous`
       );
       if (previous.path !== pathValue || intended.path !== pathValue) {
-        throw new Error(`Invalid ${label}: record path identity is invalid`);
+        throw new Error(`Invalid ${label2}: record path identity is invalid`);
       }
       return { path: pathValue, previous, intended, contentPath };
     }
@@ -21610,54 +22065,54 @@ function parseRecoveryJournal(value, bounds) {
   if (records.some((record) => !recoveryPaths.has(record.path)) || new Set(records.map((record) => record.path)).size !== records.length || records.length !== recoveryPaths.size || [...recoveryPaths].some(
     (pathValue) => !records.some((record) => record.path === pathValue)
   )) {
-    throw new Error(`Invalid ${label}: recovery path is not a Run record`);
+    throw new Error(`Invalid ${label2}: recovery path is not a Run record`);
   }
-  const recoveryEvent2 = parseTrajectoryEvent2(value.recoveryEvent, label);
+  const recoveryEvent2 = parseTrajectoryEvent2(value.recoveryEvent, label2);
   if (recoveryEvent2.type !== "recovery_reconciled") {
-    throw new Error(`Invalid ${label}: recoveryEvent type is invalid`);
+    throw new Error(`Invalid ${label2}: recoveryEvent type is invalid`);
   }
   const parsed = {
     schemaVersion: WORKFLOW_CHECKPOINT_RECOVERY_SCHEMA_VERSION,
     kind: "workflow-checkpoint-recovery-journal",
     status: value.status,
-    journalId: boundedText5(value.journalId, "journalId", label),
-    runId: boundedText5(value.runId, "runId", label),
-    execution: parseExecutionIdentity2(value.execution, `${label}.execution`),
+    journalId: boundedText5(value.journalId, "journalId", label2),
+    runId: boundedText5(value.runId, "runId", label2),
+    execution: parseExecutionIdentity2(value.execution, `${label2}.execution`),
     checkpointRecordHash: hash3(
       value.checkpointRecordHash,
       "checkpointRecordHash",
-      label
+      label2
     ),
     records,
     recoveryEvent: recoveryEvent2,
-    createdAt: timestamp5(value.createdAt, "createdAt", label),
-    ...value.committedAt === void 0 ? {} : { committedAt: timestamp5(value.committedAt, "committedAt", label) }
+    createdAt: timestamp5(value.createdAt, "createdAt", label2),
+    ...value.committedAt === void 0 ? {} : { committedAt: timestamp5(value.committedAt, "committedAt", label2) }
   };
   if (parsed.status === "committed" !== (parsed.committedAt !== void 0) || parsed.recoveryEvent.runId !== parsed.runId || Buffer.byteLength(canonical(parsed), "utf8") > bounds.recordBytes) {
-    throw new Error(`Invalid ${label}: evidence is inconsistent or oversized`);
+    throw new Error(`Invalid ${label2}: evidence is inconsistent or oversized`);
   }
   return parsed;
 }
-function parseTrajectoryEvent2(value, label) {
+function parseTrajectoryEvent2(value, label2) {
   if (!isRecord14(value))
-    throw new Error(`Invalid ${label}: event must be an object`);
+    throw new Error(`Invalid ${label2}: event must be an object`);
   assertKnownFields9(
     value,
     /* @__PURE__ */ new Set(["sequence", "timestamp", "type", "runId", "data"]),
-    label
+    label2
   );
-  const sequence = positiveInteger2(value.sequence, "sequence", label);
+  const sequence = positiveInteger2(value.sequence, "sequence", label2);
   const type = value.type;
   if (typeof type !== "string" || !TRAJECTORY_EVENT_TYPES2.has(type)) {
-    throw new Error(`Invalid ${label}: event type is invalid`);
+    throw new Error(`Invalid ${label2}: event type is invalid`);
   }
   if (!isRecord14(value.data))
-    throw new Error(`Invalid ${label}: event data is invalid`);
+    throw new Error(`Invalid ${label2}: event data is invalid`);
   return {
     sequence,
-    timestamp: timestamp5(value.timestamp, "timestamp", label),
+    timestamp: timestamp5(value.timestamp, "timestamp", label2),
     type,
-    runId: boundedText5(value.runId, "runId", label),
+    runId: boundedText5(value.runId, "runId", label2),
     data: value.data
   };
 }
@@ -21757,28 +22212,28 @@ function validateTrajectorySemantics(events, state, pending) {
     throw new Error("Workflow checkpoint pending action has no proposal");
   }
 }
-async function readRaw(runRoot, relativePath2, maxBytes, label) {
-  return readOptionalEngineRunText(runRoot, relativePath2, maxBytes, label);
+async function readRaw(runRoot, relativePath2, maxBytes, label2) {
+  return readOptionalEngineRunText(runRoot, relativePath2, maxBytes, label2);
 }
-async function readMaterial2(runRoot, relativePath2, maxBytes, label) {
-  const content = await readRaw(runRoot, relativePath2, maxBytes, label);
+async function readMaterial2(runRoot, relativePath2, maxBytes, label2) {
+  const content = await readRaw(runRoot, relativePath2, maxBytes, label2);
   return {
     content,
     identity: { path: relativePath2, ...contentIdentity(content) }
   };
 }
-async function readReferencedContent(runRoot, reference, maxBytes, label) {
+async function readReferencedContent(runRoot, reference, maxBytes, label2) {
   if (!reference.exists || reference.contentPath === null) return null;
   const content = await readRaw(
     runRoot,
     reference.contentPath,
     maxBytes,
-    label
+    label2
   );
-  if (content === null) throw new Error(`${label} content is missing`);
+  if (content === null) throw new Error(`${label2} content is missing`);
   const identity = contentIdentity(content);
   if (!identity.exists || identity.bytes !== reference.bytes || identity.sha256 !== reference.sha256) {
-    throw new Error(`${label} content identity is invalid`);
+    throw new Error(`${label2} content identity is invalid`);
   }
   return content;
 }
@@ -21823,9 +22278,9 @@ async function publishContent(runRoot, reference, content, maxBytes) {
     if (raced !== content) throw error;
   }
 }
-async function publishJson(runRoot, relativePath2, value, maxBytes, label) {
+async function publishJson(runRoot, relativePath2, value, maxBytes, label2) {
   const content = canonical(value);
-  const existing = await readRaw(runRoot, relativePath2, maxBytes, label);
+  const existing = await readRaw(runRoot, relativePath2, maxBytes, label2);
   if (existing !== null) {
     if (relativePath2 === WORKFLOW_CHECKPOINT_INDEX_PATH) {
       await writeEngineRunText(
@@ -21833,7 +22288,7 @@ async function publishJson(runRoot, relativePath2, value, maxBytes, label) {
         relativePath2,
         content,
         maxBytes,
-        label,
+        label2,
         {
           maxBytes
         }
@@ -21841,22 +22296,22 @@ async function publishJson(runRoot, relativePath2, value, maxBytes, label) {
       return;
     }
     if (existing !== content)
-      throw new Error(`${label} content identity changed`);
+      throw new Error(`${label2} content identity changed`);
     return;
   }
   try {
-    await writeEngineRunText(runRoot, relativePath2, content, maxBytes, label, {
+    await writeEngineRunText(runRoot, relativePath2, content, maxBytes, label2, {
       exclusive: true,
       maxBytes
     });
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
-    const raced = await readRaw(runRoot, relativePath2, maxBytes, label);
+    const raced = await readRaw(runRoot, relativePath2, maxBytes, label2);
     if (raced !== content) throw error;
   }
 }
-async function captureMaterial(runRoot, relativePath2, maxBytes, label) {
-  const material = await readMaterial2(runRoot, relativePath2, maxBytes, label);
+async function captureMaterial(runRoot, relativePath2, maxBytes, label2) {
+  const material = await readMaterial2(runRoot, relativePath2, maxBytes, label2);
   if (material.content === null) {
     return {
       content: null,
@@ -21891,8 +22346,8 @@ async function physicalArtifactBytes(runRoot, protocol, version, maxBytes) {
       label: `Workflow checkpoint artifact ${version.id}`,
       expected: "directory"
     });
-    for (const entry of (await fs13.readdir(current.target, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name))) {
-      const child = path18.posix.join(relativePath2, entry.name);
+    for (const entry of (await fs14.readdir(current.target, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name))) {
+      const child = path20.posix.join(relativePath2, entry.name);
       if (entry.isSymbolicLink()) {
         throw new Error(
           `Workflow checkpoint artifact crosses a symbolic link: ${child}`
@@ -22096,12 +22551,12 @@ async function readIndexWithBounds(runRoot, profile) {
   }
   return parseCheckpointIndex(JSON.parse(raw), bounds);
 }
-async function readAddressedJson(runRoot, relativePath2, expectedHash, maxBytes, label) {
-  const raw = await readRaw(runRoot, relativePath2, maxBytes, label);
-  if (raw === null) throw new Error(`${label} is missing`);
+async function readAddressedJson(runRoot, relativePath2, expectedHash, maxBytes, label2) {
+  const raw = await readRaw(runRoot, relativePath2, maxBytes, label2);
+  if (raw === null) throw new Error(`${label2} is missing`);
   const value = JSON.parse(raw);
   if (contentAddressHash(value) !== expectedHash)
-    throw new Error(`${label} content address is invalid`);
+    throw new Error(`${label2} content address is invalid`);
   return value;
 }
 async function readRecordAndManifest(runRoot, profile, entry) {
@@ -22842,7 +23297,7 @@ async function restoreWorkflowCheckpoint(runRoot, profile, candidate) {
 }
 
 // src/workflow-runtime/location.ts
-import { promises as fs15 } from "node:fs";
+import { promises as fs16 } from "node:fs";
 import { randomUUID as randomUUID9 } from "node:crypto";
 
 // src/engine/manual-run.ts
@@ -23422,26 +23877,26 @@ async function requiredRun(changeDir) {
   if (!state) throw new Error(`No Badger Run found in: ${changeDir}`);
   return state;
 }
-function validateStringRecord(value, label) {
+function validateStringRecord(value, label2) {
   if (value === void 0) return;
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`);
+    throw new Error(`${label2} must be an object`);
   }
   for (const item of Object.values(value)) {
     if (typeof item !== "string") {
-      throw new Error(`${label} values must be strings`);
+      throw new Error(`${label2} values must be strings`);
     }
   }
 }
-function validateEvidenceRecord(value, label) {
+function validateEvidenceRecord(value, label2) {
   if (value === void 0) return;
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`);
+    throw new Error(`${label2} must be an object`);
   }
   try {
     JSON.stringify(value);
   } catch (error) {
-    throw new Error(`${label} must be JSON-serializable`, { cause: error });
+    throw new Error(`${label2} must be JSON-serializable`, { cause: error });
   }
 }
 function validateOutcome(outcome) {
@@ -24036,8 +24491,8 @@ async function resumeManualWorkflowRun(changeDir, options, artifactMutation) {
 }
 
 // src/engine/standalone-run.ts
-import { promises as fs14 } from "node:fs";
-import path19 from "path";
+import { promises as fs15 } from "node:fs";
+import path21 from "path";
 function validateRunId(runId) {
   if (typeof runId !== "string" || runId.length > 255 || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(runId) || runId.endsWith(".") || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(runId)) {
     throw new Error(`Invalid standalone Run id: ${String(runId)}`);
@@ -24051,16 +24506,16 @@ function validateProjectRoot(projectRoot) {
 function standaloneRunDir(projectRoot, runId) {
   validateRunId(runId);
   validateProjectRoot(projectRoot);
-  return path19.resolve(projectRoot, ".badger", "runs", runId);
+  return path21.resolve(projectRoot, ".badger", "runs", runId);
 }
 function pathSegments(projectRoot) {
-  const lexicalRoot = path19.resolve(projectRoot);
-  const root = path19.parse(lexicalRoot).root;
-  const relative = path19.relative(root, lexicalRoot);
-  return relative.length === 0 ? [] : relative.split(path19.sep);
+  const lexicalRoot = path21.resolve(projectRoot);
+  const root = path21.parse(lexicalRoot).root;
+  const relative = path21.relative(root, lexicalRoot);
+  return relative.length === 0 ? [] : relative.split(path21.sep);
 }
 function runRootRelativePath(projectRoot, runRoot) {
-  return path19.relative(projectRoot, runRoot).replaceAll("\\", "/");
+  return path21.relative(projectRoot, runRoot).replaceAll("\\", "/");
 }
 function isMissing2(error) {
   const code = error.code;
@@ -24068,24 +24523,24 @@ function isMissing2(error) {
 }
 async function resolveStandaloneProjectRoot(projectRoot, createMissing) {
   validateProjectRoot(projectRoot);
-  const lexicalRoot = path19.resolve(projectRoot);
-  let cursor = path19.parse(lexicalRoot).root;
+  const lexicalRoot = path21.resolve(projectRoot);
+  let cursor = path21.parse(lexicalRoot).root;
   for (const segment of pathSegments(lexicalRoot)) {
-    cursor = path19.join(cursor, segment);
+    cursor = path21.join(cursor, segment);
     let stat;
     try {
-      stat = await fs14.lstat(cursor);
+      stat = await fs15.lstat(cursor);
     } catch (error) {
       if (!isMissing2(error)) throw error;
       if (!createMissing) return lexicalRoot;
       try {
-        await fs14.mkdir(cursor);
+        await fs15.mkdir(cursor);
       } catch (mkdirError) {
         if (mkdirError.code !== "EEXIST") {
           throw mkdirError;
         }
       }
-      stat = await fs14.lstat(cursor);
+      stat = await fs15.lstat(cursor);
     }
     if (stat.isSymbolicLink()) {
       throw new Error("Standalone project root cannot cross a symbolic link");
@@ -24170,9 +24625,9 @@ async function resumeStandaloneWorkflowRun(projectRoot, runId, options, artifact
 }
 
 // src/workflow-runtime/location.ts
-function requiredString(value, label) {
+function requiredString(value, label2) {
   if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`${label} must be a non-empty string`);
+    throw new Error(`${label2} must be a non-empty string`);
   }
   return value;
 }
@@ -24192,8 +24647,8 @@ function manualLocation(runRoot) {
       return readRunState(validatedRoot);
     },
     async prepareStart() {
-      await fs15.mkdir(validatedRoot, { recursive: true });
-      const stat = await fs15.lstat(validatedRoot);
+      await fs16.mkdir(validatedRoot, { recursive: true });
+      const stat = await fs16.lstat(validatedRoot);
       if (stat.isSymbolicLink() || !stat.isDirectory()) {
         throw new Error(
           "WorkflowRuntime manual Run root must be a real directory"
@@ -24277,14 +24732,14 @@ function resolveWorkflowStartLocation(options) {
 }
 
 // src/workflow-runtime/native-reopen.ts
-import path21 from "node:path";
+import path23 from "node:path";
 import { execFile as execFile2 } from "node:child_process";
 import { promisify as promisify2 } from "node:util";
 
 // src/skill/identity.ts
 import { createHash as createHash6 } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync, promises as fs16 } from "node:fs";
-import path20 from "node:path";
+import { lstatSync, readFileSync, readdirSync, promises as fs17 } from "node:fs";
+import path22 from "node:path";
 var SKILL_IDENTITY_IGNORE = [
   // Operating-system metadata
   ".DS_Store",
@@ -24348,24 +24803,24 @@ function unsupportedSymbolicLink(relativePath2) {
 async function inventorySkill(root) {
   const files = [];
   async function walk(directory, relative) {
-    const entries = await fs16.readdir(directory, { withFileTypes: true });
+    const entries = await fs17.readdir(directory, { withFileTypes: true });
     for (const entry of entries.sort(
       (left, right) => compareText(left.name, right.name)
     )) {
       const relativePath2 = relative ? `${relative}/${entry.name}` : entry.name;
-      const target = path20.join(directory, entry.name);
-      const stats = await fs16.lstat(target);
+      const target = path22.join(directory, entry.name);
+      const stats = await fs17.lstat(target);
       if (stats.isSymbolicLink()) throw unsupportedSymbolicLink(relativePath2);
       if (stats.isDirectory()) await walk(target, relativePath2);
       else if (stats.isFile())
-        files.push(fileEntry(relativePath2, await fs16.readFile(target)));
+        files.push(fileEntry(relativePath2, await fs17.readFile(target)));
       else
         throw new Error(
           `Skill package contains unsupported special file: ${relativePath2}`
         );
     }
   }
-  await walk(path20.resolve(root), "");
+  await walk(path22.resolve(root), "");
   return files.sort((left, right) => compareText(left.path, right.path));
 }
 function hashSkillIdentity(files) {
@@ -24442,7 +24897,7 @@ async function applyNativeReopen(root, state, protocol, packageRoot, interpreter
     throw new Error("No authorized native reopen for this action");
   const episode = state.workflowRuntime.externalRoots?.[native.root];
   if (!episode) throw new Error("Missing bound native episode directory");
-  const sourceRoot = path21.join(packageRoot, "sources", native.skillHash);
+  const sourceRoot = path23.join(packageRoot, "sources", native.skillHash);
   const source = await inspectProtectedProjectPath(
     packageRoot,
     "sources/" + native.skillHash + "/" + native.entrypoint,
@@ -24494,7 +24949,7 @@ async function applyNativeReopen(root, state, protocol, packageRoot, interpreter
     }
   }
   const save = (result2) => atomicWriteContainedText(
-    path21.join(root, leaf),
+    path23.join(root, leaf),
     JSON.stringify(result2) + "\n",
     { containedRoot: root, mode: 384 }
   );
@@ -24533,8 +24988,8 @@ async function applyNativeReopen(root, state, protocol, packageRoot, interpreter
 }
 
 // src/workflow-runtime/return-evidence.ts
-import path22 from "node:path";
-import { promises as fs17 } from "node:fs";
+import path24 from "node:path";
+import { promises as fs18 } from "node:fs";
 async function readReturnArtifact(root, protocol, runtime, id, relativePath2) {
   const schema = protocol.outputSchemas.find(
     (candidate) => candidate.artifacts.some((item) => candidate.id + "." + item.id === id)
@@ -24558,7 +25013,7 @@ async function readReturnArtifact(root, protocol, runtime, id, relativePath2) {
     expected: "file",
     label: "Scoped upstream recovery evidence"
   });
-  const size = (await fs17.lstat(inspected.target)).size;
+  const size = (await fs18.lstat(inspected.target)).size;
   return (await readProtectedProjectFile(storage, relativePath2, Math.max(1, size), {
     label: "Scoped upstream recovery evidence"
   })).bytes;
@@ -24661,7 +25116,7 @@ async function recordRunnerChange(root, protocol, state, checkpoint, inspectRunn
     schema,
     artifact
   );
-  const directory = path22.posix.dirname(change.path);
+  const directory = path24.posix.dirname(change.path);
   if (directory !== ".")
     await ensureProtectedProjectDirectory(storage, directory, {
       label: "Runner-change report"
@@ -24676,7 +25131,7 @@ async function recordRunnerChange(root, protocol, state, checkpoint, inspectRunn
     observedRunner
   };
   await atomicWriteContainedText(
-    path22.join(storage, change.path),
+    path24.join(storage, change.path),
     JSON.stringify(report) + "\n",
     { containedRoot: storage, mode: 384 }
   );
@@ -24707,7 +25162,7 @@ async function preserveReturnEvidence(root, protocol, runtime, versions) {
     const leaf = directory + "/" + version.contentHash + ".base64";
     const data = bytes.toString("base64");
     try {
-      await atomicWriteContainedText(path22.join(root, leaf), data, {
+      await atomicWriteContainedText(path24.join(root, leaf), data, {
         containedRoot: root,
         mode: 384,
         exclusive: true
@@ -24998,7 +25453,7 @@ function verificationRequirements(node) {
 function normalizedVerificationSubmission(submission) {
   const proposals = [];
   const receiptIds = [];
-  const addReceiptEntry = (entry, label) => {
+  const addReceiptEntry = (entry, label2) => {
     if (typeof entry === "string" && entry.length > 0) {
       receiptIds.push(entry);
       return;
@@ -25011,14 +25466,14 @@ function normalizedVerificationSubmission(submission) {
       receiptIds.push(entry.receiptHash);
       return;
     }
-    throw new Error(verificationFailure(`${label} must contain receipt ids`));
+    throw new Error(verificationFailure(`${label2} must contain receipt ids`));
   };
-  const addValue = (value, label) => {
+  const addValue = (value, label2) => {
     if (value === void 0) return;
     if (Array.isArray(value)) {
       for (const entry of value) {
         if (typeof entry === "string" || isRecord15(entry) && (typeof entry.receiptId === "string" || typeof entry.receiptHash === "string") && (entry.kind === void 0 || entry.kind === "workflow-verification-receipt-reference")) {
-          addReceiptEntry(entry, label);
+          addReceiptEntry(entry, label2);
         } else proposals.push(entry);
       }
       return;
@@ -25026,7 +25481,7 @@ function normalizedVerificationSubmission(submission) {
     if (isRecord15(value)) {
       const keys = Object.keys(value);
       if (value.kind === void 0 && (typeof value.receiptId === "string" || typeof value.receiptHash === "string")) {
-        addReceiptEntry(value, label);
+        addReceiptEntry(value, label2);
         return;
       }
       if (keys.some((key) => VERIFICATION_SUBMISSION_KEYS.has(key))) {
@@ -25035,13 +25490,13 @@ function normalizedVerificationSubmission(submission) {
         );
         if (unknown) {
           throw new Error(
-            verificationFailure(`${label} has unknown field: ${unknown}`)
+            verificationFailure(`${label2} has unknown field: ${unknown}`)
           );
         }
         if (value.proposals !== void 0) {
           if (!Array.isArray(value.proposals)) {
             throw new Error(
-              verificationFailure(`${label}.proposals must be an array`)
+              verificationFailure(`${label2}.proposals must be an array`)
             );
           }
           proposals.push(...value.proposals);
@@ -25051,12 +25506,12 @@ function normalizedVerificationSubmission(submission) {
           if (wrapperIds === void 0) continue;
           if (!Array.isArray(wrapperIds)) {
             throw new Error(
-              verificationFailure(`${label}.${key} must be an array`)
+              verificationFailure(`${label2}.${key} must be an array`)
             );
           }
           for (const entry of wrapperIds) {
             if (typeof entry === "string" || isRecord15(entry) && (typeof entry.receiptId === "string" || typeof entry.receiptHash === "string") && (entry.kind === void 0 || entry.kind === "workflow-verification-receipt-reference")) {
-              addReceiptEntry(entry, `${label}.${key}`);
+              addReceiptEntry(entry, `${label2}.${key}`);
             } else {
               proposals.push(entry);
             }
@@ -25068,7 +25523,7 @@ function normalizedVerificationSubmission(submission) {
       return;
     }
     throw new Error(
-      verificationFailure(`${label} must be a proposal, wrapper, or array`)
+      verificationFailure(`${label2} must be a proposal, wrapper, or array`)
     );
   };
   addValue(submission.verification, "Verification submission");
@@ -25617,19 +26072,19 @@ function contentSnapshotFindings(state) {
     )
   ] : [];
 }
-function validateScalarRecord(value, label) {
+function validateScalarRecord(value, label2) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`);
+    throw new Error(`${label2} must be an object`);
   }
   for (const [key, entry] of Object.entries(value)) {
     if (!key || entry === null) {
-      throw new Error(`${label} must contain scalar values`);
+      throw new Error(`${label2} must contain scalar values`);
     }
     if (typeof entry !== "string" && typeof entry !== "number" && typeof entry !== "boolean") {
-      throw new Error(`${label} must contain scalar values`);
+      throw new Error(`${label2} must contain scalar values`);
     }
     if (typeof entry === "number" && !Number.isFinite(entry)) {
-      throw new Error(`${label} must contain finite numbers`);
+      throw new Error(`${label2} must contain finite numbers`);
     }
   }
 }
@@ -25935,17 +26390,17 @@ function validateSubmission(submission) {
   if (typeof submission.summary !== "string" || !submission.summary) {
     throw new Error("Submission summary must be a non-empty string");
   }
-  for (const [label, value] of [
+  for (const [label2, value] of [
     ["Submission artifacts", submission.artifacts],
     ["Submission state", submission.state],
     ["Submission artifact versions", submission.artifactVersions]
   ]) {
     if (value === void 0) continue;
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw new Error(`${label} must be an object`);
+      throw new Error(`${label2} must be an object`);
     }
     if (Object.values(value).some((item) => typeof item !== "string")) {
-      throw new Error(`${label} values must be strings`);
+      throw new Error(`${label2} values must be strings`);
     }
   }
   if (submission.evidence !== void 0) {
@@ -26078,6 +26533,13 @@ async function continuation(result, identity, context) {
   return {
     disposition,
     runId: result.state.runId,
+    ...runtimeState?.phaseStart ? {
+      phaseEntry: {
+        entryPointId: runtimeState.phaseStart.entryPointId,
+        previewHash: runtimeState.phaseStart.previewHash,
+        count: runtimeState.phaseStart.sources.length
+      }
+    } : {},
     revision: runtimeState?.revision ?? 0,
     currentNode: currentNode(result.state, identity, result.action),
     cycleId: runtimeState?.currentCycle?.id ?? currentAttempt?.cycleId ?? null,
@@ -26420,13 +26882,13 @@ async function listWorkflowRuns(projectRoot) {
       "Workflow Run registry project root must be a non-empty string"
     );
   }
-  const root = path23.resolve(projectRoot);
+  const root = path25.resolve(projectRoot);
   const registry = await inspectProtectedProjectPath(root, ".badger/runs", {
     label: "Workflow Run registry",
     expected: "directory"
   });
   if (!registry.exists) return [];
-  const entries = await fs18.readdir(registry.target, { withFileTypes: true });
+  const entries = await fs19.readdir(registry.target, { withFileTypes: true });
   entries.sort(
     (left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   );
@@ -26459,20 +26921,20 @@ async function listWorkflowRuns(projectRoot) {
 }
 async function writeWorkflowStateProjection(target, projection) {
   const projectRoot = resolveWorkflowRunLocation(target).runRoot;
-  const label = "Workflow state projection";
+  const label2 = "Workflow state projection";
   const relativePath2 = normalizeWorkflowRelativePath(
     projection.statePath,
-    `${label} path`
+    `${label2} path`
   );
   const content = JSON.stringify(projection, null, 2) + "\n";
   if (Buffer.byteLength(content, "utf8") > LEGACY_STATE_MAX_BYTES) {
-    throw new Error(`${label} exceeds ${LEGACY_STATE_MAX_BYTES} bytes`);
+    throw new Error(`${label2} exceeds ${LEGACY_STATE_MAX_BYTES} bytes`);
   }
   for (let attempt = 0; attempt < 3; attempt += 1) {
     let inspection = await inspectProtectedProjectPath(
       projectRoot,
       relativePath2,
-      { label, expected: "file" }
+      { label: label2, expected: "file" }
     );
     if (inspection.exists) {
       try {
@@ -26480,7 +26942,7 @@ async function writeWorkflowStateProjection(target, projection) {
           projectRoot,
           relativePath2,
           LEGACY_STATE_MAX_BYTES,
-          { label }
+          { label: label2 }
         );
         if (Buffer.from(existing.bytes).equals(Buffer.from(content))) return;
       } catch (error) {
@@ -26490,14 +26952,14 @@ async function writeWorkflowStateProjection(target, projection) {
         continue;
       }
     }
-    const parent = path23.posix.dirname(relativePath2);
+    const parent = path25.posix.dirname(relativePath2);
     if (parent !== ".") {
-      await ensureProtectedProjectDirectory(projectRoot, parent, { label });
+      await ensureProtectedProjectDirectory(projectRoot, parent, { label: label2 });
       inspection = await inspectProtectedProjectPath(
         projectRoot,
         relativePath2,
         {
-          label,
+          label: label2,
           expected: "file"
         }
       );
@@ -27749,7 +28211,7 @@ function validateRepairDecisionResponse(context, pending, node, submission) {
     if (repairInput.expectedSignatureHash !== void 0 && repairInput.signatureHash !== void 0 && repairInput.expectedSignatureHash !== repairInput.signatureHash) {
       throw new Error("Workflow repair input signature aliases disagree");
     }
-    for (const [label, value] of [
+    for (const [label2, value] of [
       ["expectedSignatureHash", repairInput.expectedSignatureHash],
       ["signatureHash", repairInput.signatureHash],
       ["rationale", repairInput.rationale],
@@ -27757,7 +28219,7 @@ function validateRepairDecisionResponse(context, pending, node, submission) {
       ["summary", repairInput.summary]
     ]) {
       if (value !== void 0 && typeof value !== "string") {
-        throw new Error(`Workflow repair input ${label} must be a string`);
+        throw new Error(`Workflow repair input ${label2} must be a string`);
       }
     }
   }
@@ -28059,7 +28521,7 @@ async function routeBlockers(prepared, submission, artifactMutation) {
     const choice = protocol.nodes.find((node) => node.id === prepared.node)?.decision?.choices.find(
       (candidate) => candidate.id === submission.choiceId
     );
-    if (choice?.eligibility) {
+    if (choice && (choice.eligibility || protocol.phaseHandoffs)) {
       const blockers = await choiceEligibilityBlockers(
         ...approvalArguments,
         prepared.node,
@@ -29985,7 +30447,33 @@ async function recoverCheckpointAwareRun(location, options, forceCheckpoint) {
     auditFindings
   );
 }
-function createWorkflowRuntime() {
+async function phaseInputs(request, host, preview) {
+  const identity = await verifyWorkflowProtocol(request.protocol);
+  return collectPhaseInputs(
+    request,
+    identity.protocolHash,
+    host,
+    async (source) => {
+      const report = await readWorkflowRunReport(source);
+      if (!report) throw new Error("Missing source report");
+      const verified = await verifyStoredRun(
+        resolveWorkflowRunLocation(source)
+      );
+      if (!sameExecutionIdentity(identity, verified.identity))
+        throw new Error("Different source protocol or package");
+      return { report, state: verified.state, runRoot: verified.runRoot };
+    },
+    preview
+  );
+}
+async function previewPhaseHandoff(request, host) {
+  await bindWorkflowExternalRoots(
+    request.protocol.outputSchemas,
+    request.externalRoots
+  );
+  return (await phaseInputs(request, host, true)).preview;
+}
+function createWorkflowRuntime(phaseHost) {
   return {
     async startRequirements(protocol) {
       return withStructuredRuntimeErrors(async () => {
@@ -30007,6 +30495,38 @@ function createWorkflowRuntime() {
           options.protocol.outputSchemas,
           options.externalRoots
         );
+        const phases = options.protocol.phaseHandoffs;
+        let phaseStart = phases ? {
+          entryPointId: phases.fresh.id,
+          sources: [],
+          previewHash: canonicalHash({
+            runId: resolved.runId,
+            protocolHash: compiled.identity.protocolHash,
+            entry: phases.fresh.id
+          })
+        } : void 0;
+        if (options.handoff !== void 0) {
+          if (!phases || !("location" in options) || options.location.kind !== "standalone")
+            throw new Error("This workflow has no connected handoff entry");
+          const sources = [...options.handoff.sources].sort();
+          const { preview } = await phaseInputs(
+            {
+              protocol: options.protocol,
+              location: options.location,
+              externalRoots,
+              sources
+            },
+            phaseHost,
+            true
+          );
+          if (preview.previewHash !== options.handoff.previewHash)
+            throw new Error("Handoff preview changed");
+          phaseStart = {
+            entryPointId: phases.intake.id,
+            sources,
+            previewHash: preview.previewHash
+          };
+        }
         await resolved.location.prepareStart();
         return withWorkflowRunLock(
           resolved.location,
@@ -30059,6 +30579,7 @@ function createWorkflowRuntime() {
                   verificationReceipts: [],
                   artifactVersions: [],
                   artifactSelections: [],
+                  ...phaseStart ? { phaseStart } : {},
                   ...externalRoots ? { externalRoots } : {},
                   ...usesWorkflowContentSnapshots(
                     compiled.identity.durabilityProfile
@@ -30194,6 +30715,56 @@ function createWorkflowRuntime() {
                 return conflictContinuation(error.verified, error.finding);
               }
               throw error;
+            }
+            const protocol = prepared.verified.package.runtime.protocol;
+            const phases = protocol.phaseHandoffs;
+            if (phases) {
+              const state = prepared.verified.state;
+              const runtime = state.workflowRuntime;
+              const selection2 = runtime.phaseStart;
+              if (!selection2) throw new Error("Missing phase selection");
+              const { intake } = phases;
+              if (prepared.node === phases.dispatch && !isDecisionSubmission(submission)) {
+                if (submission.routing)
+                  throw new Error("Phase selection belongs to the runtime");
+                submission = {
+                  ...submission,
+                  routing: { "phase-entry": selection2.entryPointId },
+                  evidence: { phasePreview: selection2.previewHash }
+                };
+              }
+              if (prepared.node === intake.firstNode && !isDecisionSubmission(submission) && submission.status === "succeeded") {
+                if (typeof target === "string" || target.kind !== "standalone" || selection2.entryPointId !== intake.id || submission.artifacts || submission.artifactVersions)
+                  throw new Error(
+                    "Admission requires a verified selection, not submitted files"
+                  );
+                const inputs = await phaseInputs(
+                  {
+                    protocol,
+                    location: target,
+                    sources: selection2.sources,
+                    externalRoots: runtime.externalRoots
+                  },
+                  phaseHost,
+                  false
+                );
+                submission = await materializeAdmission(
+                  location.runRoot,
+                  protocol,
+                  state,
+                  inputs,
+                  submission
+                );
+              }
+              if (selection2.entryPointId === intake.id && [intake.prepare, intake.authorize, intake.destination].includes(
+                prepared.node ?? ""
+              ))
+                await checkImportedReview(
+                  location.runRoot,
+                  protocol,
+                  state,
+                  runtime
+                );
             }
             const artifact = await artifactMutationForSubmission(
               prepared,
@@ -30540,6 +31111,7 @@ export {
   inspectWorkflowRun,
   listWorkflowRuns,
   prepareWorkflowGateAnswer,
+  previewPhaseHandoff,
   previewWorkflowFinalization,
   projectWorkflowHandoff,
   projectWorkflowState,

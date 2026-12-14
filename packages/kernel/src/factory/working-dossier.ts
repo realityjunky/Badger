@@ -558,6 +558,7 @@ export const WORKING_DOSSIER_EDIT_SCHEMA = object(
         ),
         capabilities: { type: "object" },
         finalization: { type: "object" },
+        phaseHandoffs: { type: "object" },
         patches: { type: "object" },
       },
       ["nodes", "outputSchemas"],

@@ -184,6 +184,7 @@ function entryMarkdown(proposal: FactoryProposal): string {
         `${index + 1}. **${node.label}** (Node ${node.id}, ${node.kind}) — ${node.responsibility}`,
     )
     .join("\n");
+  const phases = proposal.workflow.phaseHandoffs;
   const routes = (proposal.workflow.evals[0]?.expectedRoutes ?? [])
     .map(
       (route) =>
@@ -309,7 +310,15 @@ callers; do not parse them or use them for routing.
 
 ## Declared Routes
 
-${routes || "- **default**: the runtime validates the active Node route before starting."}
+${routes || "- **default**: the runtime validates the active Node route before starting."}${
+    phases
+      ? `
+
+### Verified Phase entries
+
+Choose ${phases.fresh.id} for new work. For ${phases.intake.id}, pass 1–${phases.intake.maxSources} completed local Run IDs as handoffSources to status, along with the empty external roots and Run mode. Confirm the exact preview before supplying handoff.sources and handoff.previewHash to start. Never copy a Run or submit a routing override for ${phases.dispatch}. Submit its success, then let the runtime perform ${phases.intake.firstNode} without caller files. Review ${phases.intake.reconcile} at ${phases.intake.review}. Only ${phases.intake.authorize} can authorize ${phases.intake.destination}. After interruption inspect the same Run and retry its pending action.`
+      : ""
+  }
 
 ## Declared Cycles
 
@@ -718,7 +727,7 @@ function fail(message) {
 }
 
 const protocol = JSON.parse(await fs.readFile(protocolPath, "utf8"));
-if (protocol.schemaVersion !== 1 || protocol.kind !== "workflow-kernel" || !Array.isArray(protocol.nodes)) {
+if (![1, 2].includes(protocol.schemaVersion) || protocol.kind !== "workflow-kernel" || !Array.isArray(protocol.nodes)) {
   fail("workflow-protocol.json must use the current workflow-kernel schema");
 }
 const nodes = protocol.nodes.filter((node) => !node.disabled);
@@ -807,7 +816,7 @@ async function listFiles(root, relative = "") {
 
 for (const relative of required) await readRegular(relative);
 const protocol = JSON.parse(await readRegular("reference/workflow-protocol.json"));
-if (protocol.schemaVersion !== 1 || protocol.kind !== "workflow-kernel" || !Array.isArray(protocol.nodes)) fail("workflow-protocol.json is invalid");
+if (![1, 2].includes(protocol.schemaVersion) || protocol.kind !== "workflow-kernel" || !Array.isArray(protocol.nodes)) fail("workflow-protocol.json is invalid");
 const lanes = JSON.parse(await readRegular("reference/authoring-lanes.json"));
 if (lanes.status !== "assembled") fail("authoring lanes are not assembled");
 if (JSON.stringify(lanes.controlPlane?.scripts ?? []) !== JSON.stringify(expectedScripts)) fail("Badger control-plane script mapping is invalid");

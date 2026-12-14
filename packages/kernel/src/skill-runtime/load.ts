@@ -403,11 +403,14 @@ function narrowRuntimeMetadata(
     );
   }
   assertObject(value.protocol, filePath, "runtime.protocol");
-  if (value.protocol.schemaVersion !== 1) {
+  if (
+    value.protocol.schemaVersion !== 1 &&
+    !(value.protocol.schemaVersion === 2 && value.protocol.phaseHandoffs)
+  ) {
     throw invalidDocument(
       filePath,
       "runtime.protocol.schemaVersion",
-      "must be 1",
+      "must be 1 or a phase-enabled version 2",
     );
   }
   assertObject(value.nodeToStep, filePath, "runtime.nodeToStep");

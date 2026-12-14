@@ -30,6 +30,7 @@ import {
   validateRevisionedWorkflow,
 } from "./routing.js";
 import { validateDecisionDefinition } from "../workflow/contract.js";
+import { validatePhaseHandoffs } from "../workflow/phase-handoffs.js";
 import { validateWorkflowDecisionScopeDefinition } from "./decision-scope.js";
 import { WORKFLOW_FINDING_CATALOG_VERSION } from "./findings.js";
 import {
@@ -107,7 +108,10 @@ function validateProtocolShape(protocol: WorkflowProtocol): void {
   if (!protocol || typeof protocol !== "object") {
     throw new Error("Workflow Protocol must be an object");
   }
-  if (protocol.schemaVersion !== 1 || protocol.kind !== "workflow-kernel") {
+  if (
+    ![1, 2].includes(protocol.schemaVersion) ||
+    protocol.kind !== "workflow-kernel"
+  ) {
     throw new Error("Unsupported Workflow Protocol");
   }
   if (typeof protocol.name !== "string" || protocol.name.length === 0) {
@@ -137,6 +141,7 @@ function validateProtocolShape(protocol: WorkflowProtocol): void {
           feature !== "decision-nodes" &&
           feature !== "bounded-cycles" &&
           feature !== "bounded-returns" &&
+          feature !== "verified-phase-handoffs" &&
           feature !== "versioned-artifacts",
       ) ||
       !protocol.capabilities.features.includes("conditional-routing") ||
@@ -739,6 +744,7 @@ export async function compileWorkflow(
       }
     : normalizedProtocol;
   validateProtocolShape(executableProtocol);
+  validatePhaseHandoffs(executableProtocol);
   validateWorkflowDecisionScopeDefinition(executableProtocol);
   const approvalProblems = approvalRequirementProblems(
     executableProtocol.nodes,

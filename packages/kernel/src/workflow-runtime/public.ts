@@ -1,4 +1,5 @@
 export {
+  previewPhaseHandoff,
   createWorkflowRuntime,
   requestWorkflowUpstreamReview,
   reopenWorkflowStage,
@@ -16,6 +17,7 @@ export {
   workflowGateBinding,
   workflowGatePolicy,
 } from "./index.js";
+export type { PhaseHost, PhasePreviewRequest } from "./phase-admission.js";
 
 export {
   parseWorkflowFinalizationPreview,

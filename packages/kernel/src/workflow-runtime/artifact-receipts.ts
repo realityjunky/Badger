@@ -162,7 +162,20 @@ function receiptDeclarationsForNode(
 export function workflowStartRequirements(
   protocol: WorkflowProtocol,
 ): WorkflowStartRequirements {
+  const phases = protocol.phaseHandoffs;
   return {
+    ...(phases
+      ? {
+          entryPoints: [
+            { id: phases.fresh.id, minSources: 0, maxSources: 0 },
+            {
+              id: phases.intake.id,
+              minSources: 1,
+              maxSources: phases.intake.maxSources,
+            },
+          ],
+        }
+      : {}),
     externalRoots: [...externalRootDeclarations(protocol.outputSchemas)]
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
       .map(([name, root]) => ({

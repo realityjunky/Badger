@@ -127,6 +127,7 @@ export interface WorkflowReceiptRequirement {
 }
 
 export interface WorkflowStartRequirements {
+  entryPoints?: { id: string; minSources: number; maxSources: number }[];
   externalRoots: Array<{
     name: string;
     description: string;
@@ -160,6 +161,7 @@ export interface WorkflowRunReport {
 }
 
 export interface WorkflowContinuation {
+  phaseEntry?: { entryPointId: string; previewHash: string; count: number };
   snapshotCompacted?: boolean;
   disposition: "continue" | "await-user" | "blocked" | "done";
   runId: string;
@@ -278,7 +280,9 @@ export interface WorkflowStateProjection {
   finalization?: WorkflowFinalizationState;
 }
 
-export type StartWorkflowRunOptions =
+export type StartWorkflowRunOptions = {
+  handoff?: { sources: string[]; previewHash: string };
+} & (
   | {
       protocol: WorkflowProtocol;
       location: ManualWorkflowRunLocation;
@@ -301,7 +305,8 @@ export type StartWorkflowRunOptions =
       confirmations?: Iterable<string>;
       protectedSnapshotRoots?: readonly string[];
       externalRoots?: Readonly<Record<string, string>>;
-    };
+    }
+);
 
 export interface ResumeWorkflowRunOptions {
   confirmations?: Iterable<string>;

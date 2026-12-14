@@ -255,7 +255,28 @@ export async function choiceEligibilityBlockers(
   runtime?: Readonly<WorkflowRuntimeState>,
 ): Promise<string[]> {
   const rule = choice.eligibility;
+  const intake = protocol.phaseHandoffs?.intake;
+  const destination = choice.to ?? choice.target ?? choice.transition;
+  if (
+    intake &&
+    runtime?.phaseStart?.entryPointId === intake.id &&
+    destination &&
+    intake.forbiddenReturns.includes(destination)
+  )
+    return ["Imported evidence must be corrected in a new source Run"];
   const allowance = remainingReturns(protocol, nodeId, choice.id, runtime);
+  if (
+    allowance !== undefined &&
+    destination &&
+    intake?.forbiddenReturns.includes(destination)
+  ) {
+    const fixed =
+      protocol.nodes.find((item) => item.id === destination)?.nativeReopen
+        ?.fixedArtifacts ?? [];
+    const current = currentWorkflowArtifactVersions(runtime);
+    if (fixed.some((id) => !current[id]))
+      return ["Missing fixed upstream inputs"];
+  }
   if (allowance !== undefined && allowance < 1)
     return [
       "Upstream return allowance exhausted for " +
