@@ -118,6 +118,7 @@ export interface AuthoringDraftingJob extends Omit<
 > {
   kind: "authoring-lane" | "review-vote";
   combinedPackage?: boolean;
+  prefixReuse?: import("@realityjunky/badger").PrefixReuse;
   laneId: string;
   staged?: boolean;
   result: {

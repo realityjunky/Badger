@@ -3,7 +3,8 @@ import {
   packageOutputs,
   reviewTarget,
 } from "./drafting/report.js";
-import type { PackageDraft } from "./drafting/schema.js";
+import { validateDraftResult, type PackageDraft } from "./drafting/schema.js";
+import { loadPrefixDraft, prefixReuseReason } from "./drafting/prefix-reuse.js";
 import { invalidateEvaluations } from "./package-invalidation.js";
 import { enqueueEvaluation } from "./evaluations.js";
 import { invalidateGate } from "./gates.js";
@@ -159,6 +160,11 @@ export async function authoringView(
     [loaded.saved.id],
   );
   const allJobs = await readDraftingJobs(tx, versionId);
+  const currentJobs = await Promise.all(
+    allJobs
+      .filter((job) => job.package_id === loaded.saved.id)
+      .map((job) => preparePrefixDraft(tx, job, "preview")),
+  );
   const reviewer = allJobs
     .filter(
       (job) =>
@@ -190,9 +196,7 @@ export async function authoringView(
     packageId: loaded.saved.id,
     current: loaded.saved.invalidated_at === null,
     readiness: portablePaths(loaded.root, loaded.readiness),
-    jobs: allJobs
-      .filter((j) => j.package_id === loaded.saved.id)
-      .map(publicDraftingJob),
+    jobs: currentJobs.map(publicDraftingJob),
     followUps: followUps.rows.map((r) => ({
       jobId: r.job_id,
       laneId: r.lane_id,
@@ -535,7 +539,10 @@ export async function requestLaneJobs(
       action: "drafting-job." + action,
       target: { type: "drafting-job", id: job.id },
       before: null,
-      after: { revision: job.revision, hash: job.context_hash },
+      after: {
+        revision: job.revision,
+        hash: job.result_hash ?? job.context_hash,
+      },
       reason,
       requestId: actor.requestId,
     });
@@ -711,9 +718,47 @@ export async function requestLaneJobs(
           ? "Prepared the next drafting job for the release candidate"
           : null,
     );
-    created.push(job);
+    const prepared = await preparePrefixDraft(tx, job, "save");
+    if (prepared.prefix_reuse)
+      await auditDispatch(
+        prepared,
+        "writing-reused",
+        job.revision,
+        prefixReuseReason(prepared.prefix_reuse),
+      );
+    created.push(prepared);
   }
   return created;
+}
+
+export async function preparePrefixDraft(
+  tx: Queryable,
+  job: DraftingJobRow,
+  mode: "preview" | "save",
+): Promise<DraftingJobRow> {
+  const seed = await loadPrefixDraft(tx, job);
+  if (!seed) return job;
+  try {
+    const draft = validateDraftResult(job.kind, job.output_schema, seed.draft);
+    validateLaneResult(job, draft);
+  } catch (error) {
+    if (error instanceof RequestError && error.status < 500) return job;
+    throw error;
+  }
+  if (mode === "preview") return { ...job, prefix_reuse: seed.reuse };
+  const saved = await tx.query<DraftingJobRow>(
+    `update drafting_jobs set result=$2,result_hash=$3,prefix_reuse=$4
+      where id=$1 and status='queued' and result is null and review_result is null
+        and revision=$5 returning *`,
+    [
+      job.id,
+      JSON.stringify(seed.draft),
+      canonicalHash(seed.draft),
+      JSON.stringify(seed.reuse),
+      job.revision,
+    ],
+  );
+  return saved.rows[0] ?? job;
 }
 
 export function validateLaneResult(job: DraftingJobRow, result: unknown) {

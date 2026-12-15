@@ -2,6 +2,7 @@ import { assessDraft } from "../drafting/assessment.js";
 import { respondToFinding } from "../drafting/interaction.js";
 import {
   isAuthoringJob,
+  preparePrefixDraft,
   stageMappedDraft,
   reconcileAuthoringJobs,
   validateLaneResult,
@@ -40,6 +41,7 @@ import {
 } from "../drafting/wave-plan-repairs.js";
 import { draftingSkills } from "../drafting/context.js";
 import { draftingJobPrompt } from "../drafting/prompts.js";
+import { prefixReuseReason } from "../drafting/prefix-reuse.js";
 import { readVersion } from "../skills/library.js";
 import { questionnaireCapabilities } from "../questionnaire/access.js";
 import { fields, revisionInput, textInput } from "../questionnaire/model.js";
@@ -479,7 +481,8 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
         return conflict(
           "Only queued jobs or unclaimed suggestions can be dispatched to an Agent",
         );
-      return { status: 200, value: await draftingJobPrompt(tx, job) };
+      const preview = await preparePrefixDraft(tx, job, "preview");
+      return { status: 200, value: await draftingJobPrompt(tx, preview) };
     }
     if (action === "review") {
       if (!isQuestionnaireDraftingJob(job))
@@ -573,7 +576,18 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
           413,
           "The pinned Skill files this job reads exceed the claim byte limit",
         );
-      const claimed = await claimDraftingJob(tx, deps, actor, job);
+      const prepared = await preparePrefixDraft(tx, job, "save");
+      if (prepared.prefix_reuse && !job.prefix_reuse)
+        await auditJob(
+          tx,
+          deps,
+          actor,
+          prepared,
+          "writing-reused",
+          job.revision,
+          prefixReuseReason(prepared.prefix_reuse),
+        );
+      const claimed = await claimDraftingJob(tx, deps, actor, prepared);
       const files = [];
       for (const { pin, version } of versions) {
         for (const file of version.inventory) {

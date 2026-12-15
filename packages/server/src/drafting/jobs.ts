@@ -67,6 +67,7 @@ import {
 
 export type DraftingActor = WriteContext & { agentHost: string | null };
 export interface DraftingJobRow {
+  prefix_reuse?: import("@realityjunky/badger").PrefixReuse | null;
   staged?: boolean;
   superseded_by_findings: boolean;
   id: string;
@@ -135,6 +136,7 @@ export function publicDraftingJob(row: DraftingJobRow) {
     }),
     packageId: row.package_id,
     laneId: row.lane_id,
+    ...(row.prefix_reuse && { prefixReuse: row.prefix_reuse }),
     ...(row.context_bundle.authoring?.packageReview && {
       combinedPackage: true,
     }),

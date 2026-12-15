@@ -19,11 +19,21 @@ test("shows one drafting prompt and the reviewed revision", async ({
 }) => {
   await checkReport(page, request, baseURL, true);
 });
+for (const state of ["queued", "staged"] as const) {
+  test(`shows the source of ${state} prefix-only writing and the available action`, async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    await checkReport(page, request, baseURL, true, state);
+  });
+}
 async function checkReport(
   page: Page,
   request: APIRequestContext,
   baseURL: string | undefined,
   combined: boolean,
+  reuse?: "queued" | "staged",
 ) {
   const headers = { origin: new URL(baseURL!).origin };
   const group = await request.post("/api/v1/groups", {
@@ -130,11 +140,22 @@ async function checkReport(
           {
             id: "writer",
             combinedPackage: combined,
+            ...(reuse && {
+              prefixReuse: {
+                fromPrefix: "report",
+                toPrefix: "rp",
+                nodeCount: 2,
+                packageHash: "b".repeat(64),
+                packageId: "prior",
+                jobId: "original",
+                resultHash: "a".repeat(64),
+              },
+            }),
             laneId: "workflow-entry",
             kind: "authoring-lane",
-            status: "submitted",
+            status: reuse === "queued" ? "queued" : "submitted",
             revision: 4,
-            staged: false,
+            staged: reuse === "staged",
             result: {
               laneOutput: {
                 lane: "workflow-entry",
@@ -151,14 +172,15 @@ async function checkReport(
                       findings: [finding, planFinding],
                     }),
               },
-              ...(combined && {
-                packageReview: {
-                  lane: "skill-review",
-                  status: "BLOCKED",
-                  summary: "Recording needs a decision.",
-                  findings: [finding, planFinding],
-                },
-              }),
+              ...(combined &&
+                reuse !== "queued" && {
+                  packageReview: {
+                    lane: "skill-review",
+                    status: reuse ? "DONE" : "BLOCKED",
+                    summary: "Recording needs a decision.",
+                    findings: [finding, planFinding],
+                  },
+                }),
             },
           },
         ],
@@ -232,6 +254,21 @@ async function checkReport(
   await page.goto(path + "#release");
   await page.getByTestId("language-switch").click();
   await page.getByRole("menuitem", { name: "English", exact: true }).click();
+  if (reuse) {
+    const panel = page.getByTestId("workflow-authoring");
+    const row = panel.getByRole("row", { name: /Review reused writing/ });
+    await expect(row).toBeVisible();
+    await expect(panel).toContainText("from report to rp");
+    await expect(panel).toContainText("b".repeat(64));
+    await expect(
+      row.getByRole("button", { name: "Copy Agent prompt" }),
+    ).toHaveCount(reuse === "queued" ? 1 : 0);
+    await expect(panel.getByText(/Copy the Agent prompt/)).toHaveCount(
+      reuse === "queued" ? 1 : 0,
+    );
+    if (reuse === "queued") await expect(row).toContainText("Review pending");
+    return;
+  }
   const writer = page.getByRole("row", {
     name: combined ? /Write and review package/ : /Package writer/,
   });

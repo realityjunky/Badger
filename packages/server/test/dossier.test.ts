@@ -543,6 +543,235 @@ it("rebuilds from a saved map with a new Node Skill prefix and rejects the previ
   expect(rebuilt).not.toContain("rp-report/SKILL.md");
 }, 60000);
 
+it("reuses only assembled writing on a prefix change, requiring a fresh review and evaluation", async () => {
+  const { base, edit } = await mappedFixture();
+  const { secret } = await call(
+    "/me/tokens",
+    "POST",
+    {
+      name: "Package review",
+      scopes: ["engineer"],
+      workflowRoles: await tokenRoles(service, engineer),
+    },
+    engineer,
+    201,
+  );
+  const api = planningRequest(service);
+  const gate = base + "/gates/workflow-build";
+  const map = base + "/working-dossier";
+  const build = async (prefix?: string, revised = false) => {
+    const { revision, pinsHash } = await call(map);
+    const next = await call(map, "PATCH", {
+      ...(revision === 0 ? edit : {}),
+      revision,
+      pinsHash,
+      editId: "map-" + revision,
+      ...(revised && {
+        fields: {
+          "node/report/responsibility": {
+            ...edit.fields["node/report/responsibility"],
+            value: "Prepare a more detailed reviewed report.",
+          },
+        },
+      }),
+      contract: { ...edit.contract, nodeSkillPrefix: prefix },
+    });
+    const { preview } = await call(gate + "/preview", "POST", {});
+    await call(gate + "/commit", "POST", {
+      requestId: "generate-" + next.revision,
+      confirmationHash: preview.confirmationHash,
+    });
+    const generation = await service.worker().runOnce();
+    expect(generation?.status, generation?.error ?? "").toBe("succeeded");
+    const { jobs } = await call(base + "/package/authoring");
+    expect(jobs).toHaveLength(1);
+    const [job] = jobs;
+    const path = base + "/drafting-jobs/" + job.id;
+    const prompt = (await call(path + "/prompt")).prompt;
+    const claim = await api(
+      path + "/claim",
+      "POST",
+      { revision: job.revision },
+      engineer,
+      200,
+      secret,
+    );
+    const bundle = claim.contextBundle;
+    const lease = {
+      leaseId: claim.job.lease.id,
+      contextHash: claim.job.contextHash,
+    };
+    const submit = (result: unknown, status = 200) =>
+      api(
+        path + "/submit",
+        "POST",
+        { ...lease, keepClaim: true, result },
+        engineer,
+        status,
+        secret,
+      );
+    const finish = (assessmentHash: string, status = 200) =>
+      api(
+        path + "/finish",
+        "POST",
+        { ...lease, assessmentHash },
+        engineer,
+        status,
+        secret,
+      );
+    const lane = (id: string) =>
+      reportLaneOutput({
+        ...bundle,
+        authoring: { ...bundle.authoring, lane: id },
+      });
+    function vote(reviewedDraftHash: string) {
+      const output = lane("skill-review");
+      const { evidenceHash: _old, ...voter } = output.review!.voterEvidence[0]!;
+      const bound = { ...voter, reviewedDraftHash };
+      return {
+        ...output,
+        review: {
+          ...output.review!,
+          voterEvidence: [
+            { ...bound, evidenceHash: hashAuthoringReviewVoterEvidence(bound) },
+          ],
+        },
+      };
+    }
+    return {
+      job,
+      claim,
+      bundle,
+      lease,
+      path,
+      prompt,
+      submit,
+      finish,
+      lane,
+      vote,
+    };
+  };
+  const first = await build();
+  expect(first.claim.assessment.state).toBe("draft-needed");
+  const nodes = first.lane("skill-core");
+  const contract =
+    first.bundle.authoring.companion.handoff.nodeContext[0].contractMarkdown;
+  nodes.artifacts[0].content += "\n\n" + contract + "\n";
+  const writing = {
+    laneOutput: first.lane("workflow-entry"),
+    nodeGuidance: nodes,
+  };
+  const initial = await first.submit(writing);
+  const revised = structuredClone(writing);
+  revised.nodeGuidance.artifacts[0].content +=
+    "\nCheck that the report has an author.\n";
+  const updated = await first.submit(revised);
+  expect(updated.assessment.reviewedDraftHash).not.toBe(
+    initial.assessment.reviewedDraftHash,
+  );
+  const previous = await first.submit({
+    ...revised,
+    packageReview: first.vote(updated.assessment.reviewedDraftHash),
+  });
+  const original = await first.finish(previous.assessment.assessmentHash);
+  expect(original.job.staged).toBe(true);
+  const originalHash = (await call(base + "/package")).package.assembledHash;
+  const next = await build("rp");
+  expect(next.job.prefixReuse).toMatchObject({
+    fromPrefix: "report",
+    toPrefix: "rp",
+    nodeCount: 1,
+    packageId: first.job.packageId,
+    packageHash: originalHash,
+    jobId: first.job.id,
+    resultHash: previous.job.currentResultHash,
+  });
+  expect(next.prompt).toContain("Review the reused package writing");
+  expect(next.claim.instructions).not.toContain(
+    "Save laneOutput and nodeGuidance first",
+  );
+  expect(next.claim.assessment).toMatchObject({
+    state: "review-needed",
+    prefixReuse: next.job.prefixReuse,
+  });
+  const saved = next.claim.job.result;
+  expect(saved.packageReview).toBeUndefined();
+  expect(saved.laneOutput.artifacts[0].content).toBe(
+    revised.laneOutput.artifacts[0].content,
+  );
+  expect(saved.nodeGuidance.artifacts).toEqual([
+    {
+      path: "../rp-report/SKILL.md",
+      content: revised.nodeGuidance.artifacts[0].content,
+    },
+  ]);
+  expect(saved.nodeGuidance).toMatchObject(
+    next.bundle.authoring.handoff.hashes,
+  );
+  expect(saved.nodeGuidance.claims[0].paths).toEqual(["../rp-report/SKILL.md"]);
+  expect(saved.nodeGuidance.claims[0].evidence.join(" ")).toContain(
+    previous.job.currentResultHash,
+  );
+  await next.finish(next.claim.assessment.assessmentHash, 409);
+  const stale = await next.submit(
+    {
+      ...saved,
+      packageReview: next.vote(updated.assessment.reviewedDraftHash),
+    },
+    400,
+  );
+  expect(stale.error.message).toContain("reviewedDraftHash");
+  expect((await call(base + "/package")).package.assembledHash).toBeNull();
+  const edited = structuredClone(saved);
+  edited.laneOutput.artifacts[0].content += "\nCheck the title.\n";
+  const savedEdit = await next.submit(edited);
+  expect(savedEdit.assessment.reviewedDraftHash).not.toBe(
+    next.claim.assessment.reviewedDraftHash,
+  );
+  const released = await api(
+    next.path + "/release",
+    "POST",
+    next.lease,
+    engineer,
+    200,
+    secret,
+  );
+  const resumed = await api(
+    next.path + "/claim",
+    "POST",
+    { revision: released.job.revision },
+    engineer,
+    200,
+    secret,
+  );
+  next.lease.leaseId = resumed.job.lease.id;
+  expect(resumed.job.review.result).toEqual(edited);
+  expect(resumed.assessment).toMatchObject({
+    state: "review-needed",
+    reviewedDraftHash: savedEdit.assessment.reviewedDraftHash,
+    prefixReuse: next.job.prefixReuse,
+  });
+  const fresh = await next.submit({
+    ...edited,
+    packageReview: next.vote(resumed.assessment.reviewedDraftHash),
+  });
+  expect(fresh.assessment.state).toBe("ready-for-handoff");
+  expect((await next.finish(fresh.assessment.assessmentHash)).job.staged).toBe(
+    true,
+  );
+  const candidate = (await call(base + "/package")).package.assembledHash;
+  expect(candidate).not.toBe(originalHash);
+  expect((await call(base + "/evaluations")).jobs).toContainEqual(
+    expect.objectContaining({
+      evaluationPackageHash: candidate,
+      status: "queued",
+    }),
+  );
+  const changed = await build("new", true);
+  expect(changed.claim.assessment.state).toBe("draft-needed");
+  expect(changed.job.prefixReuse).toBeUndefined();
+}, 60000);
+
 it("checks all bindings before confirmation and lets only the Engineer supply the pinned files before generation", async () => {
   const { base, edit } = await mappedFixture();
   const map = base + "/working-dossier",

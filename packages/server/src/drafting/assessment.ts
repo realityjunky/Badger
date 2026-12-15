@@ -299,6 +299,7 @@ export async function assessDraft(
       : [];
   const assessment = {
     summary,
+    ...(job.prefix_reuse && { prefixReuse: job.prefix_reuse }),
     ...(combined &&
       draft && { reviewedDraftHash: reviewTarget(job.context_hash, draft) }),
     relatedJobs,

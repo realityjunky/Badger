@@ -343,12 +343,21 @@ export function WorkflowAuthoring({
     setReload((r) => r + 1);
     onChanged();
   };
-  const combined = view?.jobs.some(
+  const newestFirst = view?.jobs.slice().reverse() ?? [];
+  const combinedJob = newestFirst.find(
     (job) =>
       job.combinedPackage &&
       job.status !== "cancelled" &&
       job.status !== "rejected",
   );
+  const combined = !!combinedJob;
+  const reuse = combinedJob?.prefixReuse;
+  const canCopyPrompt = (job: LaneJob) =>
+    canManage &&
+    view?.current &&
+    !regenerationRequired &&
+    !job.staged &&
+    ["submitted", "queued"].includes(job.status);
   const laneRows = view
     ? Object.values(view.readiness.lanes)
         .filter(
@@ -359,9 +368,7 @@ export function WorkflowAuthoring({
             view.jobs.some((job) => job.laneId === lane.id),
         )
         .map((lane) => {
-          const jobs = view.jobs
-            .filter((job) => job.laneId === lane.id)
-            .reverse();
+          const jobs = newestFirst.filter((job) => job.laneId === lane.id);
           const job =
             jobs.find(({ status }) =>
               ["queued", "claimed", "submitted"].includes(status),
@@ -465,6 +472,22 @@ export function WorkflowAuthoring({
       </div>
       {regenerationRequired ? (
         <Alert type="info" showIcon title={t("authoring.regenerateHelp")} />
+      ) : reuse ? (
+        <Alert
+          type="info"
+          showIcon
+          title={format("mapping.reusedHelp", {
+            from: reuse.fromPrefix,
+            to: reuse.toPrefix,
+            count: reuse.nodeCount,
+          })}
+          description={
+            <>
+              {canCopyPrompt(combinedJob) && <p>{t("mapping.reusedPrompt")}</p>}
+              {t("mapping.reusedSource")} <code>{reuse.packageHash}</code>
+            </>
+          }
+        />
       ) : (
         <p className="muted">
           {t(
@@ -546,7 +569,13 @@ export function WorkflowAuthoring({
                 rowScope: "row",
                 render: (id: string) =>
                   view.mapped && id === "workflow-entry"
-                    ? t(combined ? "mapping.combined" : "mapping.writer")
+                    ? t(
+                        reuse
+                          ? "mapping.reused"
+                          : combined
+                            ? "mapping.combined"
+                            : "mapping.writer",
+                      )
                     : view.mapped && id === "skill-review"
                       ? t("mapping.reviewer")
                       : id,
@@ -580,11 +609,7 @@ export function WorkflowAuthoring({
                       <span className="muted">{t("authoring.noJob")}</span>
                     );
                   const result = reportResult(job);
-                  const canCopy =
-                    canManage &&
-                    view.current &&
-                    !regenerationRequired &&
-                    ["submitted", "queued"].includes(job.status);
+                  const canCopy = canCopyPrompt(job);
                   return (
                     <Space orientation="vertical" size="small">
                       <Space wrap size={[4, 4]}>
@@ -667,7 +692,7 @@ export function WorkflowAuthoring({
                               )}
                             </Button>
                           )}
-                          {canCopy && !job.staged && (
+                          {canCopy && (
                             <AgentPromptButton
                               key={job.id}
                               basePath={basePath}
@@ -746,7 +771,7 @@ export function WorkflowAuthoring({
       )}
       <Modal
         open={!!review}
-        title={`${review?.combinedPackage ? t("mapping.combined") : review?.result?.nodeGuidance ? t("mapping.writer") : (review?.laneId ?? "")} · ${t("authoring.report")}`}
+        title={`${review?.prefixReuse ? t("mapping.reused") : review?.combinedPackage ? t("mapping.combined") : review?.result?.nodeGuidance ? t("mapping.writer") : (review?.laneId ?? "")} · ${t("authoring.report")}`}
         onCancel={() => {
           if (busy) return;
           setReview(null);

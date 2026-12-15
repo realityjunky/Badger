@@ -78,6 +78,12 @@ const en = {
   "mapping.invalid": "Enter valid JSON for the workflow map.",
   "mapping.writer": "Package writer",
   "mapping.combined": "Write and review package",
+  "mapping.reused": "Review reused writing",
+  "mapping.reusedHelp":
+    "Only the prefix changed from {from} to {to}. Badger reused the entry Skill and guidance for {count} Nodes.",
+  "mapping.reusedPrompt":
+    "Copy the Agent prompt to review the saved draft and hand it off for evaluation.",
+  "mapping.reusedSource": "Source package",
   "mapping.combinedHelp":
     "Copy one prompt. The Agent drafts, checks and revises the package in this chat. Resolve open decisions there and request one final handoff for evaluation.",
   "mapping.reviewPending": "Review pending",
@@ -2000,6 +2006,11 @@ const zh: Record<MessageId, string> = {
   "mapping.invalid": "请输入有效的工作流映射 JSON。",
   "mapping.writer": "工作流包编写",
   "mapping.combined": "编写并审查工作流包",
+  "mapping.reused": "审查复用的内容",
+  "mapping.reusedHelp":
+    "只有前缀从 {from} 改为 {to}。Badger 已复用入口 Skill 和 {count} 个节点的草稿。",
+  "mapping.reusedPrompt": "复制 Agent 提示词以重新审查已保存的草稿并交接评估。",
+  "mapping.reusedSource": "来源工作流包",
   "mapping.combinedHelp":
     "复制一次提示词，Agent 在同一会话中编写、检查和修订工作流包。在会话中回答待定问题，完成后指示 Agent 交接并进入评估。",
   "mapping.reviewPending": "待审查",

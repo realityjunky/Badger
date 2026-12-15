@@ -192,7 +192,7 @@ export const documentationEn = {
   "documentation.workflows.package.files":
     "Use Filter package files to find a path such as SKILL.md or reference/. Select the path to preview its contents. The file list shows each file's owner and hash.",
   "documentation.workflows.package.dispatch":
-    "Use one prompt for a quick build. The Agent saves and reviews the package in the same claim, fixes affected guidance and rechecks the new draft. Answer open decisions in chat. Request one final handoff when ready. Full reviews and earlier separate jobs keep their independent reviewer.",
+    "Use one prompt for a quick build. If only the Node Skill prefix changed, Review reused writing can take you straight to review. Check the source package and copy the prompt. The Agent reviews the saved entry and Node guidance, fixes any issues and rechecks edits. Answer open decisions in chat. Request one final handoff when ready. Full reviews and earlier separate jobs keep their independent reviewer.",
   "documentation.workflows.package.vote":
     "Quick review records one same-session vote against the exact saved draft. Check the changes, findings and remaining Run obligations. Badger assembles a passing candidate and queues Evaluation. The owner reviews the result before approval and publication.",
   "documentation.workflows.package.regenerate":
@@ -584,7 +584,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.workflows.package.files":
     "使用“筛选软件包文件”查找路径，例如 SKILL.md 或 reference/。选择路径即可预览内容。文件列表显示各文件的所有者和哈希。",
   "documentation.workflows.package.dispatch":
-    "快速构建只需复制一次提示词。Agent 在同一任务中保存并审查草稿，修订相关指南后重新检查。在会话中回答待定问题，完成时再指示 Agent 交接一次。完整审查和此前已分配的独立审查任务仍由独立会话执行。",
+    "快速构建只需复制一次提示词。如果只修改了节点 Skill 前缀，出现“审查复用的内容”时，可直接进入审查。核对来源工作流包后复制提示词。Agent 审查已保存的入口和节点指南，修订后重新检查。在会话中回答待定问题，完成时再指示 Agent 交接一次。完整审查和此前已分配的独立审查任务仍由独立会话执行。",
   "documentation.workflows.package.vote":
     "“审阅投票”记录审查者对“这个候选包能否进入组装与评估”的判断。快速审查在编写会话中对确切草稿投票一次，核对指南与映射是否一致、是否可操作、声明是否有证据、说明之间是否矛盾。候选包会保留通过的审查结论和提醒。发布由所有者在评估后决定。",
   "documentation.workflows.package.regenerate":

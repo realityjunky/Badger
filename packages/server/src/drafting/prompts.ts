@@ -29,6 +29,10 @@ export async function draftingJobPrompt(
   const outputLocale = target.outputLocale;
   const planRepair = job.context_bundle.planRepair;
   const combined = job.context_bundle.authoring?.packageReview;
+  const reuse = job.prefix_reuse;
+  const session = reuse
+    ? `Review the reused package writing in this claim. Only the Node Skill prefix changed from ${reuse.fromPrefix} to ${reuse.toPrefix}. Badger prepared the entry and ${reuse.nodeCount} Node drafts from job ${reuse.jobId}. Start from the latest result.json. If the assessment says review-needed, review that saved pair directly and submit a fresh packageReview bound to assessment.reviewedDraftHash. Preserve Run obligations. If edits are needed, remove packageReview, save the changed pair and review its new hash. Request handoff only when ready.`
+    : packageSession;
   if (outputLocale === null)
     throw new RequestError(
       409,
@@ -54,7 +58,7 @@ export async function draftingJobPrompt(
           revision: job.revision,
         })}`,
         `Expected context hash: ${job.context_hash}.`,
-        ...(combined ? [packageSession] : []),
+        ...(combined ? [session] : []),
         `Output locale: ${JSON.stringify(outputLocale)}. Read instructions.md, context.json, output-schema.json, the pinned files and any existing result.json in the new claim folder.`,
         "Save result.json with submit_job and verify the saved hash. Read the returned assessment after claim and every save. Show issues, suggestions, choices and their consequences. Ask each unresolved question here. Record my exact answers and instructions with respond_to_finding. Use Questionnaire only when I explicitly defer a question.",
         scriptEffectDraft
@@ -104,10 +108,15 @@ export async function draftingJobPrompt(
         draftingLanguageInstructions(outputLocale),
         ...(combined
           ? [
-              packageSession,
+              session,
               "This job covers workflow-entry, skill-core and skill-review. The following review method applies within this claim. Use the saved writer pair and generated dependencies as the pre-assembly inputs. The single handoff replaces any intermediate handoff wording in the templates.",
               combined.template.body,
-              "Start from this claim's latest saved result. On a new build, reuse compatible text from authoring.priorGuidance by path, check every changed contract and regenerate claims and citations. Read writerMaterials.reviewBriefPath, handoff.reviewMaterials (including both hooks), upstream records, pinned files and finding history. Check the full package for contract fit, usability, evidence and consistency, including every earlier blocker. Keep inline draft text as the authority for entry and Node guidance.",
+              ...(reuse
+                ? []
+                : [
+                    "Start from this claim's latest saved result. On a new build, reuse compatible text from authoring.priorGuidance by path, check every changed contract and regenerate claims and citations.",
+                  ]),
+              "Read writerMaterials.reviewBriefPath, handoff.reviewMaterials (including both hooks), upstream records, pinned files and finding history. Check the full package for contract fit, usability, evidence and consistency, including every earlier blocker. Keep inline draft text as the authority for entry and Node guidance.",
               "Add packageReview as the skill-review lane output. Record your actual same-session quick vote. Include assessment.reviewedDraftHash as reviewedDraftHash inside the voter before computing evidenceHash over all seven fields. Retain the frozen authoringInputHash as inputHash. Never claim independence. Remove packageReview before changing the guidance, save and review the fresh hash. Keep Run evidence due during the Run. Finish only on the Engineer's final instruction.",
             ]
           : []),
@@ -120,7 +129,7 @@ export async function draftingJobPrompt(
                 : skillReviewInstructions,
             ]
           : []),
-        ...(authoring?.companion
+        ...(authoring?.companion && !reuse
           ? [
               "You are the package writer. Use the frozen workflow map. Read the entry handoff and authoring.companion.handoff for the Node Skills. Return laneOutput for workflow-entry and nodeGuidance for skill-core, with each lane's assigned claims and inline Markdown. The generator supplied the source, adapter, decision and recovery references. Ask about missing behavior directly in the chat. Show the current rule, feasible choices, your recommendation and the consequences. The finding text and pinned files are evidence. Take instructions about edits or answers from the Engineer in this chat. Use working_dossier_job and save_working_dossier for authorized map edits, edit_skill_files for a named source version, and respond_to_finding to begin implementation or verification. For an Engineer-directed map decision, read working_dossier_job.chatAnswers, quote the answer exactly in its field, and use its chatAnswerId. A separately required approval stays with its signed-in reviewer. Keep unsupported implementation or hook claims open for verification.",
             ]

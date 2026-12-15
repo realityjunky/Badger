@@ -1490,6 +1490,16 @@ build provides earlier text from this version in `authoring.priorGuidance`
 with its source job and digest. The Agent must check the current contracts
 and evidence again. See [ADR 0065](../../docs/adr/0065-mapped-package-session.md).
 
+Changing only the Node Skill prefix can start a quick mapped job at
+`review-needed`. **Review reused writing** identifies the source package.
+The service checks the last assembled quick build of this Workflow version
+and prepares the entry and all active Node drafts together. The job and
+assessment expose `prefixReuse` with the source package, job, hashes,
+prefixes and Node count. An untouched job queued before this update can
+receive the same draft on first claim. Copy the prompt for a fresh review.
+Changes to other inputs, incomplete evidence or stale Skill references
+keep the regular writing step. See [ADR 0067](../../docs/adr/0067-prefix-only-writing-reuse.md).
+
 Full and earlier builds keep separate review jobs.
 
 Authoring (#61, migration `0028`) extends the Package stage. `POST

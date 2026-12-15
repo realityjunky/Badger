@@ -18,6 +18,12 @@ editing either output, resubmit the guidance and repeat. Resolve local
 issues directly. Ask the Engineer about open decisions and out-of-scope
 changes. Hand off the ready assessment once on the Engineer's instruction.
 
+For **Review reused writing**, read `prefixReuse` in the assessment and
+the latest saved `result.json`. A prefix-only rebuild can start directly
+at `review-needed`. Check the remapped Node paths, claims, current evidence
+and Run obligations. Submit a fresh `packageReview` for the returned
+`reviewedDraftHash`. Save a new writer pair first only if you change it.
+
 If the schema assigns **Package writer** and **Package reviewer** separately,
 the Engineer opens the queued reviewer prompt in an independent session
 after writer handoff. Full review retains its independent voters.

@@ -106,6 +106,7 @@ describe("reviewed SQL migrations", () => {
       ...before,
       repair_feedback: null,
       superseded_by_findings: false,
+      prefix_reuse: null,
     });
     expect(deleted_at).toBeNull();
     expect(lease_kind).toBe("agent");
@@ -245,6 +246,7 @@ describe("reviewed SQL migrations", () => {
       ...before,
       repair_feedback: null,
       superseded_by_findings: false,
+      prefix_reuse: null,
     });
     expect(deleted_at).toBeNull();
     expect([lease_kind, lease_activity_at]).toEqual([null, null]);
@@ -1434,6 +1436,7 @@ describe("reviewed SQL migrations", () => {
       "0058",
       "0059",
       "0060",
+      "0061",
     ]);
 
     const state = await applyMigrations(test.database, migrations, clock);
@@ -1501,6 +1504,7 @@ describe("reviewed SQL migrations", () => {
         "0058",
         "0059",
         "0060",
+        "0061",
       ],
       pending: [],
       drifted: [],
@@ -1692,6 +1696,7 @@ describe("reviewed SQL migrations", () => {
         "0058",
         "0059",
         "0060",
+        "0061",
       ],
       pending: [],
       drifted: [],
