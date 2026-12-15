@@ -45,6 +45,7 @@ export function WorkflowRelease({
   }>();
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [buildRequest, setBuildRequest] = useState<string>();
   const implementation =
     preview?.preview.records.filter(
       (record) => record.type === "implementation-file",
@@ -90,7 +91,9 @@ export function WorkflowRelease({
           confirmationHash: preview.preview.confirmationHash,
           requestId: preview.requestId,
         });
+        setBuildRequest(preview.requestId);
         setPreview(undefined);
+        chooseTab("package");
         onChanged();
       } else {
         const result = await questionnaireRequest<{
@@ -178,6 +181,7 @@ export function WorkflowRelease({
             label: t("package.title"),
             children: (
               <WorkflowPackage
+                key={buildRequest}
                 basePath={basePath}
                 detail={detail}
                 onChanged={onChanged}

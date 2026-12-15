@@ -11,7 +11,11 @@ import type { WorkflowInput } from "../src/types.js";
 import { createWorkflowRuntime } from "../src/workflow-runtime/index.js";
 import { readRunState } from "../src/engine/state.js";
 import { executableContentFindings } from "../src/authoring/commands.js";
-import { mappedManualHandoffs } from "../src/authoring/mapped-package.js";
+import {
+  mappedDecisionGuide,
+  mappedManualHandoffs,
+} from "../src/authoring/mapped-package.js";
+import { MAX_ARTIFACT_BYTES } from "../src/authoring/lifecycle.js";
 import { nodeContractMarkdown } from "../src/authoring/node-contract.js";
 
 function workflow(): ReturnType<typeof normalizeWorkflow>["protocol"] {
@@ -176,6 +180,50 @@ function linearWorkflow() {
 }
 
 describe("authored guidance cross-validation", () => {
+  it("keeps small guides stable and groups repeated guard text only on overflow", () => {
+    const protocol = workflow();
+    protocol.edges.push({ from: "review", to: "review", condition: "success" });
+    const repeated = "复核".repeat(1200);
+    const guards = Array.from({ length: 10 }, (_, index) => ({
+      id: "gate-" + index,
+      label: repeated,
+      validation: "semantic" as const,
+    }));
+    const [review, finish] = protocol.nodes;
+    review!.guardrails = guards.slice(0, 2);
+    finish!.guardrails = guards.slice(2, 3);
+    const small = mappedDecisionGuide(protocol);
+    expect(small.split(repeated)).toHaveLength(4);
+    expect(small).toContain("- review: gate-0 — " + repeated);
+    finish!.guardrails = guards.slice(2);
+    const grouped = mappedDecisionGuide(protocol);
+    expect(Buffer.byteLength(grouped)).toBeLessThanOrEqual(MAX_ARTIFACT_BYTES);
+    expect(grouped.split(repeated)).toHaveLength(2);
+    for (const node of protocol.nodes)
+      for (const guard of node.guardrails)
+        expect(grouped).toContain(node.id + ": " + guard.id);
+    expect(grouped).toContain("Decision: review-decision");
+    expect(grouped).toContain("Route: approved");
+    expect(grouped).toContain("## Manual Handoffs");
+  });
+
+  it("indexes every distinct guard against the frozen protocol if grouping is insufficient", () => {
+    const protocol = workflow();
+    protocol.edges.push({ from: "review", to: "review", condition: "success" });
+    const guards = Array.from({ length: 12 }, (_, index) => ({
+      id: "unique-" + index,
+      label: "Condition " + index + " " + "x".repeat(6000),
+      validation: "semantic" as const,
+    }));
+    protocol.nodes[0]!.guardrails = guards;
+    const guide = mappedDecisionGuide(protocol);
+    expect(Buffer.byteLength(guide)).toBeLessThanOrEqual(MAX_ARTIFACT_BYTES);
+    expect(guide).toContain("workflow-protocol.json");
+    for (const guard of guards) expect(guide).toContain(guard.id);
+    expect(guide).toContain("Choice: approve");
+    expect(protocol.nodes[0]!.guardrails).toEqual(guards);
+  });
+
   it("describes only active manual actions and their executable transitions", () => {
     const protocol = workflow();
     const action = protocol.nodes.find((node) => node.id === "finish")!;

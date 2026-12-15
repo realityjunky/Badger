@@ -103,7 +103,7 @@ const GENERATOR_REGENERATION_REQUIRED =
   "The Badger package generator changed; regenerate the scaffold to continue authoring";
 export const AUTHORING_INPUT_LIMIT_BYTES = 16 * 1024 * 1024;
 const MAX_SUMMARY_BYTES = 8 * 1024;
-const MAX_ARTIFACT_BYTES = 64 * 1024;
+export const MAX_ARTIFACT_BYTES = 64 * 1024;
 const MAX_RECORD_BYTES = 256 * 1024;
 const MAX_ARRAY_LENGTH = 128;
 const MAX_TEXT_BYTES = 8 * 1024;
@@ -1668,10 +1668,16 @@ function normalizedArtifact(
     throw new Error(`${label}.present is invalid`);
   if (result.content !== undefined && typeof result.content !== "string")
     throw new Error(`${label}.content is invalid`);
+  if (result.content !== undefined) {
+    const size = Buffer.byteLength(result.content, "utf8");
+    if (size > MAX_ARTIFACT_BYTES)
+      throw new Error(
+        `${label}.content for ${result.path} is ${size} bytes and exceeds the ${MAX_ARTIFACT_BYTES}-byte limit`,
+      );
+  }
   if (
     result.content !== undefined &&
     (result.present !== true ||
-      Buffer.byteLength(result.content, "utf8") > MAX_ARTIFACT_BYTES ||
       !result.content.trim() ||
       result.content.includes("AUTHORING PENDING") ||
       startsWithFrontmatter(result.content))

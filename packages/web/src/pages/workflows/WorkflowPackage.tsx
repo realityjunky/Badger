@@ -145,6 +145,7 @@ export function WorkflowPackage({
     onChanged();
   }
   const saved = view?.package;
+  const latestBuild = mapped ? view?.jobs[0] : undefined;
   const pending = view?.jobs.some(
     (j) => j.status === "queued" || j.status === "running",
   );
@@ -382,7 +383,28 @@ export function WorkflowPackage({
         <Spin />
       ) : (
         <>
-          {!view.canGenerate && (
+          {latestBuild && latestBuild.status !== "succeeded" && (
+            <Alert
+              type={
+                latestBuild.status === "failed"
+                  ? "error"
+                  : latestBuild.status === "cancelled"
+                    ? "warning"
+                    : "info"
+              }
+              showIcon
+              role={latestBuild.status === "failed" ? "alert" : "status"}
+              title={t(`package.status.${latestBuild.status}`)}
+              description={
+                <>
+                  {latestBuild.error && <div>{latestBuild.error}</div>}
+                  <code>{latestBuild.id}</code>
+                </>
+              }
+              style={{ overflowWrap: "anywhere" }}
+            />
+          )}
+          {!mapped && !view.canGenerate && (
             <Alert
               type="info"
               showIcon

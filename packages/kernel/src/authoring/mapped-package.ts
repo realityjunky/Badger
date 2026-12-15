@@ -7,7 +7,7 @@ import {
   routingPredicates,
   transitionsFrom,
 } from "../workflow-runtime/routing.js";
-import { recordAuthoring } from "./lifecycle.js";
+import { MAX_ARTIFACT_BYTES, recordAuthoring } from "./lifecycle.js";
 import { AUTHORING_CONTROL_PLANE_SCRIPTS } from "./protocol.js";
 import type { AuthoringLaneOutput, AuthoringPlan } from "./types.js";
 
@@ -69,13 +69,10 @@ export function mappedManualHandoffs(protocol: WorkflowProtocol): string[] {
   ];
 }
 
-function mapGuides(
+export function mappedDecisionGuide(
   protocol: WorkflowProtocol,
-  state: CreatorState,
-  replayLegacyHandoffs: boolean,
+  handoffs = mappedManualHandoffs(protocol),
 ) {
-  const mapped =
-    state.confirmedProposal!.semanticDossier!.workingDossier!.content;
   const decisions = protocol.nodes
     .filter((node) => !node.disabled && node.decision)
     .map((node) => {
@@ -104,35 +101,75 @@ function mapGuides(
     ]),
   ];
   const guards = protocol.nodes.flatMap((node) =>
-    node.guardrails.map(
-      (guard) => `- ${node.id}: ${guard.id} — ${guard.label}`,
-    ),
+    node.guardrails.map((guard) => ({
+      target: `${node.id}: ${guard.id}`,
+      label: guard.label,
+    })),
   );
-  const decisionsText = [
-    "# Decision Points",
-    "## Classification",
-    "WorkflowRuntime follows the mapped transitions. Classify an interruption as a genuine user decision, automatic handling, a stop condition or a manual handoff.",
-    "## Genuine User Decisions",
-    ...decisions,
-    ...(decisions.length
-      ? []
-      : ["The mapped workflow declares no human decision nodes."]),
-    "## Automatic Handling",
-    "Follow the applicable transition when the current node completes.",
-    ...routes.map((route) => "Route: " + route),
-    "## Stop Conditions",
-    "Keep the action pending when its required evidence or authorization is unavailable.",
-    ...guards,
-    "## Manual Handoffs",
-    ...(replayLegacyHandoffs
+  const render = (conditions: string[]) =>
+    [
+      "# Decision Points",
+      "## Classification",
+      "WorkflowRuntime follows the mapped transitions. Classify an interruption as a genuine user decision, automatic handling, a stop condition or a manual handoff.",
+      "## Genuine User Decisions",
+      ...decisions,
+      ...(decisions.length
+        ? []
+        : ["The mapped workflow declares no human decision nodes."]),
+      "## Automatic Handling",
+      "Follow the applicable transition when the current node completes.",
+      ...routes.map((route) => "Route: " + route),
+      "## Stop Conditions",
+      "Keep the action pending when its required evidence or authorization is unavailable.",
+      ...conditions,
+      "## Manual Handoffs",
+      ...handoffs,
+    ].join("\n\n");
+  const full = render(
+    guards.map(({ target, label }) => `- ${target} — ${label}`),
+  );
+  if (Buffer.byteLength(full) <= MAX_ARTIFACT_BYTES) return full;
+
+  const targets = new Map<string, string[]>();
+  for (const { target, label } of guards) {
+    const group = targets.get(label);
+    if (group) group.push(target);
+    else targets.set(label, [target]);
+  }
+  const grouped = render(
+    Array.from(targets, ([label, group]) => `- ${group.join(", ")} — ${label}`),
+  );
+  if (Buffer.byteLength(grouped) <= MAX_ARTIFACT_BYTES) return grouped;
+
+  return render([
+    "Read the current Node’s full guardrails in [the workflow protocol](workflow-protocol.json) before acting. The following index lists each Node and its guardrail IDs.",
+    ...protocol.nodes
+      .filter((node) => node.guardrails.length)
+      .map(
+        (node) =>
+          `- ${node.id} — ${node.guardrails.map((guard) => guard.id).join(", ")}`,
+      ),
+  ]);
+}
+
+function mapGuides(
+  protocol: WorkflowProtocol,
+  state: CreatorState,
+  replayLegacyHandoffs: boolean,
+) {
+  const mapped =
+    state.confirmedProposal!.semanticDossier!.workingDossier!.content;
+  const decisionsText = mappedDecisionGuide(
+    protocol,
+    replayLegacyHandoffs
       ? [
           "Return control to the responsible person when the runtime reports a manual handoff.",
           ...Object.values(mapped.interfaces).map(
             (edge) => `- ${edge.producer} → ${edge.consumer}`,
           ),
         ]
-      : mappedManualHandoffs(protocol)),
-  ].join("\n\n");
+      : undefined,
+  );
   const recovery = [
     "# Recovery",
     "## State First",
