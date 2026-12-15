@@ -67,6 +67,10 @@ const en = {
   "mapping.save": "Save revision",
   "mapping.invalid": "Enter valid JSON for the workflow map.",
   "mapping.writer": "Package writer",
+  "mapping.combined": "Write and review package",
+  "mapping.combinedHelp":
+    "Copy one prompt. The Agent drafts, checks and revises the package in this chat. Resolve open decisions there and request one final handoff for evaluation.",
+  "mapping.reviewPending": "Review pending",
   "mapping.reviewer": "Package reviewer",
   "mapping.revision": "Map revision",
   "mapping.history": "Build history",
@@ -1976,6 +1980,10 @@ const zh: Record<MessageId, string> = {
   "mapping.save": "保存修订",
   "mapping.invalid": "请输入有效的工作流映射 JSON。",
   "mapping.writer": "工作流包编写",
+  "mapping.combined": "编写并审查工作流包",
+  "mapping.combinedHelp":
+    "复制一次提示词，Agent 在同一会话中编写、检查和修订工作流包。在会话中回答待定问题，完成后指示 Agent 交接并进入评估。",
+  "mapping.reviewPending": "待审查",
   "mapping.reviewer": "工作流包审查",
   "mapping.revision": "映射修订",
   "mapping.history": "构建历史",

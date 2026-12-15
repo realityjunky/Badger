@@ -331,7 +331,7 @@ through `@realityjunky/badger-server/testing`, and exercise the real stdio
 entry point. Run `npm test -w packages/mcp` after building the workspaces.
 The same tests use Postgres when `BADGER_TEST_DATABASE_URL` is set.
 
-For a mapped build, the writer and reviewer each have a job-specific prompt.
+For new quick mapped builds, one prompt assigns writing and review.
 `claim_job` supplies the frozen proposal, protocol, pinned source files and
 accepted references in a private folder. The writer submits `laneOutput`
 for the entry Skill and `nodeGuidance` for active Nodes. Use `job_assessment`
@@ -340,10 +340,14 @@ a lane revision (`revise-lane`) or implementation work. On an implementation
 job, `save-working-files` applies the assessed patch to the working package.
 Build again when the map, a source pin or the working package files change.
 
-On the Engineer's handoff instruction, `finish_job` stages a ready writer draft
-and queues the independent reviewer. The reviewer submits its own `laneOutput`
-with the review vote. A passing handoff assembles the package and queues
-evaluation. Both jobs check that required implementations and bindings exist.
+When the schema includes `packageReview`, save the writer pair first. At
+`review-needed`, inspect the saved artifacts and generated review materials
+in the same claim. Include `assessment.reviewedDraftHash` in the voter before
+hashing it. Add the skill-review output as `packageReview`. Remove that field
+before editing the writer pair and repeat. On the Engineer's instruction
+`finish_job` uses the latest ready assessment hash for one assembly and
+evaluation handoff. Previously issued and full separate jobs retain their
+independent reviewer and staged writer handoff.
 Verification findings marked `due: run` retain the same finding IDs through
 handoff and require evidence at the affected Run actions. Earlier workflows
 with individual lane jobs use dashboard acceptance and manual assembly.

@@ -54,8 +54,8 @@ shared suggestion reviews or perform human sign-offs.
 1. Confirm **Sources** for the exact Skill versions you want to use. Open **Workflow mapping → Map → Copy prompt**. Paste the prompt into an Engineer Agent session connected to Badger MCP. It identifies the workflow and version and tells the Agent how to fetch the current map and pins. Add the instruction for this session, for example, “Explain these proposed approvals and show the changes before saving.”
 2. Discuss the proposals in the session. Tell the Agent which changes to save together. One save can update several fields, and Badger assigns one map revision number. In **Evidence** you can inspect citations, edit a field or ask a targeted question. **Executable behavior** shows the rules that drive the runner. A dashboard field marked **Proposed** records a recommendation. An operator grants the actual permission during a Run.
 3. Choose **Build and release → Build candidate**, inspect **Plan preview** and confirm. Expand **Implementation files and SHA-256 hashes** to review the included files. The build freezes that map revision, the checked source pins and the current working implementation. **Build history** retains the Plan used for each build. A map revision identifies an edit. A publication’s SHA-256 identifies its released files.
-4. Under **Package**, copy the queued **Package writer** job’s own prompt. Ask it to draft the entry Skill and guidance for each active Node. It checks the frozen contracts and the generated decision and recovery guides. Resolve package blockers in the session and ask the writer to hand off the finished draft. Badger queues the **Package reviewer**. Use its prompt in a fresh, independent session.
-5. The **Review vote** answers whether the candidate can proceed to assembly and evaluation. Quick review uses one reviewer and one round. The reviewer checks agreement with the map, usability, traceable evidence and consistency. On a successful reviewer handoff, Badger assembles the candidate and automatically queues Evaluation for its hash.
+4. Under **Package**, copy **Write and review package** once. The Agent saves and reviews the entry Skill and Node guidance, fixes affected text and rechecks each revision. Answer open decisions in chat. Ask for one final handoff when ready. A change to the map, pins or implementation needs a new build confirmation. The next draft starts with compatible guidance.
+5. Quick review records one same-session vote. Full or previously issued separate **Package reviewer** jobs still require independent review. A passing handoff assembles the candidate and queues Evaluation for its exact hash.
 6. Read the evaluation and readiness for that hash. When Authoring and Runtime are ready, the Workflow owner opens **Review & publication → Preview review approval** and confirms. **Preview publication → Confirm publication** releases those exact files. The reviewed version is available under **Published versions**.
 
 ### Prepare local checkers before the first build
@@ -177,7 +177,7 @@ project that already matches its approval.
 
 ## Author the generated package
 
-The following controls apply to earlier versions that dispatch individual authoring lanes. For current mapped builds, follow the Package writer and Package reviewer handoffs above.
+The following controls apply to earlier versions that dispatch individual authoring lanes. For current mapped builds, follow [Build from a workflow map](#build-from-a-workflow-map).
 
 1. Choose **Generate package** and confirm the generation preview. The first
    package is a scaffold with work for the Authoring lanes. **Generation jobs**

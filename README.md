@@ -214,9 +214,11 @@ the future frame with `PATCH /workflows/:id`, and quote the workflow's
 `scopeId`; removal quotes the binding's revision. Every write is audited.
 The Engineer confirms source pins and works on **Workflow mapping** with an
 Agent or in the dashboard. One save can include several field and rule edits.
-**Build and release → Build candidate** freezes that map revision and queues a
-Package writer. Its handoff queues the independent Package reviewer. A passing
-review handoff assembles the package and automatically queues evaluation.
+**Build and release → Build candidate** freezes that map revision. Quick
+mapped builds queue **Write and review package**. One Agent session revises
+the guidance, checks the exact saved draft and asks for decisions in chat.
+Full reviews keep their independent voters. One passing handoff assembles
+the package and automatically queues evaluation.
 Proof due during a Run stays with that action. The Workflow owner reviews the
 passing evaluation for the exact package hash, approves it, then confirms
 publication. The dashboard guide also covers earlier versions with separate

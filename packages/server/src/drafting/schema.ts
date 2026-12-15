@@ -42,6 +42,11 @@ export interface ImportedQuestion {
   source: SourceEvidence;
   question: QuestionContent;
 }
+export interface PackageDraft {
+  laneOutput: AuthoringLaneOutput;
+  nodeGuidance?: AuthoringLaneOutput;
+  packageReview?: AuthoringLaneOutput;
+}
 export type DraftResult =
   | {
       implementation: {
@@ -67,7 +72,7 @@ export type DraftResult =
         disposition: import("@realityjunky/badger").FindingDisposition;
       }[];
     }
-  | { laneOutput: AuthoringLaneOutput; nodeGuidance?: AuthoringLaneOutput }
+  | PackageDraft
   | {
       plan: FactoryPlan;
       resolutions?: Record<
@@ -343,6 +348,9 @@ export function validateDraftResult(
       laneOutput: input.laneOutput as AuthoringLaneOutput,
       ...(input.nodeGuidance !== undefined && {
         nodeGuidance: input.nodeGuidance as AuthoringLaneOutput,
+      }),
+      ...(input.packageReview !== undefined && {
+        packageReview: input.packageReview as AuthoringLaneOutput,
       }),
     };
   if (kind === "draft-plan")

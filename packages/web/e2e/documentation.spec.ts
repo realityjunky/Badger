@@ -124,8 +124,8 @@ test("Documentation is in the sidebar, opens the current section, and links to e
       ).toBeVisible();
       for (const [topic, instruction] of [
         ["Workflow mapping", "Badger assigns the next map revision"],
-        ["Build and release", "queues the Package writer"],
-        ["Package", "Quick review uses one reviewer"],
+        ["Build and release", "queues package drafting"],
+        ["Package", "Quick review records one same-session vote"],
         [
           "Working through package findings",
           "carry verification marked due during a Run",

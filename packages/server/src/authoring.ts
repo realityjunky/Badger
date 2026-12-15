@@ -1,4 +1,9 @@
-import { mappedOutputReady } from "./drafting/report.js";
+import {
+  mappedOutputReady,
+  packageOutputs,
+  reviewTarget,
+} from "./drafting/report.js";
+import type { PackageDraft } from "./drafting/schema.js";
 import { invalidateEvaluations } from "./package-invalidation.js";
 import { enqueueEvaluation } from "./evaluations.js";
 import { invalidateGate } from "./gates.js";
@@ -158,7 +163,8 @@ export async function authoringView(
     .filter(
       (job) =>
         job.package_id === loaded.saved.id &&
-        job.kind === "review-vote" &&
+        (job.kind === "review-vote" ||
+          job.context_bundle.authoring?.packageReview) &&
         (job.status === "claimed" || job.status === "submitted"),
     )
     .at(-1);
@@ -244,6 +250,17 @@ export function laneInput(
   });
 }
 
+function jobInput(
+  loaded: Awaited<ReturnType<typeof loadAuthoring>>,
+  lane: AuthoringLaneId,
+  combined: boolean,
+) {
+  const writer = laneInput(loaded, lane);
+  return combined
+    ? canonicalHash({ writer, review: laneInput(loaded, "skill-review") })
+    : writer;
+}
+
 export async function reconcileAuthoringJobs(
   tx: Queryable,
   config: ServiceConfig,
@@ -270,7 +287,12 @@ export async function reconcileAuthoringJobs(
       job.package_id === loaded.saved.id &&
       loaded.saved.invalidated_at === null &&
       dispatch.allowed &&
-      job.input_hash === laneInput(loaded, job.lane_id!)
+      job.input_hash ===
+        jobInput(
+          loaded,
+          job.lane_id!,
+          !!job.context_bundle.authoring?.packageReview,
+        )
     )
       continue;
     const updated = (
@@ -389,6 +411,48 @@ async function boundedBundle(
     repair: loaded.readiness.records[lane]?.action ?? null,
     priorFindings: loaded.readiness.records[lane]?.findings ?? [],
   };
+}
+
+async function priorGuidance(
+  tx: Queryable,
+  versionId: string,
+  plan: NonNullable<DraftingJobRow["context_bundle"]["authoring"]>["plan"],
+) {
+  const { rows } = await tx.query<{
+    jobId: string;
+    packageId: string;
+    resultHash: string;
+    lane: string;
+    artifacts: { path: string; content: string }[];
+  }>(
+    `select distinct on (output->>'lane') j.id as "jobId", j.package_id as "packageId",
+          coalesce(j.review_hash,j.result_hash) as "resultHash", output->>'lane' as lane, output->'artifacts' as artifacts
+        from drafting_jobs j join workflow_packages p on p.id=j.package_id
+        cross join lateral (values (coalesce(j.review_result,j.result)->'laneOutput'),
+                                   (coalesce(j.review_result,j.result)->'nodeGuidance')) as parts(output)
+        where j.workflow_version_id=$1 and j.lane_id in ('workflow-entry','skill-core')
+          and j.deleted_at is null and j.status <> 'rejected'
+          and (j.status <> 'cancelled' or p.invalidated_at is not null)
+          and output->>'lane' in ('workflow-entry','skill-core') and jsonb_typeof(output->'artifacts')='array'
+          and jsonb_array_length(output->'artifacts') > 0
+        order by output->>'lane',p.generated_at desc,j.created_at desc,j.id desc`,
+    [versionId],
+  );
+  return rows
+    .map((row) => {
+      const leaves = new Set(
+        plan.lanes.find((definition) => definition.id === row.lane)
+          ?.contentLeaves,
+      );
+      const artifacts = row.artifacts
+        .filter(
+          (artifact) =>
+            leaves.has(artifact.path) && typeof artifact.content === "string",
+        )
+        .map(({ path, content }) => ({ path, content }));
+      return { ...row, artifacts };
+    })
+    .filter((row) => row.artifacts.length);
 }
 
 export async function requestLaneJobs(
@@ -531,10 +595,18 @@ export async function requestLaneJobs(
             "inputs/nodes/",
           )
         : undefined;
+    const combined =
+      !!companion &&
+      !repairLane &&
+      !!bundleInputs.handoff.writerMaterials?.reviewBriefPath;
     const { history, files } = await findingHandoff(
       tx,
       versionId,
-      companion ? [lane, "skill-core"] : [lane],
+      combined
+        ? [lane, "skill-core", "skill-review"]
+        : companion
+          ? [lane, "skill-core"]
+          : [lane],
     );
     const authoring = {
       ...bundleInputs,
@@ -542,6 +614,16 @@ export async function requestLaneJobs(
       findingHistoryHash: canonicalHash(history),
       ...(mapped && { mapped: true }),
       ...(companion && { companion: { handoff: companion.handoff } }),
+      ...(combined && {
+        packageReview: {
+          template: await readPromptTemplate(tx, "review-vote"),
+        },
+        priorGuidance: await priorGuidance(
+          tx,
+          versionId,
+          loaded.saved.authoring_plan,
+        ),
+      }),
       files: [
         ...new Map(
           [...bundleInputs.files, ...(companion?.files ?? []), ...files].map(
@@ -580,6 +662,16 @@ export async function requestLaneJobs(
     };
     if (companion) {
       schema.required.push("nodeGuidance");
+      if (combined)
+        Object.assign(schema.properties, {
+          packageReview: {
+            ...schema.properties.laneOutput,
+            properties: {
+              ...schema.properties.laneOutput.properties,
+              lane: { const: "skill-review" },
+            },
+          },
+        });
       Object.assign(schema.properties, {
         nodeGuidance: {
           ...schema.properties.laneOutput,
@@ -601,7 +693,7 @@ export async function requestLaneJobs(
           actor.personId,
           JSON.stringify(context),
           canonicalHash(context),
-          laneInput(loaded, lane),
+          jobInput(loaded, lane, combined),
           JSON.stringify(schema),
           loaded.saved.id,
           lane,
@@ -625,10 +717,8 @@ export async function requestLaneJobs(
 }
 
 export function validateLaneResult(job: DraftingJobRow, result: unknown) {
-  const { laneOutput, nodeGuidance } = result as {
-    laneOutput: AuthoringLaneOutput;
-    nodeGuidance?: AuthoringLaneOutput;
-  };
+  const draft = result as PackageDraft;
+  const { laneOutput, nodeGuidance, packageReview } = draft;
   if (job.context_bundle.authoring?.companion) {
     if (!nodeGuidance)
       throw new RequestError(
@@ -638,6 +728,41 @@ export function validateLaneResult(job: DraftingJobRow, result: unknown) {
     checkLaneOutput(job, nodeGuidance, "skill-core");
   }
   const output = checkLaneOutput(job, laneOutput, job.lane_id!);
+  if (packageReview) {
+    const saved = job.review_result ?? job.result;
+    const target = reviewTarget(job.context_hash, draft);
+    if (
+      !job.context_bundle.authoring?.packageReview ||
+      !saved ||
+      !("laneOutput" in saved) ||
+      target !== reviewTarget(job.context_hash, saved) ||
+      !nodeGuidance ||
+      !mappedOutputReady(output) ||
+      !mappedOutputReady(nodeGuidance)
+    )
+      throw new RequestError(
+        400,
+        "Save the revised guidance without packageReview first. Review the new draft hash in this claim.",
+      );
+    checkLaneOutput(job, packageReview, "skill-review");
+    const vote = packageReview.review;
+    if (
+      mappedOutputReady(packageReview) &&
+      (vote?.evidenceSource !== "llm-single" ||
+        !vote.passed ||
+        vote.voterEvidence?.length !== 1 ||
+        !vote.voterEvidence[0]?.passed)
+    )
+      throw new RequestError(
+        400,
+        "Include the passing quick review vote for this draft.",
+      );
+    if (vote?.voterEvidence?.some((item) => item.reviewedDraftHash !== target))
+      throw new RequestError(
+        400,
+        "The vote's reviewedDraftHash is stale. Review the latest saved guidance.",
+      );
+  }
   if (
     nodeGuidance &&
     mappedOutputReady(output) &&
@@ -1087,10 +1212,9 @@ export async function stageMappedDraft(
   const result = job.review_result ?? job.result;
   if (!result || !("laneOutput" in result)) return;
   validateLaneResult(job, result);
-  const outputs = [
-    result.laneOutput,
-    ...(result.nodeGuidance ? [result.nodeGuidance] : []),
-  ];
+  if (job.context_bundle.authoring.packageReview && !result.packageReview)
+    return;
+  const outputs = packageOutputs(result);
   if (outputs.some((output) => !mappedOutputReady(output))) return;
   if (
     (await readFindings(tx, job.workflow_version_id)).manualQuestions.some(
@@ -1160,7 +1284,7 @@ export async function stageMappedDraft(
       ],
     );
   }
-  const reviewed = job.kind === "review-vote";
+  const reviewed = job.kind === "review-vote" || !!result.packageReview;
   if (reviewed) {
     const findings = await findingGate(tx, job.workflow_version_id, "assembly");
     if (findings.blockers.length)

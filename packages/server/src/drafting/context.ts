@@ -127,6 +127,14 @@ export type DraftingBundle = Awaited<
   authoring?: {
     findingHistory?: import("@realityjunky/badger").PriorFindingDisposition[];
     companion?: { handoff: AuthoringHandoff };
+    packageReview?: { template: PromptTemplateSnapshot };
+    priorGuidance?: {
+      packageId: string;
+      jobId: string;
+      lane: string;
+      resultHash: string;
+      artifacts: { path: string; content: string }[];
+    }[];
     mapped?: boolean;
     packageId: string;
     lane: string;

@@ -1,10 +1,30 @@
-import { expect, test } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Page,
+  type APIRequestContext,
+} from "@playwright/test";
 
 test("opens the blocked half of a submitted package writer and its findings", async ({
   page,
   request,
   baseURL,
 }) => {
+  await checkReport(page, request, baseURL, false);
+});
+test("shows one drafting prompt and the reviewed revision", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await checkReport(page, request, baseURL, true);
+});
+async function checkReport(
+  page: Page,
+  request: APIRequestContext,
+  baseURL: string | undefined,
+  combined: boolean,
+) {
   const headers = { origin: new URL(baseURL!).origin };
   const group = await request.post("/api/v1/groups", {
     headers,
@@ -109,6 +129,7 @@ test("opens the blocked half of a submitted package writer and its findings", as
         jobs: [
           {
             id: "writer",
+            combinedPackage: combined,
             laneId: "workflow-entry",
             kind: "authoring-lane",
             status: "submitted",
@@ -122,10 +143,22 @@ test("opens the blocked half of a submitted package writer and its findings", as
               },
               nodeGuidance: {
                 lane: "skill-core",
-                status: "BLOCKED",
-                summary: "Recording needs a decision.",
-                findings: [finding, planFinding],
+                status: combined ? "DONE" : "BLOCKED",
+                ...(combined
+                  ? { summary: "The Node guide is ready." }
+                  : {
+                      summary: "Recording needs a decision.",
+                      findings: [finding, planFinding],
+                    }),
               },
+              ...(combined && {
+                packageReview: {
+                  lane: "skill-review",
+                  status: "BLOCKED",
+                  summary: "Recording needs a decision.",
+                  findings: [finding, planFinding],
+                },
+              }),
             },
           },
         ],
@@ -199,7 +232,17 @@ test("opens the blocked half of a submitted package writer and its findings", as
   await page.goto(path + "#release");
   await page.getByTestId("language-switch").click();
   await page.getByRole("menuitem", { name: "English", exact: true }).click();
-  const writer = page.getByRole("row", { name: /Package writer/ });
+  const writer = page.getByRole("row", {
+    name: combined ? /Write and review package/ : /Package writer/,
+  });
+  if (combined) {
+    await expect(
+      page.getByRole("row", { name: /Package reviewer/ }),
+    ).toHaveCount(0);
+    await expect(
+      writer.getByRole("button", { name: "Copy Agent prompt" }),
+    ).toHaveCount(1);
+  }
   await expect(writer).toContainText("BLOCKED");
   await writer.getByRole("button", { name: "Review result" }).click();
   const report = page.getByRole("dialog");
@@ -223,7 +266,9 @@ test("opens the blocked half of a submitted package writer and its findings", as
   ).toHaveCount(0);
   await report.getByRole("link", { name: "Open writer findings" }).click();
   const panel = page.getByRole("region", { name: "Findings", exact: true });
-  const question = panel.getByRole("article", { name: "Recording decision" });
+  const question = panel.getByRole("article", {
+    name: "Recording decision",
+  });
   await expect(
     question.getByText("Questionnaire", { exact: true }),
   ).toBeVisible();
@@ -283,4 +328,4 @@ test("opens the blocked half of a submitted package writer and its findings", as
   await expect(
     panel.getByRole("article", { name: "Earlier format" }),
   ).toContainText("Still to be decided");
-});
+}

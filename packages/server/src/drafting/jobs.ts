@@ -135,6 +135,9 @@ export function publicDraftingJob(row: DraftingJobRow) {
     }),
     packageId: row.package_id,
     laneId: row.lane_id,
+    ...(row.context_bundle.authoring?.packageReview && {
+      combinedPackage: true,
+    }),
     ...(row.staged && { staged: true }),
     roundId: row.round_id,
     skillId: row.skill_id,

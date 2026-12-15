@@ -1472,6 +1472,19 @@ See [ADR 0030](../../docs/adr/0030-transactional-package-generation.md).
 
 ### Authoring jobs and assembly
 
+New quick mapped builds issue one `authoring-lane` job with `combinedPackage`
+and one prompt. Submit the entry and Node outputs with `keepClaim: true`.
+The `review-needed` assessment supplies `reviewedDraftHash`. Bind this
+value into the quick voter evidence and submit the same pair with the
+`skill-review` output in `packageReview`. Save edits without the review
+before voting again. Only a ready finish quoting the current assessment
+hash can stage these three records, assemble and queue Evaluation. A new
+build provides earlier text from this version in `authoring.priorGuidance`
+with its source job and digest. The Agent must check the current contracts
+and evidence again. See [ADR 0065](../../docs/adr/0065-mapped-package-session.md).
+
+Full and earlier builds keep separate review jobs.
+
 Authoring (#61, migration `0028`) extends the Package stage. `POST
 V/package/authoring-jobs` with `{ "confirmed": true }` offers the kernel's ready
 lanes as `authoring-lane` drafting jobs and its review lane as `review-vote`

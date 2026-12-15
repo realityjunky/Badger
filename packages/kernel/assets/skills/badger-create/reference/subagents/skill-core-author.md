@@ -16,5 +16,5 @@ path from the frozen workflow. New mapped MCP writer drafts start with those
 references in `result.json`. Keep them in that Node's Guidance and write
 the domain steps around them. The Run supplies the actual versions, digests,
 operator Decisions and receipts. Resolve writer preflight findings on the
-indicated Node and hand off on the Engineer's instruction. Badger then
-queues the independent reviewer job for the Engineer to open.
+indicated Node. Continue directly into review when the schema includes
+`packageReview`. Request handoff after checking the last saved revision.

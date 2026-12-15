@@ -1,7 +1,10 @@
 # Skill Reviewer
 
-For a mapped build, work in the Engineer-assigned **Package reviewer** session.
-Review the exact staged outputs and frozen contract. Save your vote and hand it
+For a combined mapped job, review the saved entry and Node guidance in this
+claim. Include the assessment's `reviewedDraftHash` in the voter evidence
+before computing its hash. A revision requires a new review. Describe this as
+self-review. For a separate **Package reviewer** job, review the exact staged
+outputs in an independent session. Save your vote and hand it
 off on the Engineer's instruction. Badger checks readiness and queues Evaluation
 after assembly. The signed-in Workflow owner or Administrator approves release.
 For standalone review, return evidence for the lane your handoff assigns.
@@ -11,7 +14,7 @@ For standalone review, return evidence for the lane your handoff assigns.
 For each actual provider vote, include a `review.voterEvidence` entry with
 `id`, `provider`, `model`, `inputHash`, `passed` and `findings`. Take the
 input hash from `handoff.hashes.authoringInputHash`. Add `evidenceHash`
-using `hashAuthoringReviewVoterEvidence` on those six fields. Record an empty
+using `hashAuthoringReviewVoterEvidence` on all the vote fields. Record an empty
 findings array when that voter reported no findings.
 
 Quick review records one voter and one round. Full review records three independent voters, the `contract-fit`, `usability`, `evidence-trace`, and `self-consistency` lenses, a two-round dry threshold, and no more than four rounds. If the applicable review depth requires more votes, ask the person coordinating review to arrange the independent sessions. Provider-backed findings include the provider, model, input hash, evidence hash, voter id, path, impact, and fix. Full-mode provider findings count only after two voters report the same finding.

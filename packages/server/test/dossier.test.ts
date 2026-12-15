@@ -1,3 +1,4 @@
+import { hashAuthoringReviewVoterEvidence } from "@realityjunky/badger";
 import { tokenRoles } from "./fixtures/token-roles.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
@@ -665,7 +666,8 @@ async function runMappedBuild(
     201,
   );
   const api = planningRequest(service);
-  for (const lane of ["workflow-entry", "skill-review"]) {
+  {
+    const lane = "workflow-entry";
     const job = (await call(base + "/package/authoring")).jobs.find(
       (entry: { laneId: string }) => entry.laneId === lane,
     );
@@ -679,6 +681,10 @@ async function runMappedBuild(
       secret,
     );
     const bundle = claim.contextBundle;
+    expect(claim.job.outputSchema.properties).toHaveProperty("packageReview");
+    expect(claim.instructions).toContain("reviewedDraftHash");
+    expect(claim.job.combinedPackage).toBe(true);
+
     const result = {
       laneOutput: reportLaneOutput(bundle),
       ...(lane === "workflow-entry" && {
@@ -916,6 +922,19 @@ async function runMappedBuild(
           engineer,
           200,
           secret,
+        );
+        expect(nextClaim.contextBundle.authoring.priorGuidance).toContainEqual(
+          expect.objectContaining({
+            lane: "skill-core",
+            jobId: job.id,
+            packageId: job.packageId,
+            artifacts: result.nodeGuidance!.artifacts.map(
+              ({ path, content }: { path: string; content: string }) => ({
+                path,
+                content,
+              }),
+            ),
+          }),
         );
         expect(nextClaim.contextBundle.authoring.findingHistory).toContainEqual(
           expect.objectContaining({
@@ -1167,8 +1186,44 @@ async function runMappedBuild(
       leaseId: claim.job.lease.id,
       contextHash: claim.job.contextHash,
     };
-    const writer = lane === "workflow-entry";
-    if (!writer && action === "revise pause points") {
+    const submitDraft = (draft: unknown, status = 200) =>
+      api(
+        path + "/submit",
+        "POST",
+        { ...lease, result: draft, keepClaim: true },
+        engineer,
+        status,
+        secret,
+      );
+    const first = await submitDraft(result);
+    expect(first.assessment.state).toBe("review-needed");
+    expect(first.assessment.reviewedDraftHash).toMatch(/^[a-f0-9]{64}$/);
+    await api(
+      path + "/finish",
+      "POST",
+      { ...lease, assessmentHash: first.assessment.assessmentHash },
+      engineer,
+      409,
+      secret,
+    );
+    const reviewFor = (reviewedDraftHash: string) => {
+      const output = reportLaneOutput({
+        ...bundle,
+        authoring: { ...bundle.authoring, lane: "skill-review" },
+      });
+      const { evidenceHash: _old, ...vote } = output.review!.voterEvidence[0]!;
+      const bound = { ...vote, reviewedDraftHash };
+      return {
+        ...output,
+        review: {
+          ...output.review!,
+          voterEvidence: [
+            { ...bound, evidenceHash: hashAuthoringReviewVoterEvidence(bound) },
+          ],
+        },
+      };
+    };
+    if (action === "revise pause points") {
       const problem =
         "The manual handoff names a data dependency as a next stage.";
       const target = "pause-points:reference/decision-points.md";
@@ -1179,8 +1234,9 @@ async function runMappedBuild(
           ...lease,
           keepClaim: true,
           result: {
-            laneOutput: {
-              ...result.laneOutput,
+            ...result,
+            packageReview: {
+              ...reviewFor(first.assessment.reviewedDraftHash),
               schemaVersion: 2,
               status: "DONE_WITH_CONCERNS",
               summary: problem,
@@ -1320,7 +1376,7 @@ async function runMappedBuild(
       expect(
         following.filter(
           (entry: { laneId: string; status: string }) =>
-            entry.laneId === "skill-review" && entry.status === "queued",
+            entry.laneId === "workflow-entry" && entry.status === "queued",
         ),
       ).toHaveLength(1);
       return;
@@ -1328,6 +1384,9 @@ async function runMappedBuild(
     const operatorProof = {
       severity: "important",
       problem: "The operator confirms this Run's report on first use.",
+      path: "implementation/report.mjs",
+      impact: "The Run waits for the operator's confirmation.",
+      fix: "Record the operator's decision on the exact report.",
       disposition: {
         route: "verification",
         due: "run",
@@ -1335,13 +1394,6 @@ async function runMappedBuild(
         target: "implementation/report.mjs",
         authority: "The Run operator",
         acceptance: "The Run records the confirmation for the exact report.",
-      },
-    };
-    const reviewResult = {
-      laneOutput: {
-        ...result.laneOutput,
-        schemaVersion: 2,
-        findings: [operatorProof],
       },
     };
     const writerResult = {
@@ -1354,128 +1406,159 @@ async function runMappedBuild(
         findings: [operatorProof],
       },
     };
-    if (!writer) {
-      const materials = bundle.authoring.handoff.reviewMaterials;
-      expect(materials.phase).toBe("pre-assembly");
-      expect(
-        materials.fragments.map((entry: { leaf: string }) => entry.leaf),
-      ).toEqual(
-        expect.arrayContaining([
-          "reference/decision-points.md",
-          "reference/recovery.md",
-          "SKILL.md",
-        ]),
+    const materials = bundle.authoring.handoff.reviewMaterials;
+    expect(materials.phase).toBe("pre-assembly");
+    expect(
+      materials.fragments.map((entry: { leaf: string }) => entry.leaf),
+    ).toEqual(
+      expect.arrayContaining([
+        "reference/decision-points.md",
+        "reference/recovery.md",
+      ]),
+    );
+    for (const entry of [
+      ...materials.fragments,
+      materials.hook,
+      materials.hookImplementation,
+    ]) {
+      const source = bundle.authoring.files.find(
+        (file: { path: string }) => file.path === entry.path,
       );
-      for (const entry of [...materials.fragments, materials.hook]) {
-        const source = bundle.authoring.files.find(
-          (file: { path: string }) => file.path === entry.path,
-        );
-        expect(createHash("sha256").update(source.text).digest("hex")).toBe(
-          entry.sha256,
-        );
-      }
-      const hook = bundle.authoring.files.find(
-        (file: { path: string }) => file.path === materials.hook.path,
-      );
-      expect(hook.text).toContain("workflow-guard.mjs");
-      const missingVoter = {
-        laneOutput: {
-          ...reviewResult.laneOutput,
-          review: {
-            ...reviewResult.laneOutput.review,
-            voterEvidence: undefined,
-          },
-        },
-      };
-      const invalidVote = await api(
-        path + "/submit",
-        "POST",
-        { ...lease, keepClaim: true, result: missingVoter },
-        engineer,
-        400,
-        secret,
-      );
-      expect(invalidVote.findings).toContainEqual(
-        expect.stringContaining(
-          "quick authoring review must include one provider voter",
-        ),
-      );
-      const undeclaredSchema = structuredClone(reviewResult);
-      undeclaredSchema.laneOutput.artifacts[0].content +=
-        "\nOutput Schema: undeclared-report.v3.\n";
-      const pending = await api(
-        path + "/submit",
-        "POST",
-        { ...lease, keepClaim: true, result: undeclaredSchema },
-        engineer,
-        200,
-        secret,
-      );
-      const rejected = await api(
-        path + "/finish",
-        "POST",
-        { ...lease, assessmentHash: pending.assessment.assessmentHash },
-        engineer,
-        409,
-        secret,
-      );
-      expect(rejected.findings).toContainEqual(
-        expect.stringContaining("undeclared-report.v3"),
-      );
-      const afterFailure = await api(
-        path + "/assessment",
-        "GET",
-        undefined,
-        engineer,
-        200,
-        secret,
-      );
-      expect(afterFailure.assessment).toMatchObject({
-        state: "blocked",
-        jobStatus: "claimed",
-        resultHash: pending.assessment.resultHash,
-        blockers: rejected.findings,
-      });
-      expect((await call(base + "/package")).package.assembledHash).toBeNull();
-      expect(
-        (await call(base + "/package/authoring")).readiness.lanes[
-          "skill-review"
-        ].blockers,
-      ).toEqual(expect.arrayContaining(rejected.findings));
-      const refusedVote = await api(
-        path + "/submit",
-        "POST",
-        {
-          ...lease,
-          result: {
-            laneOutput: {
-              ...reviewResult.laneOutput,
-              status: "BLOCKED",
-              summary: operatorProof.problem,
-            },
-          },
-        },
-        engineer,
-        400,
-        secret,
-      );
-      expect(refusedVote.findings).toContainEqual(
-        expect.stringContaining("future Run receipt"),
+      expect(createHash("sha256").update(source.text).digest("hex")).toBe(
+        entry.sha256,
       );
     }
-    const saved = await api(
-      path + "/submit",
-      "POST",
-      {
-        ...lease,
-        result: writer ? writerResult : reviewResult,
-        keepClaim: writer,
+    expect(
+      bundle.authoring.files.find(
+        (file: { path: string }) => file.path === materials.hook.path,
+      ).text,
+    ).toContain("workflow-guard.mjs");
+    const originalReview = reviewFor(first.assessment.reviewedDraftHash);
+    const mirrored = await submitDraft({
+      ...result,
+      packageReview: {
+        ...originalReview,
+        schemaVersion: 2,
+        findings: [operatorProof],
+        review: { ...originalReview.review, findings: [operatorProof] },
       },
+    });
+    expect(mirrored.assessment.summary.findings).toBe(1);
+    expect(mirrored.assessment.findings[0]).toMatchObject({
+      lane: "skill-review",
+      findingId: expect.any(String),
+      interaction: "verify-during-run",
+    });
+    expect(
+      (await call(base + "/package/findings")).observations.filter(
+        (observation: { current: boolean }) => observation.current,
+      ),
+    ).toHaveLength(2);
+    const typedReview = {
+      ...originalReview,
+      schemaVersion: 2,
+      findings: [operatorProof],
+    };
+    const missingVoter = {
+      ...typedReview,
+      review: { ...typedReview.review, voterEvidence: undefined },
+    };
+    const invalidVote = await submitDraft(
+      { ...result, packageReview: missingVoter },
+      400,
+    );
+    expect(invalidVote.findings).toContainEqual(
+      expect.stringContaining(
+        "quick authoring review must include one provider voter",
+      ),
+    );
+    const refusedVote = await submitDraft(
+      {
+        ...result,
+        packageReview: {
+          ...typedReview,
+          status: "BLOCKED",
+          summary: operatorProof.problem,
+        },
+      },
+      400,
+    );
+    expect(refusedVote.findings).toContainEqual(
+      expect.stringContaining("future Run receipt"),
+    );
+    const rejectedEdit = await submitDraft(
+      { ...writerResult, packageReview: originalReview },
+      400,
+    );
+    expect(rejectedEdit.error.message).toContain("without packageReview");
+    const revised = await submitDraft(writerResult);
+    expect(revised.assessment.reviewedDraftHash).not.toBe(
+      first.assessment.reviewedDraftHash,
+    );
+    const stale = await submitDraft(
+      { ...writerResult, packageReview: originalReview },
+      400,
+    );
+    expect(stale.error.message).toContain("reviewedDraftHash");
+    const review = reviewFor(revised.assessment.reviewedDraftHash);
+    const tampered = structuredClone(originalReview);
+    tampered.review.voterEvidence[0]!.reviewedDraftHash =
+      revised.assessment.reviewedDraftHash;
+    expect(
+      (await submitDraft({ ...writerResult, packageReview: tampered }, 400))
+        .findings,
+    ).toContainEqual(expect.stringContaining("evidenceHash"));
+    const undeclaredSchema = structuredClone(review);
+    undeclaredSchema.artifacts[0].content +=
+      "\nOutput Schema: undeclared-report.v3.\n";
+    const pending = await submitDraft({
+      ...writerResult,
+      packageReview: undeclaredSchema,
+    });
+    const rejected = await api(
+      path + "/finish",
+      "POST",
+      { ...lease, assessmentHash: pending.assessment.assessmentHash },
+      engineer,
+      409,
+      secret,
+    );
+    expect(rejected.findings).toContainEqual(
+      expect.stringContaining("undeclared-report.v3"),
+    );
+    const afterFailure = await api(
+      path + "/assessment",
+      "GET",
+      undefined,
       engineer,
       200,
       secret,
     );
-    if (writer) {
+    expect(afterFailure.assessment).toMatchObject({
+      state: "blocked",
+      jobStatus: "claimed",
+      resultHash: pending.assessment.resultHash,
+      blockers: rejected.findings,
+    });
+    expect((await call(base + "/package")).package.assembledHash).toBeNull();
+    expect(
+      (await call(base + "/package/authoring")).readiness.lanes["skill-review"]
+        .blockers,
+    ).toEqual(expect.arrayContaining(rejected.findings));
+    const saved = await submitDraft({ ...writerResult, packageReview: review });
+    expect(
+      saved.assessment.lanes.map((record: { lane: string }) => record.lane),
+    ).toEqual(["workflow-entry", "skill-core", "skill-review"]);
+    await api(path + "/finish", "POST", lease, engineer, 409, secret);
+    await api(
+      path + "/finish",
+      "POST",
+      { ...lease, assessmentHash: first.assessment.assessmentHash },
+      engineer,
+      409,
+      secret,
+    );
+    {
       expect(saved.assessment).toMatchObject({
         state: "ready-for-handoff",
         blockers: [],
@@ -1519,11 +1602,9 @@ async function runMappedBuild(
       });
       await api(path + "/finish", "POST", handoff, engineer, 409, secret);
       const next = (await call(base + "/package/authoring")).jobs;
-      expect(
-        next.filter(
-          (item: { laneId: string }) => item.laneId === "skill-review",
-        ),
-      ).toHaveLength(1);
+      expect(next).toMatchObject([
+        { id: job.id, staged: true, combinedPackage: true },
+      ]);
     }
   }
   const candidate = (await call(base + "/package")).package.assembledHash;
@@ -1721,7 +1802,7 @@ it(
   60000,
 );
 it(
-  "builds from one mapped revision, stages one writer and an independent review, and fences stale builds",
+  "builds from one mapped revision, rechecks edits in one claim and fences stale builds",
   () => runMappedBuild("finish the writer"),
   180000,
 );

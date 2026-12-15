@@ -354,6 +354,13 @@ function validateVoterEvidence(
   if (value.inputHash !== authoringInputHash) {
     findings.push(`${label}.inputHash is stale`);
   }
+  if (
+    value.reviewedDraftHash !== undefined &&
+    (typeof value.reviewedDraftHash !== "string" ||
+      !HASH_PATTERN.test(value.reviewedDraftHash))
+  ) {
+    findings.push(`${label}.reviewedDraftHash is invalid`);
+  }
   if (!HASH_PATTERN.test(String(value.evidenceHash))) {
     findings.push(`${label}.evidenceHash is invalid`);
   }
@@ -378,6 +385,9 @@ function validateVoterEvidence(
   }
   if (findings.length === 0) {
     const candidate = {
+      ...(typeof value.reviewedDraftHash === "string" && {
+        reviewedDraftHash: value.reviewedDraftHash,
+      }),
       id: value.id as string,
       provider: value.provider as string,
       model: value.model as string,

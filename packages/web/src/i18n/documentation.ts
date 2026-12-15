@@ -186,15 +186,15 @@ export const documentationEn = {
   "documentation.workflows.build.preview":
     "In Build and release, choose Build candidate. Check the map revision, pinned sources and Plan preview. Resolve any listed map blockers and reopen the preview after an edit.",
   "documentation.workflows.build.confirm":
-    "Confirm Build candidate to freeze those inputs and the current working package files. Badger records the Plan in Build history, generates the candidate and queues the Package writer. Later map edits belong to a new build.",
+    "Confirm Build candidate to freeze those inputs and the current working package files. Badger records the Plan in Build history, generates the candidate and queues package drafting. Later map edits belong to a new build.",
   "documentation.workflows.package":
-    "Open Build and release → Package. Copy the queued Package writer’s Agent prompt into an Engineer session. This prompt names the job, its workflow version and its required output. The writer uses the frozen map to draft the entry Skill and guidance for every active Node. Badger supplies the script, references, decision points and recovery guide.",
+    "Open Build and release → Package. Copy the Write and review package prompt into an Engineer session. This prompt names the job, its workflow version and its required output. The writer uses the frozen map to draft the entry Skill and guidance for every active Node. Badger supplies the script, references, decision points and recovery guide.",
   "documentation.workflows.package.files":
     "Use Filter package files to find a path such as SKILL.md or reference/. Select the path to preview its contents. The file list shows each file's owner and hash.",
   "documentation.workflows.package.dispatch":
-    "Ask the writer to save its draft, address any package blockers, then hand off the finished job to Badger. Badger checks the guidance against the frozen contract and queues Package reviewer. Copy the reviewer job’s own prompt into a fresh, independent session. Ask it to inspect the candidate files and hand off its finished review.",
+    "Use one prompt for a quick build. The Agent saves and reviews the package in the same claim, fixes affected guidance and rechecks the new draft. Answer open decisions in chat. Request one final handoff when ready. Full reviews and earlier separate jobs keep their independent reviewer.",
   "documentation.workflows.package.vote":
-    "Review vote records the independent reviewer’s answer to “Can this candidate proceed to assembly and evaluation?” Quick review uses one reviewer in one round. The reviewer checks that the guides match the map, people can follow them, claims have evidence and the instructions agree. An approved vote and its warnings appear with the candidate. The owner decides publication after Evaluation.",
+    "Quick review records one same-session vote against the exact saved draft. Check the changes, findings and remaining Run obligations. Badger assembles a passing candidate and queues Evaluation. The owner reviews the result before approval and publication.",
   "documentation.workflows.package.regenerate":
     "If a finding changes the map, pinned source or working package files, build a fresh candidate and review its new inputs. A correction to the current writer draft can be saved and checked within the same claim. Earlier build reports remain available in the history.",
   "documentation.workflows.package.assemble":
@@ -332,7 +332,7 @@ export const documentationEn = {
   "documentation.evaluations.roles":
     "Engineers and Administrators start evaluations. Workflow readers inspect the permitted reports; the Workflow owner uses the current passing evidence when reviewing the package for publication.",
   "documentation.evaluations.start":
-    "Select the workflow version and check the assembled package hash. Mapped builds queue their evaluation when the independent reviewer hands off a passing report. Follow that job. To request a manual evaluation, choose Start evaluation and confirm the preview.",
+    "Select the workflow version and check the assembled package hash. Mapped builds queue their evaluation after a passing review handoff. Follow that job. To request a manual evaluation, choose Start evaluation and confirm the preview.",
   "documentation.evaluations.report":
     "Open the report to inspect the package, authoring, runtime and MCP checks and any deferred evaluation findings. A passing report for the current hash supports owner review. Evidence that can be produced only by a real operator or the selected runner is collected at its declared Run step.",
   "documentation.evaluations.next":
@@ -580,13 +580,13 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.workflows.build.confirm":
     "确认“构建候选包”后，Badger 冻结这些输入和当前工作包文件，将计划记入“构建历史”，生成候选包并排队编写任务。此后对映射的修改通过新的构建进入候选包。",
   "documentation.workflows.package":
-    "打开“构建与发布 → 工作流包”，将已排队的工作流包编写任务提示词复制到工程师 Agent 会话。提示词指定任务、工作流版本和需要提交的内容。编写 Agent 根据冻结的映射起草入口技能和每个启用节点的指南。脚本、参考资料、决策点和恢复指南由 Badger 提供。",
+    "打开“构建与发布 → 工作流包”，将已排队的工作流包编写并审查任务提示词复制到工程师 Agent 会话。提示词指定任务、工作流版本和需要提交的内容。编写 Agent 根据冻结的映射起草入口技能和每个启用节点的指南。脚本、参考资料、决策点和恢复指南由 Badger 提供。",
   "documentation.workflows.package.files":
     "使用“筛选软件包文件”查找路径，例如 SKILL.md 或 reference/。选择路径即可预览内容。文件列表显示各文件的所有者和哈希。",
   "documentation.workflows.package.dispatch":
-    "请编写 Agent 保存草稿、处理阻碍候选包的问题，再将完成的任务交回 Badger。Badger 对照冻结的执行规则检查指南并排队审查任务。复制审查任务自己的提示词，在新的独立会话中检查候选包文件，完成后将审查结果交回 Badger。",
+    "快速构建只需复制一次提示词。Agent 在同一任务中保存并审查草稿，修订相关指南后重新检查。在会话中回答待定问题，完成时再指示 Agent 交接一次。完整审查和此前已分配的独立审查任务仍由独立会话执行。",
   "documentation.workflows.package.vote":
-    "“审阅投票”记录独立审查者对“这个候选包能否进入组装与评估”的判断。快速审查由一名审查者完成一轮，核对指南与映射是否一致、是否可操作、声明是否有证据、说明之间是否矛盾。候选包会保留通过的审查结论和提醒。发布由所有者在评估后决定。",
+    "“审阅投票”记录审查者对“这个候选包能否进入组装与评估”的判断。快速审查在编写会话中对确切草稿投票一次，核对指南与映射是否一致、是否可操作、声明是否有证据、说明之间是否矛盾。候选包会保留通过的审查结论和提醒。发布由所有者在评估后决定。",
   "documentation.workflows.package.regenerate":
     "如果问题的修复改变映射、固定的源技能或工作包文件，请构建新的候选包并审查新的输入。仅修改当前编写草稿时，可在同一领取会话中保存并检查。先前构建的报告保留在历史记录中。",
   "documentation.workflows.package.assemble":
@@ -724,7 +724,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.evaluations.roles":
     "工程师和管理员启动评估。工作流读者查看其有权访问的报告；工作流负责人在审核发布时使用当前通过的证据。",
   "documentation.evaluations.start":
-    "选择工作流版本并核对已组装的包哈希。映射构建在独立审查 Agent 交回通过报告时自动排队评估，请跟踪该任务。如需手动评估，可选择“开始评估”并确认预览。",
+    "选择工作流版本并核对已组装的包哈希。映射构建在审查通过并交接后自动排队评估，请跟踪该任务。如需手动评估，可选择“开始评估”并确认预览。",
   "documentation.evaluations.report":
     "打开报告，查看工作流包、编写、运行时及 MCP 的检查结果，以及延后到评估阶段的问题。当前包哈希的通过报告可用于所有者审核。只有真实操作员或选定运行器才能提供的证据，在声明的运行步骤收集。",
   "documentation.evaluations.next":

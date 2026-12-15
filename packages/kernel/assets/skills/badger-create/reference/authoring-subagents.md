@@ -8,23 +8,20 @@ project. Follow the assignment and output schema supplied for the session.
 
 ## Mapped build jobs
 
-The signed-in Engineer confirms the build from the saved map. Badger
-generates the script, reference and pause-point material and queues
-**Package writer**. The Engineer opens that prompt in an Agent session.
-The writer returns `laneOutput` for the entry Skill and `nodeGuidance` for
-active Node Skills, following the schema in the claimed job. Badger
-checks the staged guidance against the frozen contract.
+The signed-in Engineer confirms the build from the saved map. For a new
+quick mapped build, copy **Write and review package** once. Save `laneOutput`
+for the entry Skill and `nodeGuidance` for the active Node Skills. Review
+the exact saved text and its claims against generated materials and pinned
+evidence. Add `packageReview` for skill-review, with `reviewedDraftHash`
+from the assessment inside the hashed vote. Remove the review before
+editing either output, resubmit the guidance and repeat. Resolve local
+issues directly. Ask the Engineer about open decisions and out-of-scope
+changes. Hand off the ready assessment once on the Engineer's instruction.
 
-The Engineer opens the queued **Package reviewer** prompt in a fresh,
-independent Agent session. The reviewer checks the staged artifacts and
-records its actual vote. Each session saves and assesses its own draft,
-then hands it off on the Engineer's instruction. The coordinating session
-shows the queued jobs and waits for their handoffs. On an explicit
-finding instruction, the active session can claim the specific follow-up
-returned by Badger.
-
-An eligible writer handoff stages the draft and queues the reviewer. A
-passing reviewer handoff clears the review gate. Badger checks assembly
+If the schema assigns **Package writer** and **Package reviewer** separately,
+the Engineer opens the queued reviewer prompt in an independent session
+after writer handoff. Full review retains its independent voters.
+Badger checks assembly
 readiness, assembles the candidate, and queues Evaluation for its exact hash.
 The Workflow owner or authorized Administrator signs off on review approval
 and publication in the dashboard. [Evaluation and Review Evidence](eval-provider.md)
@@ -91,7 +88,7 @@ the check's coverage stays open for repair.
 ## Lane responsibilities and dependencies
 
 Separate lane dispatch uses these waves. The mapped build records the same
-lane evidence through generation, writing and independent review.
+lane evidence through generation, writing and review.
 
 | Lane             | Wave              | Responsibility                                                                        | Authored leaves                                         |
 | ---------------- | ----------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------- |

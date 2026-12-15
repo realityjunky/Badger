@@ -15,6 +15,9 @@ const skillReviewInstructions =
 const scriptEffectDraftInstructions =
   "Scope this draft to scriptEffects for the exact Skill version in this claim. Follow scriptEffectContract in context.json and cite the pinned scripts, invoked helpers and configuration that support each effect. Record conditions and unresolved uncertainties. Return the suggestions in result.json using output-schema.json. Carry forward any saved facts or use an empty facts array for a new result. Use an empty interfaces array. The Engineer reviews the saved suggestions and selects Send effect draft to uploader. The responsible uploader personally confirms the declaration for that Skill version.";
 
+const packageSession =
+  "Write and review this package in one session. Save laneOutput and nodeGuidance first, without packageReview. Keep the same claim. When the assessment says review-needed, immediately review those exact saved artifacts. Ask me here only about unresolved decisions, conflicting evidence or changes outside the assigned guidance. Fix local issues in place, preserve unaffected text and repeat the review after each edit. Report a repeated blocker with its evidence and stop for a decision if another pass makes no progress. Show the final changes, remaining Run obligations and open decisions concisely. Ask for one final handoff only when ready.";
+
 export async function draftingJobPrompt(
   tx: Queryable,
   job: DraftingJobRow,
@@ -25,6 +28,7 @@ export async function draftingJobPrompt(
   const target = publicDraftingJob(job);
   const outputLocale = target.outputLocale;
   const planRepair = job.context_bundle.planRepair;
+  const combined = job.context_bundle.authoring?.packageReview;
   if (outputLocale === null)
     throw new RequestError(
       409,
@@ -50,6 +54,7 @@ export async function draftingJobPrompt(
           revision: job.revision,
         })}`,
         `Expected context hash: ${job.context_hash}.`,
+        ...(combined ? [packageSession] : []),
         `Output locale: ${JSON.stringify(outputLocale)}. Read instructions.md, context.json, output-schema.json, the pinned files and any existing result.json in the new claim folder.`,
         "Save result.json with submit_job and verify the saved hash. Read the returned assessment after claim and every save. Show issues, suggestions, choices and their consequences. Ask each unresolved question here. Record my exact answers and instructions with respond_to_finding. Use Questionnaire only when I explicitly defer a question.",
         scriptEffectDraft
@@ -63,7 +68,13 @@ export async function draftingJobPrompt(
   const followUp = job.context_bundle.authoringFollowUp;
   const lane = authoring?.plan.lanes.find(({ id }) => id === job.lane_id);
   const scaffolds =
-    lane?.contentLeaves.flatMap((artifactPath) => {
+    [
+      ...(lane?.contentLeaves ?? []),
+      ...(combined
+        ? (authoring?.plan.lanes.find((item) => item.id === "skill-review")
+            ?.contentLeaves ?? [])
+        : []),
+    ].flatMap((artifactPath) => {
       const markdown = authoringContentScaffold(artifactPath);
       return markdown
         ? [`### \`${artifactPath}\`\n\n\`\`\`markdown\n${markdown}\n\`\`\``]
@@ -91,6 +102,15 @@ export async function draftingJobPrompt(
       },
       [
         draftingLanguageInstructions(outputLocale),
+        ...(combined
+          ? [
+              packageSession,
+              "This job covers workflow-entry, skill-core and skill-review. The following review method applies within this claim. Use the saved writer pair and generated dependencies as the pre-assembly inputs. The single handoff replaces any intermediate handoff wording in the templates.",
+              combined.template.body,
+              "Start from this claim's latest saved result. On a new build, reuse compatible text from authoring.priorGuidance by path, check every changed contract and regenerate claims and citations. Read writerMaterials.reviewBriefPath, handoff.reviewMaterials (including both hooks), upstream records, pinned files and finding history. Check the full package for contract fit, usability, evidence and consistency, including every earlier blocker. Keep inline draft text as the authority for entry and Node guidance.",
+              "Add packageReview as the skill-review lane output. Record your actual same-session quick vote. Include assessment.reviewedDraftHash as reviewedDraftHash inside the voter before computing evidenceHash over all seven fields. Retain the frozen authoringInputHash as inputHash. Never claim independence. Remove packageReview before changing the guidance, save and review the fresh hash. Keep Run evidence due during the Run. Finish only on the Engineer's final instruction.",
+            ]
+          : []),
         ...(authoring ||
         job.context_bundle.findingWork ||
         job.kind === "source-study"
@@ -181,9 +201,9 @@ export async function draftingJobPrompt(
                     "For the Package writer, keep an operation's implementation, binding, and enforcement in scope for writing. Carry proof produced by the installed runner at execution as route verification, due run. Reuse the earlier finding ID and applicable evidence, and identify any changed inputs. A missing future receipt is a Run obligation. Complete the writer handoff with those obligations intact. Report an actual missing package guard or runner entry point separately with its evidence.",
                   ]
                 : []),
-              ...(job.kind === "review-vote"
+              ...(job.kind === "review-vote" || combined
                 ? [
-                    "For a completed provider review, include review.voterEvidence with one actual vote in quick mode or three independent votes in full mode. Each vote has id, provider, model, inputHash, passed, findings and evidenceHash. Use the handoff's hashes.authoringInputHash. Hash the six vote fields before adding evidenceHash with hashAuthoringReviewVoterEvidence, or SHA-256 of compact JSON with recursively sorted object keys. Record the actual provider session and its own findings. Carry inherited Run obligations in the lane findings.",
+                    "For a completed provider review, include review.voterEvidence with one actual vote in quick mode or three independent votes in full mode. Each vote has id, provider, model, inputHash, passed, findings and evidenceHash. Use the handoff's hashes.authoringInputHash. Hash all vote fields before adding evidenceHash with hashAuthoringReviewVoterEvidence, or SHA-256 of compact JSON with recursively sorted object keys. Record the actual provider session and its own findings. Carry inherited Run obligations in the lane findings.",
                     "Preserve each continuing verification finding's evidence deadline. For evidence due at a Run, use route verification and due run, retain the finding and list it under warnings. When these are the only obligations, return DONE with an approved package review. Give any missing package implementation or binding its own finding. Apply the workflow's recorded operator policy.",
                   ]
                 : []),

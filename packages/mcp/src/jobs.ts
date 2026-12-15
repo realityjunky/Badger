@@ -56,6 +56,10 @@ interface LocalClaim extends JobInput {
 }
 
 interface AuthoringContext {
+  priorGuidance?: {
+    lane: string;
+    artifacts: { path: string; content: string }[];
+  }[];
   files: { path: string; text: string; hash: string }[];
   mapped?: boolean;
   handoff?: Pick<AuthoringHandoff, "hashes" | "lane">;
@@ -71,18 +75,31 @@ function writerTemplate(authoring?: AuthoringContext) {
     !nodes?.nodeContext
   )
     return undefined;
+  const prior = new Map(
+    authoring.priorGuidance?.flatMap((record) =>
+      record.artifacts.map(
+        (artifact) => [artifact.path, artifact.content] as const,
+      ),
+    ),
+  );
   const artifacts = [];
   for (const node of nodes.nodeContext) {
     if (!node.artifactPath || node.contractMarkdown === undefined)
       return undefined;
-    artifacts.push({ path: node.artifactPath, content: node.contractMarkdown });
+    const previous = prior.get(node.artifactPath);
+    artifacts.push({
+      path: node.artifactPath,
+      content: previous?.includes(node.contractMarkdown)
+        ? previous
+        : node.contractMarkdown,
+    });
   }
   return {
     laneOutput: {
       schemaVersion: 2,
       lane: "workflow-entry",
       ...entry.hashes,
-      artifacts: [{ path: "SKILL.md", content: "" }],
+      artifacts: [{ path: "SKILL.md", content: prior.get("SKILL.md") ?? "" }],
       claims: [],
     },
     nodeGuidance: {
@@ -557,9 +574,14 @@ export async function finishJob(
               ? `${api.url}/workflows/${encodeURIComponent(input.workflowId)}/versions/${encodeURIComponent(input.versionId)}#plan`
               : `${api.url}/questionnaire?workflow=${encodeURIComponent(input.workflowId)}&version=${encodeURIComponent(input.versionId)}&panel=suggestions`,
         message:
-          action === "submit"
-            ? `The latest draft was saved with hash ${savedDraft!.resultHash} at ${savedDraft!.resultPath}. job.result and job.resultHash preserve the first submission; use job.currentResultHash and job.currentResultPath for the current draft. ${savedDraft!.claimRetained ? "This MCP session keeps the job claimed for follow-up changes. Edit result.json and call submit_job again as needed. Read the server assessment, present the choices in chat, and wait for the Engineer to request handoff." : "The claim was released. Update and restart the local Badger MCP before continuing an iterative drafting session."}`
-            : "The drafting session is finished. A person can review and edit the suggestions in the dashboard, or claim the job again with an Agent. Only a person can accept or discard them.",
+          response.assessment?.state === "review-needed" &&
+          savedDraft?.claimRetained
+            ? "Review the saved guidance now in this claim. Bind the vote to assessment.reviewedDraftHash. Remove packageReview before any edits and submit_job again."
+            : response.assessment?.state === "staged"
+              ? "Badger staged the exact assessed outputs. Check relatedJobs and evaluation_status for the next step."
+              : action === "submit"
+                ? `The latest draft was saved with hash ${savedDraft!.resultHash} at ${savedDraft!.resultPath}. job.result and job.resultHash preserve the first submission; use job.currentResultHash and job.currentResultPath for the current draft. ${savedDraft!.claimRetained ? "This MCP session keeps the job claimed for follow-up changes. Edit result.json and call submit_job again as needed. Read the server assessment, present the choices in chat, and wait for the Engineer to request handoff." : "The claim was released. Update and restart the local Badger MCP before continuing an iterative drafting session."}`
+                : "The drafting session is finished. A person can review and edit the suggestions in the dashboard, or claim the job again with an Agent. Only a person can accept or discard them.",
       }
     : response;
 }

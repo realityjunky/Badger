@@ -80,6 +80,7 @@ export interface AuthoringHandoff {
     semanticDossierHash?: string;
   }>;
   writerMaterials?: {
+    reviewBriefPath?: string;
     workflowProtocolPath: string;
     fragments: NonNullable<AuthoringHandoff["reviewMaterials"]>["fragments"];
   };
@@ -581,9 +582,16 @@ export async function buildAuthoringHandoff(
     options.includeWriterMaterials &&
     options.lane === "workflow-entry" &&
     !!plan.semanticDossier?.workingDossier?.content.contract;
-  const materialDependencies = mappedWriter
-    ? [...new Set<AuthoringLaneId>([...lane.dependencies, "pause-points"])]
-    : lane.dependencies;
+  const combined = mappedWriter && plan.depth === "quick";
+  const materialDependencies = combined
+    ? plan.lanes
+        .find((item) => item.id === "skill-review")!
+        .dependencies.filter(
+          (id) => id !== "workflow-entry" && id !== "skill-core",
+        )
+    : mappedWriter
+      ? [...new Set<AuthoringLaneId>([...lane.dependencies, "pause-points"])]
+      : lane.dependencies;
   const materialRecords = await Promise.all(
     materialDependencies.map(async (dependency) => {
       const recordPath = path.join(
@@ -636,8 +644,8 @@ export async function buildAuthoringHandoff(
       };
     }),
   );
-  const upstreamRecords = materialRecords.filter((record) =>
-    lane.dependencies.includes(record.lane),
+  const upstreamRecords = materialRecords.filter(
+    (record) => combined || lane.dependencies.includes(record.lane),
   );
   const workflow = proposal.workflow;
   const nodeContext =
@@ -656,6 +664,12 @@ export async function buildAuthoringHandoff(
       : undefined;
   const writerMaterials = mappedWriter
     ? {
+        ...(combined && {
+          reviewBriefPath: await resolveRoleBrief(
+            packageRoot,
+            plan.lanes.find((item) => item.id === "skill-review")!.brief,
+          ),
+        }),
         workflowProtocolPath: path.join(
           packageRoot,
           "reference",
@@ -665,8 +679,14 @@ export async function buildAuthoringHandoff(
       }
     : undefined;
   if (writerMaterials) inputPaths.push(...fragments.map((item) => item.path));
+  if (writerMaterials?.reviewBriefPath) {
+    inputPaths.push(
+      writerMaterials.reviewBriefPath,
+      ...upstreamRecords.map((record) => record.path),
+    );
+  }
   let reviewMaterials: AuthoringHandoff["reviewMaterials"];
-  if (options.lane === "skill-review") {
+  if (options.lane === "skill-review" || combined) {
     inputPaths.push(
       path.join(packageRoot, "reference", "package-inventory.json"),
     );

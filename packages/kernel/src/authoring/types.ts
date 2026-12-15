@@ -312,6 +312,7 @@ export interface AuthoringCrossValidationResult {
 }
 
 export interface AuthoringReviewVoterEvidence {
+  reviewedDraftHash?: string;
   id: string;
   provider: string;
   model: string;

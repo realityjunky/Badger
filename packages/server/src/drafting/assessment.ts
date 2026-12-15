@@ -4,6 +4,8 @@ import {
   findingQuestion,
   reportObservations,
   mappedOutputReady,
+  packageOutputs,
+  reviewTarget,
 } from "./report.js";
 import { findingGate, readFindings } from "../findings.js";
 import type { BlobStore } from "../skills/blobs.js";
@@ -53,13 +55,9 @@ export async function assessDraft(
 ) {
   const result = job.review_result ?? job.result;
   const resultHash = job.review_hash ?? job.result_hash;
-  const outputs =
-    result && "laneOutput" in result
-      ? [
-          result.laneOutput,
-          ...(result.nodeGuidance ? [result.nodeGuidance] : []),
-        ]
-      : [];
+  const draft = result && "laneOutput" in result ? result : null;
+  const outputs = draft ? packageOutputs(draft) : [];
+  const combined = !!job.context_bundle.authoring?.packageReview;
   const mapped = !!job.context_bundle.authoring?.mapped;
   const view =
     outputs.length || job.context_bundle.findingWork
@@ -77,13 +75,9 @@ export async function assessDraft(
     };
   });
   const observations = reportObservations(outputs);
-  const indexedHash = outputs.length
-    ? canonicalHash({
-        laneOutput: outputs[0],
-        ...(outputs[1] && { nodeGuidance: outputs[1] }),
-      })
-    : null;
-  const findings = observations.map(({ finding, lane }, ordinal) => {
+  const indexedHash = draft ? canonicalHash(draft) : null;
+  const seen = new Set<string>();
+  const reported = observations.map(({ finding, lane }, ordinal) => {
     const observationId = canonicalHash({
       job: job.id,
       result: indexedHash,
@@ -192,6 +186,17 @@ export async function assessDraft(
         })),
     };
   });
+  const findings = reported.filter((item) => {
+    const key = canonicalHash({
+      ...observations[item.ordinal - 1],
+      findingId: item.findingId,
+      conversation: item.conversation,
+      interaction: item.interaction,
+    });
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const pendingManual =
     view?.manualQuestions.filter((item) => item.jobId === job.id) ?? [];
   if (mapped && pendingManual.length)
@@ -227,7 +232,7 @@ export async function assessDraft(
         );
       }
     }
-    if (mapped && job.kind === "review-vote") {
+    if (mapped && (job.kind === "review-vote" || combined)) {
       blockers.push(...(await readAssemblyFindings(tx, job)));
       blockers.push(
         ...(await findingGate(tx, job.workflow_version_id, "assembly"))
@@ -245,6 +250,8 @@ export async function assessDraft(
     }
   }
   const inChat = findings.filter((item) => item.interaction === "ask-in-chat");
+  if (combined && inChat.length)
+    blockers.push(...inChat.map((item) => item.question!));
   const fileSaveReceipt =
     job.kind === "implement-finding" && resultHash
       ? (
@@ -270,6 +277,7 @@ export async function assessDraft(
     state = job.status;
   else if (!result) state = "draft-needed";
   else if (blockers.length) state = "blocked";
+  else if (combined && !draft?.packageReview) state = "review-needed";
   else
     state =
       job.status === "submitted" ? "awaiting-review" : "ready-for-handoff";
@@ -291,6 +299,8 @@ export async function assessDraft(
       : [];
   const assessment = {
     summary,
+    ...(combined &&
+      draft && { reviewedDraftHash: reviewTarget(job.context_hash, draft) }),
     relatedJobs,
     ...(fileSaveReceipt && { workingFiles: fileSaveReceipt }),
     ...(view && {

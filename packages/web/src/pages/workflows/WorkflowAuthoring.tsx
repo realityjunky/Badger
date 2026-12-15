@@ -36,7 +36,11 @@ function reportResult(job: LaneJob) {
   const accepted =
     job.status === "accepted" && job.decision?.decision?.laneOutput;
   return accepted
-    ? { laneOutput: accepted, nodeGuidance: undefined }
+    ? {
+        laneOutput: accepted,
+        nodeGuidance: undefined,
+        packageReview: undefined,
+      }
     : (job.review?.result ?? job.result);
 }
 type StageFollowUp = {
@@ -339,13 +343,19 @@ export function WorkflowAuthoring({
     setReload((r) => r + 1);
     onChanged();
   };
+  const combined = view?.jobs.some(
+    (job) =>
+      job.combinedPackage &&
+      job.status !== "cancelled" &&
+      job.status !== "rejected",
+  );
   const laneRows = view
     ? Object.values(view.readiness.lanes)
         .filter(
           (lane) =>
             !view.mapped ||
             lane.id === "workflow-entry" ||
-            lane.id === "skill-review" ||
+            (lane.id === "skill-review" && !combined) ||
             view.jobs.some((job) => job.laneId === lane.id),
         )
         .map((lane) => {
@@ -457,7 +467,13 @@ export function WorkflowAuthoring({
         <Alert type="info" showIcon title={t("authoring.regenerateHelp")} />
       ) : (
         <p className="muted">
-          {t(view?.mapped ? "mapping.handoff" : "authoring.help")}
+          {t(
+            combined
+              ? "mapping.combinedHelp"
+              : view?.mapped
+                ? "mapping.handoff"
+                : "authoring.help",
+          )}
         </p>
       )}
       {failure && <Alert type="error" showIcon title={failure} />}
@@ -530,7 +546,7 @@ export function WorkflowAuthoring({
                 rowScope: "row",
                 render: (id: string) =>
                   view.mapped && id === "workflow-entry"
-                    ? t("mapping.writer")
+                    ? t(combined ? "mapping.combined" : "mapping.writer")
                     : view.mapped && id === "skill-review"
                       ? t("mapping.reviewer")
                       : id,
@@ -579,6 +595,15 @@ export function WorkflowAuthoring({
                         </Tag>
                         {job.kind === "review-vote" && (
                           <span>{t("authoring.reviewVote")}</span>
+                        )}
+                        {job.combinedPackage && result && (
+                          <Tag>
+                            {result.packageReview
+                              ? t("authoring.reviewVote") +
+                                " · " +
+                                result.packageReview.status
+                              : t("mapping.reviewPending")}
+                          </Tag>
                         )}
                         {result &&
                           ["claimed", "submitted"].includes(job.status) && (
@@ -721,7 +746,7 @@ export function WorkflowAuthoring({
       )}
       <Modal
         open={!!review}
-        title={`${review?.result?.nodeGuidance ? t("mapping.writer") : (review?.laneId ?? "")} · ${t("authoring.report")}`}
+        title={`${review?.combinedPackage ? t("mapping.combined") : review?.result?.nodeGuidance ? t("mapping.writer") : (review?.laneId ?? "")} · ${t("authoring.report")}`}
         onCancel={() => {
           if (busy) return;
           setReview(null);
@@ -818,6 +843,12 @@ export function WorkflowAuthoring({
                 <h4>{t("mapping.nodeGuidance")}</h4>
                 <LaneReportBody output={review.result.nodeGuidance} mapped />
               </section>
+              {review.result.packageReview && (
+                <section aria-label={t("authoring.reviewVote")}>
+                  <h4>{t("authoring.reviewVote")}</h4>
+                  <LaneReportBody output={review.result.packageReview} mapped />
+                </section>
+              )}
             </>
           ) : (
             <LaneReportBody

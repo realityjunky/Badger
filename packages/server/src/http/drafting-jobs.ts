@@ -673,7 +673,8 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
       ) {
         const assessment = await assessDraft(tx, job, actor, input.blobs);
         if (
-          (body.assessmentHash !== undefined &&
+          ((job.context_bundle.authoring?.packageReview ||
+            body.assessmentHash !== undefined) &&
             body.assessmentHash !== assessment.assessmentHash) ||
           assessment.state !== "ready-for-handoff"
         )
@@ -690,7 +691,9 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
           };
       }
       const mappedReview =
-        job.kind === "review-vote" && job.context_bundle.authoring?.mapped;
+        (job.kind === "review-vote" ||
+          !!job.context_bundle.authoring?.packageReview) &&
+        job.context_bundle.authoring?.mapped;
       if (mappedReview && action === "finish")
         await tx.exec("savepoint review_assembly");
       const updated =
@@ -720,7 +723,9 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
       if (isAuthoringJob(updated) && updated.status === "submitted") {
         if (
           action === "finish" ||
-          (action === "submit" && body.keepClaim !== true)
+          (action === "submit" &&
+            body.keepClaim !== true &&
+            !job.context_bundle.authoring?.packageReview)
         ) {
           if (mappedReview && action === "submit")
             await tx.exec("savepoint review_assembly");

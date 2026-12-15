@@ -117,15 +117,18 @@ export interface AuthoringDraftingJob extends Omit<
   "kind" | "result" | "review"
 > {
   kind: "authoring-lane" | "review-vote";
+  combinedPackage?: boolean;
   laneId: string;
   staged?: boolean;
   result: {
     laneOutput: import("@realityjunky/badger").AuthoringLaneOutput;
     nodeGuidance?: import("@realityjunky/badger").AuthoringLaneOutput;
+    packageReview?: import("@realityjunky/badger").AuthoringLaneOutput;
   } | null;
   review: DraftingReview<{
     laneOutput: import("@realityjunky/badger").AuthoringLaneOutput;
     nodeGuidance?: import("@realityjunky/badger").AuthoringLaneOutput;
+    packageReview?: import("@realityjunky/badger").AuthoringLaneOutput;
   }> | null;
 }
 export type AnyDraftingJob =

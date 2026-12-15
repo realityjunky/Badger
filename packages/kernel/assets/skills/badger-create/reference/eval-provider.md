@@ -14,9 +14,11 @@ rounds. Provider findings must identify their voter and the evidence they
 reviewed; full-mode findings count only after the required independent voter
 agreement. Deterministic self-consistency findings are recorded separately.
 
-For a mapped build, use the independent Package reviewer job that the
-Engineer assigned. It contains the staged writer outputs, generated guides,
-frozen Workflow Protocol and exact source evidence. Review checks include:
+For a mapped quick build with `packageReview`, check the last saved entry
+and Node guidance in the same claim, and include `reviewedDraftHash` in
+the vote before hashing it. A separately dispatched Package reviewer uses
+the staged writer outputs in an independent session. In both cases check
+the generated guides, frozen Workflow Protocol and exact source evidence.
 
 - the six-lane dependency graph, claims, and artifact paths;
 - substantive entry Decision Core and internal Node Guidance;

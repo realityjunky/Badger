@@ -40,6 +40,7 @@ export function DraftAssessment({
   const states: Record<string, [string, string]> = {
     "working-files-saved": ["Working files saved", "已保存工作文件"],
     "draft-needed": ["Waiting for a draft", "等待草稿"],
+    "review-needed": ["Review in the same session", "在当前会话中继续审查"],
     blocked: ["Needs work", "需要处理"],
     "ready-for-handoff": ["Ready for handoff", "可交接"],
     "awaiting-review": ["Awaiting review", "等待审核"],

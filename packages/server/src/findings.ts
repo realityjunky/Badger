@@ -153,10 +153,12 @@ export async function indexFindingReports(tx: Queryable, versionId: string) {
     revision_key: string;
     output: AuthoringLaneOutput;
     guidance: AuthoringLaneOutput | null;
+    review: AuthoringLaneOutput | null;
   }>(
     `select j.id,j.package_id,j.lane_id,coalesce(j.decision->>'confirmationHash',j.review_hash,j.result_hash) as revision_key,
       coalesce(j.decision->'decision'->'laneOutput',j.review_result->'laneOutput',j.result->'laneOutput') as output,
-      coalesce(j.review_result->'nodeGuidance',j.result->'nodeGuidance') as guidance
+      coalesce(j.review_result,j.result)->'nodeGuidance' as guidance,
+      coalesce(j.review_result,j.result)->'packageReview' as review
     from drafting_jobs j where j.workflow_version_id=$1 and j.lane_id is not null
       and j.status in ('claimed','submitted','accepted','cancelled','rejected') and j.result_hash is not null
       and not exists(select 1 from finding_report_versions indexed where indexed.job_id=j.id and indexed.revision_key=coalesce(j.decision->>'confirmationHash',j.review_hash,j.result_hash))
@@ -167,12 +169,13 @@ export async function indexFindingReports(tx: Queryable, versionId: string) {
     const resultHash = canonicalHash({
       laneOutput: row.output,
       ...(row.guidance && { nodeGuidance: row.guidance }),
+      ...(row.review && { packageReview: row.review }),
     });
     await tx.query(
       "insert into finding_report_versions values($1,$2,$3) on conflict do nothing",
       [row.id, row.revision_key, resultHash],
     );
-    const items = reportObservations([row.output, row.guidance]);
+    const items = reportObservations([row.output, row.guidance, row.review]);
     for (const [ordinal, { finding, lane }] of items.entries()) {
       const id = canonicalHash({ job: row.id, result: resultHash, ordinal });
       await tx.query(

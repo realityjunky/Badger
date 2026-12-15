@@ -33,7 +33,30 @@ it("prefills a new writer's contract and preserves saved suggestions on a fresh 
       companion: { handoff: { hashes, nodeContext: [node] } },
     },
   };
-  for (const previous of [null, { saved: "previously submitted" }]) {
+  for (const [reuse, previous] of [
+    [false, null],
+    [true, { saved: "previously submitted" }],
+    [true, null],
+  ] as const) {
+    if (reuse)
+      Object.assign(contextBundle.authoring, {
+        priorGuidance: [
+          {
+            lane: "workflow-entry",
+            artifacts: [{ path: "SKILL.md", content: "Entry" }],
+          },
+          {
+            lane: "skill-core",
+            artifacts: [
+              {
+                path: node.artifactPath,
+                content: "Reviewed instructions\n" + node.contractMarkdown,
+              },
+              { path: "removed", content: "obsolete" },
+            ],
+          },
+        ],
+      });
     const api = new BadgerApi({
       url: "http://127.0.0.1",
       token: "fixture",
@@ -76,8 +99,17 @@ it("prefills a new writer's contract and preserves saved suggestions on a fresh 
       if (previous) expect(result).toEqual(previous);
       else {
         expect(result.nodeGuidance.artifacts).toEqual([
-          { path: node.artifactPath, content: node.contractMarkdown },
+          {
+            path: node.artifactPath,
+            content: reuse
+              ? "Reviewed instructions\n" + node.contractMarkdown
+              : node.contractMarkdown,
+          },
         ]);
+        expect(result.laneOutput.artifacts[0].content).toBe(
+          reuse ? "Entry" : "",
+        );
+        expect(result.packageReview).toBeUndefined();
         expect(result.nodeGuidance.status).toBeUndefined();
       }
     } finally {

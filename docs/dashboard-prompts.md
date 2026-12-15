@@ -68,11 +68,12 @@ not mutate that snapshot, the original Agent submission or its context hash.
    IDs, citations, language and scope, then calls `submit_job` for that claim.
 6. Submission keeps the job **Claimed**. Continue follow-up changes through
    the same Agent session, editing `result.json` and calling `submit_job` again.
-7. The copied prompt authorizes the Agent to call `finish_job` after it saves
-   and verifies the final draft, including a valid draft that reports blockers.
-   The latest assessment identifies the next action. For a ready mapped Package
-   writer this stages the draft and queues the independent reviewer. A passing
-   mapped reviewer handoff assembles the candidate and queues evaluation.
+7. If the job schema includes `packageReview`, review the saved entry and
+   Node outputs immediately in the same session. Include the returned
+   `reviewedDraftHash` in the provider vote and its evidence hash. Remove
+   `packageReview` before revising guidance and repeat. Ask for missing
+   decisions in chat. At the Engineer's request, call `finish_job` with
+   the ready assessment hash. A passing mapped review queues evaluation.
    Questionnaire suggestions enter the records when a person accepts them.
 
 `finish_job` hands over saved suggestions; submit local changes first.
@@ -112,7 +113,7 @@ The map prompt under **Workflow mapping → Map** supplies the workflow and
 version IDs and directs the session to the current map, pinned sources and
 edit schema. Add the task you want to carry out in that session. An Engineer
 can authorize several corrections in one save. A queued package job has its
-own prompt and claim. Use a fresh session for the independent reviewer.
+own prompt and claim. Use a fresh session for separately dispatched reviews.
 
 | Task                     | Read first                                                                                                        | Draft and check                                                                                                                   | Human handoff                                                                                |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -123,8 +124,8 @@ own prompt and claim. Use a fresh session for the independent reviewer.
 | Restatement              | Selected Question and exact latest submitted answer revisions                                                     | Faithful, attributed facts; preserve qualifications and disagreements                                                             | Engineer confirms; answering people acknowledge or dispute                                   |
 | Translation              | Exact source Question revision and explicit target locale                                                         | Question and rationale with unchanged meaning, technical values and uncertainty                                                   | Engineer accepts a translation without replacing canonical text                              |
 | Plan                     | Approved dossier, supporting Ledger facts, kernel planning input, skeleton and schema                             | Complete candidate with bounded Nodes, contracts, routes, guardrails and recovery; named gaps remain unresolved                   | Plan/proposal approvals, initialization and generation remain separate                       |
-| Package writer           | Frozen map, generated contracts, guide files, pins and prior findings | Entry Skill and guidance for each active Node | Hand off the assessed draft to queue independent review |
-| Review vote              | Candidate files, writer guidance, accepted references and frozen workflow | Evidence-backed verdict on whether the package can proceed to assembly and evaluation | A passing mapped handoff queues evaluation. The owner approves publication separately. |
+| Write and review package | Frozen map, generated contracts, guide files, pins and prior findings | Entry Skill and guidance for each active Node | Review the saved pair in the claim and hand off once |
+| Separate review vote     | Candidate files, writer guidance, accepted references and frozen workflow | Evidence-backed verdict on whether the package can proceed to assembly and evaluation | A passing mapped handoff queues evaluation. The owner approves publication separately. |
 | Earlier authoring lanes  | Kernel handoff, approved inputs and accepted dependencies | Assigned claims, owned leaves, evidence and findings | Earlier versions use dashboard acceptance and assembly |
 
 Sources, Dossier, Evaluation and Review/publication also have human-review

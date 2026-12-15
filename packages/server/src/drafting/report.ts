@@ -1,9 +1,27 @@
 import {
+  canonicalHash,
   blocksPackageReview,
   concernsDeferredAfterAuthoring,
   isPackageWritingOrReview,
   type AuthoringLaneOutput,
 } from "@realityjunky/badger";
+import type { PackageDraft } from "./schema.js";
+
+export function packageOutputs(draft: PackageDraft) {
+  return [
+    draft.laneOutput,
+    ...(draft.nodeGuidance ? [draft.nodeGuidance] : []),
+    ...(draft.packageReview ? [draft.packageReview] : []),
+  ];
+}
+
+export function reviewTarget(contextHash: string, draft: PackageDraft) {
+  return canonicalHash({
+    contextHash,
+    laneOutput: draft.laneOutput,
+    nodeGuidance: draft.nodeGuidance,
+  });
+}
 
 export function mappedOutputReady(output: AuthoringLaneOutput) {
   const blocking = isPackageWritingOrReview(output.lane)
