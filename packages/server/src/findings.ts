@@ -2236,7 +2236,7 @@ export async function writeWorkingFiles(
       );
     else
       await tx.query(
-        "insert into package_implementation_files values($1,$2,$3,$4,$5) on conflict(workflow_version_id,path) do update set content=excluded.content,hash=excluded.hash,job_id=excluded.job_id",
+        "insert into package_implementation_files (workflow_version_id,path,content,hash,job_id) values($1,$2,$3,$4,$5) on conflict(workflow_version_id,path) do update set content=excluded.content,hash=excluded.hash,job_id=excluded.job_id,map_revision=null",
         [version, change.path, change.content, digest(change.content), job.id],
       );
   }

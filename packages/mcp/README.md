@@ -118,7 +118,27 @@ Send the edit inline or write `edit.json` in the returned folder and pass
 `folder`. Reuse the edit ID and body on a retry. If another save or pin change
 causes a conflict, open the current job and reconcile the edit before
 submitting again. A working dossier save is visible in the dashboard. The
-Workflow owner approves a revision there.
+Engineer confirms a mapped build there.
+
+For local checkers, compare the `working_dossier_job` implementation inventory
+with the guardrails and their dependencies. Before the first successful build,
+an Engineer can instruct the Agent to supply the missing files in a
+`save_working_dossier` edit. Quote the usual `revision`, `pinsHash` and
+`editId`. The optional `implementation` object takes two fields.
+
+- `fromPublication` selects an immutable `id` and `packageHash` returned by
+  `list_published_workflows` for the immediate predecessor. It starts an
+  empty working directory with only the verified `implementation/` files.
+- `changes` is a required array. Each entry gives a portable `path`,
+  `previousHash` (null for a new file) and UTF-8 `content` (null for removal).
+  The base hash refers to the selected publication or the current working
+  file. New or replaced bytes must match a checker or dependency declared in
+  the resulting map. Use an empty array to keep all inherited files unchanged.
+
+Inspect `readiness` for any remaining bindings and reload the job to check
+the inventory. The save records a revision and withdraws an earlier build
+confirmation. It preserves the checked pins. After generation use the
+assigned implementation job for package changes.
 
 A signed-in Engineer requests drafting from
 **Questionnaire → Drafting jobs and suggestions**. Source study also links there

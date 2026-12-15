@@ -2,7 +2,10 @@ import { Alert, Button, Modal, Space, Tabs, Select } from "antd";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { PlanView } from "../../api/plans.js";
-import { questionnaireRequest } from "../../api/questionnaire.js";
+import {
+  QuestionnaireError,
+  questionnaireRequest,
+} from "../../api/questionnaire.js";
 import type {
   GatePreview,
   WorkflowVersionDetail,
@@ -42,6 +45,10 @@ export function WorkflowRelease({
   }>();
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const implementation =
+    preview?.preview.records.filter(
+      (record) => record.type === "implementation-file",
+    ) ?? [];
   const versionPath = `/workflows/${encodeURIComponent(detail.workflow.id)}/versions/${encodeURIComponent(detail.version.id)}`;
   const path = versionPath + "/gates/workflow-build";
   useEffect(() => {
@@ -93,7 +100,13 @@ export function WorkflowRelease({
         setPreview({ ...result, requestId: crypto.randomUUID() });
       }
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : t("package.failed"));
+      setFailure(
+        error instanceof QuestionnaireError && error.findings.length
+          ? error.findings.map((finding) => finding.message).join("\n")
+          : error instanceof Error
+            ? error.message
+            : t("package.failed"),
+      );
     } finally {
       setBusy(false);
     }
@@ -116,7 +129,14 @@ export function WorkflowRelease({
           {t("stage.evaluation")}
         </Link>
       </Space>
-      {failure && <Alert type="error" showIcon title={failure} />}
+      {failure && !preview && (
+        <Alert
+          type="error"
+          showIcon
+          title={failure}
+          style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}
+        />
+      )}
       <Tabs
         activeKey={tab}
         onChange={(key) => chooseTab(key)}
@@ -189,10 +209,32 @@ export function WorkflowRelease({
         {preview && (
           <>
             <p>{preview.preview.records[0]?.label}</p>
+            {implementation.length > 0 && (
+              <details>
+                <summary>
+                  {t("mapping.implementationFiles")} ({implementation.length})
+                </summary>
+                <ul style={{ overflowWrap: "anywhere" }}>
+                  {implementation.map((file) => (
+                    <li key={file.id}>
+                      <code>{file.label}</code>
+                      <br />
+                      <code>{file.hash}</code>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <SnapshotJson canonical={JSON.stringify(preview.plan, null, 2)} />
           </>
         )}
-        {failure && <Alert type="error" title={failure} />}
+        {failure && (
+          <Alert
+            type="error"
+            title={failure}
+            style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}
+          />
+        )}
       </Modal>
     </section>
   );

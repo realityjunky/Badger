@@ -295,14 +295,7 @@ it("keeps one saved partial dossier across retries and refuses stale edits", asy
   );
 });
 
-async function runMappedBuild(
-  action:
-    | "finish the writer"
-    | "ask a question"
-    | "edit files"
-    | "use chat answer"
-    | "revise pause points",
-) {
+async function mappedFixture() {
   const { base, group, workflow } = await setup();
   const { skill } = await call(
     "/skills",
@@ -398,7 +391,238 @@ async function runMappedBuild(
       ],
     },
   };
-  await call(base + "/working-dossier", "PATCH", edit);
+  return { base, workflow, fields, edit, evidence };
+}
+
+const digest = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+const checker = {
+  path: "implementation/report.mjs",
+  content: "export function check() {}\n",
+  previousHash: null,
+};
+const helper = {
+  path: "implementation/tools.mjs",
+  content: "export const value = 1;\n",
+  previousHash: null,
+};
+
+function checkedReport(
+  edit: Awaited<ReturnType<typeof mappedFixture>>["edit"],
+  dependency = helper,
+) {
+  return {
+    ...edit,
+    contract: {
+      ...edit.contract,
+      nodes: {
+        report: {
+          ...edit.contract.nodes.report,
+          guardrails: [
+            {
+              id: "verify-report",
+              label: "Verify report",
+              validation: "semantic",
+              verification: {
+                kind: "automated-check",
+                role: "report-check",
+                localChecker: {
+                  path: checker.path,
+                  sha256: digest(checker.content),
+                  verify: "check",
+                  dependencies: [
+                    {
+                      path: dependency.path,
+                      sha256: digest(dependency.content),
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      },
+      capabilities: {
+        version: 3,
+        features: ["conditional-routing", "revisioned-attempts"],
+        durability: {
+          version: 1,
+          capabilities: [
+            "mutation-locks",
+            "revision-fences",
+            "transition-journal",
+            "verification-receipts",
+          ],
+          bounds: {
+            runStateBytes: 262144,
+            pendingActionBytes: 262144,
+            trajectoryBytes: 8388608,
+            artifactsBytes: 1048576,
+            claimBytes: 16384,
+            transitionJournalBytes: 1048576,
+            runLockBytes: 16384,
+            verificationReceiptBytes: 65536,
+            verificationReceiptCount: 8,
+          },
+          schemaVersions: {
+            runState: 1,
+            pendingAction: 1,
+            trajectory: 1,
+            artifacts: 1,
+            revisionClaim: 1,
+            transitionJournal: 1,
+            runLock: 1,
+            verificationReceipt: 1,
+          },
+          findingCatalogVersion: 1,
+        },
+      },
+    },
+  };
+}
+
+it("checks all bindings before confirmation and lets only the Engineer supply the pinned files before generation", async () => {
+  const { base, edit } = await mappedFixture();
+  const map = base + "/working-dossier",
+    gate = base + "/gates/workflow-build";
+  const initial = await call(map, "PATCH", checkedReport(edit));
+  expect(
+    initial.readiness.find(
+      (topic: { topic: string }) => topic.topic === "bindings",
+    ).blockers,
+  ).toHaveLength(2);
+  const rejected = await call(gate + "/preview", "POST", {}, engineer, 409);
+  expect(rejected.findings.map((f: { message: string }) => f.message)).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining(checker.path),
+      expect.stringContaining(helper.path),
+    ]),
+  );
+  expect((await call(base + "/package")).jobs).toEqual([]);
+  const { secret } = await call(
+    "/me/tokens",
+    "POST",
+    {
+      workflowRoles: await tokenRoles(service, engineer),
+      name: "Draft files",
+      scopes: ["engineer"],
+    },
+    engineer,
+    201,
+  );
+  const api = planningRequest(service);
+  const patch = {
+    revision: initial.revision,
+    pinsHash: edit.pinsHash,
+    editId: "supply-files",
+    implementation: { changes: [checker, helper] },
+  };
+  await call(map, "PATCH", patch, expert, 403);
+  for (const wrong of [
+    { ...helper, content: helper.content.trim() },
+    { ...helper, previousHash: "a".repeat(64) },
+    { ...helper, path: "implementation/unbound.mjs" },
+    { ...helper, path: "implementation/../outside.mjs" },
+    checker,
+  ]) {
+    await api(
+      map,
+      "PATCH",
+      { ...patch, implementation: { changes: [checker, wrong] } },
+      engineer,
+      400,
+      secret,
+    );
+  }
+  expect((await call(map + "/job")).implementation).toEqual([]);
+  const result = await api(map, "PATCH", patch, engineer, 200, secret);
+  expect(result.content).toEqual(initial.content);
+  expect(result.revision).toBe(2);
+  expect((await api(map, "PATCH", patch, engineer, 200, secret)).revision).toBe(
+    2,
+  );
+  expect((await call(map + "/job")).implementation).toHaveLength(2);
+  const { preview } = await call(gate + "/preview", "POST", {});
+  expect(preview.boundHashes.implementation).toMatch(/^[a-f0-9]{64}$/);
+  expect(preview.records).toContainEqual(
+    expect.objectContaining({ id: helper.path, hash: digest(helper.content) }),
+  );
+  const updated = { ...helper, content: "export const value = 2;\n" };
+  const newMap = checkedReport(edit, updated);
+  await call(map, "PATCH", { ...newMap, revision: 2, editId: "new-check" });
+  expect(
+    (await call(gate + "/preview", "POST", {}, engineer, 409)).error.message,
+  ).toContain("differs from approved");
+  await call(
+    gate + "/commit",
+    "POST",
+    { requestId: "stale-checkers", confirmationHash: preview.confirmationHash },
+    engineer,
+    409,
+  );
+  await call(map, "PATCH", {
+    ...patch,
+    revision: 3,
+    editId: "repair",
+    implementation: {
+      changes: [{ ...updated, previousHash: digest(helper.content) }],
+    },
+  });
+  const { preview: current } = await call(gate + "/preview", "POST", {});
+  expect(current.boundHashes.implementation).not.toBe(
+    preview.boundHashes.implementation,
+  );
+  await api(
+    gate + "/commit",
+    "POST",
+    { requestId: "no", confirmationHash: current.confirmationHash },
+    engineer,
+    403,
+    secret,
+  );
+  await call(gate + "/commit", "POST", {
+    requestId: "build",
+    confirmationHash: current.confirmationHash,
+  });
+  const done = await service.worker().runOnce();
+  expect(done?.status, done?.error ?? "").toBe("succeeded");
+  const pkg = (await call(base + "/package")).package;
+  for (const f of [checker, updated])
+    expect(pkg.files).toContainEqual(
+      expect.objectContaining({ path: f.path, sha256: digest(f.content) }),
+    );
+  expect((await call(base + "/package/authoring")).jobs).toMatchObject([
+    { status: "queued", laneId: "workflow-entry" },
+  ]);
+  await call(
+    map,
+    "PATCH",
+    { ...patch, revision: 4, editId: "after" },
+    engineer,
+    409,
+  );
+  expect((await call(base + "/package")).package.status).toBe("current");
+}, 60000);
+
+async function runMappedBuild(
+  action:
+    | "finish the writer"
+    | "ask a question"
+    | "edit files"
+    | "use chat answer"
+    | "revise pause points",
+) {
+  const { base, workflow, fields, edit, evidence } = await mappedFixture();
+  await call(
+    base + "/working-dossier",
+    "PATCH",
+    action === "finish the writer"
+      ? {
+          ...checkedReport(edit),
+          implementation: { changes: [checker, helper] },
+        }
+      : edit,
+  );
   const gate = base + "/gates/workflow-build";
   await call(gate + "/preview", "POST", {}, expert, 403);
   const last = await call(gate + "/preview", "POST", {});
@@ -1338,6 +1562,117 @@ async function runMappedBuild(
       owner,
     );
   }
+  const { workflow: parent } = await call("/workflows/" + workflow.id);
+  const { version } = await call(
+    "/workflows/" + workflow.id + "/versions",
+    "POST",
+    { revision: parent.revision },
+    engineer,
+    201,
+  );
+  await service.runSourceCheckJobs();
+  const next = "/workflows/" + workflow.id + "/versions/" + version.id;
+  const sources = await call(next + "/gates/sources/preview", "POST", {});
+  await call(next + "/gates/sources/commit", "POST", {
+    confirmationHash: sources.preview.confirmationHash,
+    requestId: "confirm-successor",
+  });
+  const nextMap = next + "/working-dossier";
+  const job = await call(nextMap + "/job");
+  const { publications } = await call(
+    "/workflows/" + workflow.id + "/publications",
+  );
+  const publication = { id: publications[0].id, packageHash: candidate };
+  const changed = { ...helper, content: "export const value = 3;\n" };
+  const successor = {
+    ...checkedReport(edit, changed),
+    revision: job.dossier.revision,
+    pinsHash: job.dossier.pinsHash,
+    editId: "successor",
+    implementation: {
+      fromPublication: publication,
+      changes: [{ ...changed, previousHash: digest(helper.content) }],
+    },
+  };
+  await call(
+    nextMap,
+    "PATCH",
+    {
+      ...successor,
+      implementation: {
+        ...successor.implementation,
+        fromPublication: { ...publication, packageHash: "a".repeat(64) },
+      },
+    },
+    engineer,
+    409,
+  );
+  await call(
+    nextMap,
+    "PATCH",
+    {
+      ...successor,
+      implementation: { ...successor.implementation, changes: [changed] },
+    },
+    engineer,
+    400,
+  );
+  expect((await call(nextMap + "/job")).dossier.revision).toBe(
+    job.dossier.revision,
+  );
+  const prepared = await api(
+    nextMap,
+    "PATCH",
+    successor,
+    engineer,
+    200,
+    secret,
+  );
+  expect(prepared.implementation).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        path: checker.path,
+        sha256: digest(checker.content),
+      }),
+      expect.objectContaining({
+        path: changed.path,
+        sha256: digest(changed.content),
+      }),
+    ]),
+  );
+  expect(prepared.implementation).toHaveLength(2);
+  await call(
+    nextMap,
+    "PATCH",
+    { ...successor, revision: prepared.revision, editId: "reseed" },
+    engineer,
+    409,
+  );
+  const nextGate = next + "/gates/workflow-build";
+  const successorPreview = await call(nextGate + "/preview", "POST", {});
+  await call(nextGate + "/commit", "POST", {
+    confirmationHash: successorPreview.preview.confirmationHash,
+    requestId: "successor-build",
+  });
+  const generation = await service.worker().runOnce();
+  expect(generation?.status, generation?.error ?? "").toBe("succeeded");
+  expect((await call(next + "/package/authoring")).jobs).toMatchObject([
+    { laneId: "workflow-entry", status: "queued" },
+  ]);
+  const prior = await call(
+    "/workflows/" +
+      workflow.id +
+      "/publications/" +
+      publication.id +
+      "/package?packageHash=" +
+      candidate,
+  );
+  expect(prior.snapshot.inventory).toContainEqual(
+    expect.objectContaining({
+      path: helper.path,
+      sha256: digest(helper.content),
+    }),
+  );
   await call(base + "/working-dossier", "PATCH", {
     ...edit,
     editId: "revised",
@@ -1388,7 +1723,7 @@ it(
 it(
   "builds from one mapped revision, stages one writer and an independent review, and fences stale builds",
   () => runMappedBuild("finish the writer"),
-  60000,
+  180000,
 );
 it(
   "opens a field-linked draft question from an unreviewed writer finding and withdraws the candidate",

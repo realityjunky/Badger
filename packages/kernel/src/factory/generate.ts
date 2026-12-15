@@ -2,9 +2,9 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
+import { checkPackageImplementation } from "./package-implementation.js";
 import {
   packageImplementationPath,
-  validatePackageImplementationFiles,
   type PackageImplementationFile,
 } from "../authoring/findings.js";
 import type {
@@ -934,6 +934,12 @@ async function writeScaffold(options: {
 }> {
   const root = path.resolve(options.root);
   const proposal = options.proposal;
+  const implementation = checkPackageImplementation(
+    proposal.workflow.nodes,
+    options.implementationFiles ?? [],
+  );
+  if (implementation.problems.length)
+    throw new Error(implementation.problems.join("\n"));
   const authoringPlanPath = path.join(root, "reference", "authoring-plan.json");
   const authoringPlan = HASH_PATTERN.test(proposal.planHash)
     ? deriveAuthoringPlan({ proposal, depth: options.authoringDepth })
@@ -1098,29 +1104,7 @@ async function writeScaffold(options: {
     path.join(root, "scripts", "badger-hook-guard.mjs"),
     badgerHookGuardScript(),
   );
-  validatePackageImplementationFiles(options.implementationFiles ?? []);
-  const implementation = new Map(
-    (options.implementationFiles ?? []).map((file) => [
-      file.path,
-      file.content,
-    ]),
-  );
-  const checkers = proposal.workflow.nodes.flatMap((node) =>
-    node.guardrails.flatMap((guard) =>
-      guard.verification?.localChecker ? [guard.verification.localChecker] : [],
-    ),
-  );
-  if (checkers.length) {
-    for (const checker of checkers) {
-      for (const source of [checker, ...(checker.dependencies ?? [])]) {
-        const content = implementation.get(source.path);
-        if (content === undefined || sha256(content) !== source.sha256)
-          throw new Error(
-            "Bound local checker differs from approved package bytes: " +
-              source.path,
-          );
-      }
-    }
+  if (implementation.hasCheckers) {
     await atomicWrite(
       path.join(root, "scripts", "workflow-local-checker.mjs"),
       await runtimeAsset("workflow-local-checker.mjs"),

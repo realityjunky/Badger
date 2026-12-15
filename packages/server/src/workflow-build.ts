@@ -1,5 +1,6 @@
 import {
   canonicalHash,
+  checkPackageImplementation,
   composeFactoryPlan,
   deriveFactoryPlan,
   type PlanComposition,
@@ -31,6 +32,8 @@ export async function workflowBuildPreview(
   const findings: GateState["findings"] = [...evidence.findings];
   const dossier = evidence.composition?.snapshot.dossier;
   const basis = dossier?.workingDossier;
+  const files = await buildImplementationFiles(tx, versionId);
+  const records = [...evidence.preview.records];
   let composition: PlanComposition | undefined;
   let proposalHash: string | undefined;
   const reject = (message: string) =>
@@ -93,6 +96,24 @@ export async function workflowBuildPreview(
             ...loaded.serviceBlockers,
           ])
             reject(publicKernelMessage(config, problem));
+          if (!findings.length) {
+            const { inventory, problems } = checkPackageImplementation(
+              loaded.proposal.workflow.nodes,
+              files,
+            );
+            if (problems.length)
+              reject(
+                problems.join("\n") +
+                  "\nSave the matching implementation files before building.",
+              );
+            for (const file of inventory)
+              records.push({
+                type: "implementation-file",
+                id: file.path,
+                label: file.path,
+                hash: file.sha256,
+              });
+          }
         }
       } catch (error) {
         reject(
@@ -104,7 +125,6 @@ export async function workflowBuildPreview(
       }
   } else if (!findings.length)
     reject("Save a workflow map for the checked source versions.");
-  const files = await buildImplementationFiles(tx, versionId);
   const preview = gatePreview({
     gate: "workflow-build",
     workflowVersionId: versionId,
@@ -117,7 +137,7 @@ export async function workflowBuildPreview(
         (await readKernelState(tx, versionId))?.hash ?? canonicalHash(null),
       ...(files.length && { implementation: canonicalHash(files) }),
     },
-    records: evidence.preview.records,
+    records,
     effects: [
       { id: "source-study", state: "done" },
       { id: "questionnaire", state: "done" },

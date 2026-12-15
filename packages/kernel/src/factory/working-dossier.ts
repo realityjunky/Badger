@@ -1,4 +1,5 @@
 import type { SkillSourceFile, WorkflowTransition } from "../types.js";
+import type { PackageFileChange } from "../authoring/findings.js";
 import type {
   WorkflowMapContract,
   MapHook,
@@ -168,6 +169,11 @@ export interface WorkingDossierRevision {
   content: WorkingDossierContent;
 }
 export interface WorkingDossierEdit {
+  /** Build inputs only. Executable content stays out of the semantic dossier. */
+  implementation?: {
+    fromPublication?: { id: string; packageHash: string };
+    changes: PackageFileChange[];
+  };
   contract?: WorkflowMapContract;
   revision: number;
   pinsHash: string;
@@ -191,6 +197,7 @@ export interface DossierRestatementChoice {
 }
 
 export interface WorkingDossierView extends WorkingDossierRevision {
+  implementation?: WorkingDossierJob["implementation"];
   approvedPlanSeed?: { hash: string; edit?: WorkflowMapSeed; problem?: string };
   annotations?: Record<string, MapAnnotation[]>;
   available: boolean;
@@ -208,6 +215,7 @@ export interface WorkingDossierView extends WorkingDossierRevision {
 }
 
 export interface WorkingDossierJob {
+  implementation?: { path: string; sha256: string; bytes: number }[];
   chatAnswers?: DossierChatAnswer[];
   findingResponses?: {
     id: string;
@@ -381,6 +389,26 @@ const mappedDecision = object(
 );
 export const WORKING_DOSSIER_EDIT_SCHEMA = object(
   {
+    implementation: object(
+      {
+        fromPublication: object({ id: identifier, packageHash: digest }, [
+          "id",
+          "packageHash",
+        ]),
+        changes: array(
+          object(
+            {
+              path: { type: "string", minLength: 1, maxLength: 400 },
+              previousHash: { anyOf: [digest, { type: "null" }] },
+              content: { anyOf: [{ type: "string" }, { type: "null" }] },
+            },
+            ["path", "previousHash", "content"],
+          ),
+          256,
+        ),
+      },
+      ["changes"],
+    ),
     contract: object(
       {
         nodes: {
@@ -669,6 +697,7 @@ export const WORKING_DOSSIER_EDIT_SCHEMA = object(
 
 export const WORKING_DOSSIER_INSTRUCTIONS =
   "Read the workflow version, goal, field definitions and pin inventory supplied with this job. " +
+  "Before the first successful build, check the implementation inventory against every local checker and dependency. On the Engineer's instruction, save implementation.changes with the map. To start from the immediate predecessor's published implementation, specify implementation.fromPublication with its id and packageHash. Quote each changed path under implementation/, its previousHash (null for a new path) and its exact UTF-8 content (null to remove). After generation, use assigned implementation jobs. " +
   "Derive the participating Skills and their relationships from that inventory and their evidence. " +
   "Use these field IDs: workflow/workflow/<key>, skill/<skillId>/<key>, node/<occurrenceId>/<key>, interface/<interfaceId>/<key>. " +
   "Inspect each Skill's instructions, relevant references and scripts without executing them. " +

@@ -25,6 +25,7 @@ export {
 export { hashDirectory, hashDirectorySync } from "./workflow-kernel/hash.js";
 export * from "./factory/proposal.js";
 export * from "./factory/generate.js";
+export * from "./factory/package-implementation.js";
 export * from "./factory/state.js";
 export * from "./factory/approved-generation.js";
 export * from "./factory/guide.js";

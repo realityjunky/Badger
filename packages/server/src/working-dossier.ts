@@ -1,6 +1,9 @@
 import { findingConversation, mapChatAnswers } from "./findings.js";
+import { buildImplementationFiles } from "./packages.js";
+import { saveInitialImplementation } from "./mapped-implementation.js";
 import {
   applyWorkingDossierEdit,
+  checkPackageImplementation,
   workflowMapAnnotations,
   workflowMapFromPlan,
   canonicalHash,
@@ -283,8 +286,24 @@ export async function readWorkingDossier(
     workflowId: version.workflowId,
     versionId: version.id,
   });
+  let implementation: WorkingDossierView["implementation"];
+  let problems: string[] = [];
+  if (content.contract) {
+    const files = await buildImplementationFiles(tx, version.id);
+    try {
+      const checked = checkPackageImplementation(
+        Object.values(content.contract.nodes),
+        files,
+      );
+      if (editable) implementation = checked.inventory;
+      problems = checked.problems;
+    } catch (error) {
+      problems = [error instanceof Error ? error.message : String(error)];
+    }
+  }
   return {
     available: basis.available,
+    ...(implementation && { implementation }),
     annotations: workflowMapAnnotations(
       content,
       approved ? head!.snapshot.plan.workflow : undefined,
@@ -310,6 +329,14 @@ export async function readWorkingDossier(
     readiness: handoff.readiness.map(({ topic, blockers }) => ({
       topic,
       blockers: [
+        ...(topic === "bindings"
+          ? problems.map((message, i) => ({
+              id: "implementation-" + i,
+              message:
+                message +
+                ". Save the matching implementation files before building.",
+            }))
+          : []),
         ...projection.fields
           .filter((entry) => entry.topic === topic && entry.blocker)
           .map((entry) => ({
@@ -405,6 +432,7 @@ export async function workingDossierJob(
       goal: version.goal,
     },
     dossier: { revision, pinsHash, pins, content },
+    implementation: view.implementation,
     pins: await Promise.all(
       pins.map(async (pin) => ({
         ...pin,
@@ -541,6 +569,22 @@ export async function saveWorkingDossier(
       deps.clock.now(),
     ],
   );
+  if (edit.implementation) {
+    if (!content.contract)
+      throw new RequestError(
+        400,
+        "Map the executable behavior before staging implementation files.",
+      );
+    await saveInitialImplementation(
+      tx,
+      deps,
+      context,
+      version,
+      revision,
+      content.contract,
+      edit.implementation,
+    );
+  }
   await recordAudit(tx, deps, {
     actor: context,
     channel: context.channel,
