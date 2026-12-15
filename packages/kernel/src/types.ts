@@ -408,6 +408,7 @@ export interface WorkflowInput {
   phaseHandoffs?: PhaseHandoffs;
   kind: "workflow-kernel";
   name: string;
+  nodeSkillPrefix?: string;
   goal: string;
   nodes?: Record<string, NodePatch>;
   customNodes: NodeTemplate[];
@@ -1174,6 +1175,7 @@ export interface WorkflowProtocol {
   phaseHandoffs?: PhaseHandoffs;
   kind: "workflow-kernel";
   name: string;
+  nodeSkillPrefix?: string;
   goal: string;
   nodes: NodeProtocol[];
   edges: WorkflowTransition[];

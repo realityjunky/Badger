@@ -36,6 +36,7 @@ export type MappedNode = Pick<
   >;
 };
 export interface WorkflowMapContract {
+  nodeSkillPrefix?: string;
   phaseHandoffs?: WorkflowInput["phaseHandoffs"];
   nodes: Record<string, MappedNode>;
   outputSchemas: OutputSchema[];
@@ -294,6 +295,9 @@ export function compileWorkflowMap(
     kind: "workflow-kernel",
     name,
     goal,
+    ...(contract.nodeSkillPrefix !== undefined && {
+      nodeSkillPrefix: contract.nodeSkillPrefix,
+    }),
     customNodes,
     outputSchemas: contract.outputSchemas,
     ...(transitions.length && {
@@ -325,6 +329,9 @@ export function workflowMapFromPlan(
   const changed = structuredClone(content);
   const contract: WorkflowMapContract = {
     nodes: {},
+    ...(workflow.nodeSkillPrefix !== undefined && {
+      nodeSkillPrefix: workflow.nodeSkillPrefix,
+    }),
     outputSchemas: workflow.outputSchemas ?? [],
     fields: workflow.routing?.fields ?? workflow.routing?.routingFields,
     routes: workflow.routing?.routes,

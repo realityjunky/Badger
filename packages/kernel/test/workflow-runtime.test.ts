@@ -81,6 +81,37 @@ describe("WorkflowRuntime", () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
+  it("keeps historical long references readable and validates explicit prefixes before a Run", async () => {
+    const protocol = normalizeWorkflow(
+      workflowInput([node("prepare")]),
+    ).protocol;
+    protocol.name = "w".repeat(60);
+    const runtime = createWorkflowRuntime();
+    for (const nodeSkillPrefix of [
+      "../test",
+      "",
+      "UPPER",
+      "bad-",
+      "try--this",
+      "a".repeat(60),
+      null,
+    ]) {
+      await expect(
+        runtime.start({
+          protocol: { ...protocol, nodeSkillPrefix } as typeof protocol,
+          runRoot,
+          runId: "invalid-run",
+        }),
+      ).rejects.toThrow(/nodeSkillPrefix/);
+    }
+    const started = await runtime.start({
+      protocol,
+      runRoot,
+      runId: "old-run",
+    });
+    expect(started.pendingAction?.ref).toBe(protocol.name + "-prepare");
+  });
+
   it("starts and resumes a persisted linear Node action", async () => {
     const input = workflowInput([node("prepare")]);
     const protocol = normalizeWorkflow(input).protocol;

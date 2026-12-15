@@ -228,6 +228,76 @@ describe("Badger authoring lifecycle", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("keeps the entry and bindings while assembling and invoking short Node Skill names", async () => {
+    const original = await buildProposal({ projectRoot: project, planPath });
+    const plan = await readPlan(planPath);
+    plan.workflow.nodeSkillPrefix = "pw";
+    await fs.writeFile(planPath, JSON.stringify(plan));
+    await expect(
+      initializeState({
+        projectRoot: project,
+        planPath,
+        confirmed: true,
+        proposalHash: original.proposalHash,
+      }),
+    ).rejects.toThrow("stale");
+    const { state, authoringPlan, generated } = await createScaffold();
+    expect(authoringPlan.merge.contentLeaves).toContain(
+      "../pw-prepare/SKILL.md",
+    );
+    expect(generated.inventory).toContainEqual(
+      expect.objectContaining({
+        path: "pw-prepare/SKILL.md",
+        owner: "authored",
+      }),
+    );
+    expect(generated.inventory.map((item) => item.path)).not.toContain(
+      "prepared-workflow-prepare/SKILL.md",
+    );
+    const assembled = await assemblePackage(
+      await runManualAuthoringFixture({ state }),
+    );
+    const root = assembled.generated!.packageRoot;
+    const read = (file: string) => fs.readFile(path.join(root, file), "utf8");
+    expect(await read("SKILL.md")).toContain("\nname: prepared-workflow\n");
+    expect(await read("pw-prepare/SKILL.md")).toContain("\nname: pw-prepare\n");
+    expect(await read("badger/skill.yaml")).toContain("id: pw-prepare");
+    expect(await read("badger/guardrails.yaml")).toContain("- pw-prepare");
+    expect(
+      JSON.parse(await read("reference/workflow-protocol.json")),
+    ).toMatchObject({
+      name: "prepared-workflow",
+      nodeSkillPrefix: "pw",
+      nodes: [{ id: "prepare", implementation: { skill: "prepare" } }],
+    });
+    const run = (script: string, ...args: string[]) =>
+      execFileAsync(
+        process.execPath,
+        [path.join(root, "scripts", script), ...args],
+        {
+          cwd: project,
+          env: {
+            ...process.env,
+            BADGER_RUN_ROOT: path.join(project, "short-run"),
+          },
+        },
+      );
+    expect((await run("badger-check.mjs")).stdout).toContain(
+      "badger-package-check-ok",
+    );
+    const start = await run(
+      "workflow-state.mjs",
+      "init",
+      "--run-id",
+      "short-run",
+      "--json",
+    );
+    expect(JSON.parse(start.stdout)).toMatchObject({
+      currentNode: "prepare",
+      pendingAction: { ref: "pw-prepare" },
+    });
+  }, 15000);
+
   it("assembles authored content only after all current lanes are complete", async () => {
     const { state, authoringPlan } = await createScaffold();
     const completed = await runManualAuthoringFixture({ state });

@@ -1,4 +1,5 @@
-import { sha256, slug, stableValue } from "../util.js";
+import { nodeSkillName } from "../workflow/name.js";
+import { sha256, stableValue } from "../util.js";
 import type {
   AuthoringControlPlaneScript,
   AuthoringDag,
@@ -211,10 +212,6 @@ function waveForLane(
   throw new Error(`Authoring lane is not assigned to a wave: ${lane}`);
 }
 
-function concreteNodeSkillPath(workflowName: string, nodeId: string): string {
-  return `../${slug(workflowName) || "workflow"}-${slug(nodeId) || "node"}/SKILL.md`;
-}
-
 function projectionDerivedClaims(
   lane: AuthoringLaneId,
   options: AuthoringLaneProjectionOptions,
@@ -237,8 +234,12 @@ function projectionContentLeaves(
   if (lane !== "skill-core" || !options.activeNodeIds) {
     return [...AUTHORING_PROTOCOL_CONTENT_LEAVES[lane]];
   }
-  return options.activeNodeIds.map((nodeId) =>
-    concreteNodeSkillPath(options.workflowName ?? "workflow", nodeId),
+  const naming = {
+    name: options.workflowName ?? "workflow",
+    nodeSkillPrefix: options.nodeSkillPrefix,
+  };
+  return options.activeNodeIds.map(
+    (nodeId) => `../${nodeSkillName(naming, nodeId)}/SKILL.md`,
   );
 }
 

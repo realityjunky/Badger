@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
+import { nodeSkillName, packageNodeSkillProblems } from "../workflow/name.js";
 import { checkPackageImplementation } from "./package-implementation.js";
 import {
   packageImplementationPath,
@@ -26,7 +27,6 @@ import {
   packageRelativePath,
   replaceDirectory,
   sha256,
-  slug,
   atomicWrite,
 } from "../util.js";
 import {
@@ -55,10 +55,6 @@ import {
   inspectUpgradeSource,
 } from "./source.js";
 import { bundledSourceRoot, bundleSourceSkills } from "./bundle-sources.js";
-
-function nodeSkillName(workflow: string, node: string): string {
-  return `${slug(workflow) || "workflow"}-${slug(node) || "node"}`;
-}
 
 const WORKFLOW_RUNTIME_CERTIFICATION_TASK = "workflow-runtime-certification";
 
@@ -429,11 +425,7 @@ execution or package installation.
 `;
 }
 
-function nodeMarkdown(
-  workflow: string,
-  node: NodeProtocol,
-  protocol: WorkflowProtocol,
-): string {
+function nodeMarkdown(node: NodeProtocol, protocol: WorkflowProtocol): string {
   const required =
     node.requiredSkillCalls
       .map(
@@ -499,7 +491,7 @@ function nodeMarkdown(
           "\n",
         )}\n\n${decisionScope}\n\nIn MCP mode, follow the dashboard gate described under Runtime Access.\n\nIn script adapter mode, after the person confirms the declared choice, submit the typed response through \`scripts/workflow-state.mjs decide\`; WorkflowRuntime validates the choice, inputs, rationale, reviewer attestation, and immutable scope references.\n`
     : "";
-  return `---\nname: ${nodeSkillName(workflow, node.id)}\ndescription: ${JSON.stringify(`Execute the ${node.label} Node of ${workflow}.`)}\n---\n\n# ${node.label}\n\nResponsibility: ${node.responsibility}\n\n${runtimeAccessMarkdown()}\n## Guidance\n\n<!-- AUTHORING PENDING -->\n**Not yet authored.** The skill-core lane must add prerequisites, domain steps, completion reasoning, red flags, and recovery guidance before this scaffold can be assembled.\n\n## Required bindings\n\n${required}\n\n## Evidence\n\n${schemas}${artifactReceiptsMarkdown(protocol, node)}\n${verifications ? `\n## Verification\n\n${verifications}\n\nSubmit bounded receipt evidence or exact receipt references through WorkflowRuntime; receipt contents and issue time are runtime-owned.\n` : ""}\n${decision}\nRecord completion evidence before advancing to the next Node.\n`;
+  return `---\nname: ${nodeSkillName(protocol, node.id)}\ndescription: ${JSON.stringify(`Execute the ${node.label} Node of ${protocol.name}.`)}\n---\n\n# ${node.label}\n\nResponsibility: ${node.responsibility}\n\n${runtimeAccessMarkdown()}\n## Guidance\n\n<!-- AUTHORING PENDING -->\n**Not yet authored.** The skill-core lane must add prerequisites, domain steps, completion reasoning, red flags, and recovery guidance before this scaffold can be assembled.\n\n## Required bindings\n\n${required}\n\n## Evidence\n\n${schemas}${artifactReceiptsMarkdown(protocol, node)}\n${verifications ? `\n## Verification\n\n${verifications}\n\nSubmit bounded receipt evidence or exact receipt references through WorkflowRuntime; receipt contents and issue time are runtime-owned.\n` : ""}\n${decision}\nRecord completion evidence before advancing to the next Node.\n`;
 }
 
 async function runtimeAsset(name: string): Promise<string> {
@@ -553,10 +545,8 @@ function generatedPackagePaths(
   hasAuthoringPlan: boolean,
   hasSourceEvidence: boolean,
 ): string[] {
-  const authoredLeaves = authoringContentLeaves({
-    activeNodeIds: activeNodes(proposal).map((node) => node.id),
-    workflowName: proposal.name,
-  }).map(packageRelativePath);
+  const authoredLeaves =
+    scaffoldAuthoredPaths(proposal).map(packageRelativePath);
   return [
     ...authoredLeaves,
     "reference/workflow-protocol.json",
@@ -652,7 +642,7 @@ function skillDefinition(proposal: FactoryProposal): Record<string, unknown> {
       mode: "deterministic",
     },
     skills: nodes.map((node) => ({
-      id: nodeSkillName(proposal.name, node.id),
+      id: nodeSkillName(proposal.workflow, node.id),
     })),
     agents: [],
     tools: [],
@@ -666,7 +656,7 @@ function guardrailDefinition(
     allowedSkills: [
       proposal.name,
       ...activeNodes(proposal).map((node) =>
-        nodeSkillName(proposal.name, node.id),
+        nodeSkillName(proposal.workflow, node.id),
       ),
     ],
     allowedAgents: [],
@@ -909,13 +899,13 @@ export async function writePackageInventory(
 
 /** Content leaves remain lane-owned even while their scaffold is a placeholder. */
 function scaffoldAuthoredPaths(proposal: FactoryProposal): string[] {
-  return authoringContentLeaves().flatMap((leaf) =>
-    leaf === "../<node-skill>/SKILL.md"
-      ? activeNodes(proposal).map(
-          (node) => `${nodeSkillName(proposal.name, node.id)}/SKILL.md`,
-        )
-      : [leaf],
-  );
+  return [
+    ...authoringContentLeaves({
+      activeNodeIds: activeNodes(proposal).map((node) => node.id),
+      workflowName: proposal.name,
+      nodeSkillPrefix: proposal.workflow.nodeSkillPrefix,
+    }),
+  ];
 }
 
 async function writeScaffold(options: {
@@ -1047,8 +1037,8 @@ async function writeScaffold(options: {
   }
   for (const node of activeNodes(proposal)) {
     await atomicWrite(
-      path.join(root, nodeSkillName(proposal.name, node.id), "SKILL.md"),
-      nodeMarkdown(proposal.name, node, proposal.workflow),
+      path.join(root, nodeSkillName(proposal.workflow, node.id), "SKILL.md"),
+      nodeMarkdown(node, proposal.workflow),
     );
   }
   const evalDocument = evalManifest(proposal);
@@ -1150,6 +1140,18 @@ export async function generatePackage(options: {
   sourceRoots?: readonly string[];
   authoringDepth?: AuthoringDepth;
 }): Promise<GeneratedPackage> {
+  if (
+    options.plan.workflow.nodeSkillPrefix !==
+    options.proposal.workflow.nodeSkillPrefix
+  )
+    throw new Error(
+      "The Plan and proposal have different nodeSkillPrefix values",
+    );
+  const nameProblems = packageNodeSkillProblems(
+    options.proposal.workflow,
+    options.proposal.candidates,
+  );
+  if (nameProblems.length) throw new Error(nameProblems.join("\n"));
   const root = path.resolve(options.destination);
   const sourceRoot = options.plan.sourceRoot
     ? path.resolve(options.projectRoot, options.plan.sourceRoot)

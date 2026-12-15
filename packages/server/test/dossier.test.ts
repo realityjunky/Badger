@@ -482,6 +482,67 @@ function checkedReport(
   };
 }
 
+it("rebuilds from a saved map with a new Node Skill prefix and rejects the previous confirmation", async () => {
+  const { base, edit } = await mappedFixture();
+  const map = base + "/working-dossier";
+  const gate = base + "/gates/workflow-build";
+  const saved = await call(map, "PATCH", edit);
+  const old = await call(gate + "/preview", "POST", {});
+  expect(old.plan).not.toHaveProperty("nodeSkillPrefix");
+  const change = (nodeSkillPrefix: string) => ({
+    revision: saved.revision,
+    pinsHash: saved.pinsHash,
+    editId: "shorten",
+    contract: { ...edit.contract, nodeSkillPrefix },
+  });
+  await call(map, "PATCH", change("Bad/Name"), engineer, 400);
+  const shortened = await call(map, "PATCH", change("rp"));
+  const current = await call(gate + "/preview", "POST", {});
+  expect(current.plan).toMatchObject({
+    name: "report",
+    nodeSkillPrefix: "rp",
+    customNodes: [{ id: "report", implementation: { skill: "report-source" } }],
+  });
+  expect(current.preview.boundHashes.plan).not.toBe(
+    old.preview.boundHashes.plan,
+  );
+  expect(current.preview.boundHashes.proposal).not.toBe(
+    old.preview.boundHashes.proposal,
+  );
+  await call(
+    gate + "/commit",
+    "POST",
+    {
+      confirmationHash: old.preview.confirmationHash,
+      requestId: "stale-build",
+    },
+    engineer,
+    409,
+  );
+  async function build(confirmationHash: string, requestId: string) {
+    await call(gate + "/commit", "POST", { confirmationHash, requestId });
+    const done = await service.worker().runOnce();
+    expect(done?.status, done?.error ?? "").toBe("succeeded");
+    const pkg = (await call(base + "/package")).package;
+    return pkg.files.map((file: { path: string }) => file.path);
+  }
+  const paths = await build(current.preview.confirmationHash, "short-build");
+  expect(paths).toContain("rp-report/SKILL.md");
+  expect(paths).not.toContain("report-report/SKILL.md");
+
+  await call(map, "PATCH", {
+    revision: shortened.revision,
+    pinsHash: shortened.pinsHash,
+    editId: "clear-prefix",
+    contract: edit.contract,
+  });
+  const restored = await call(gate + "/preview", "POST", {});
+  expect(restored.plan).not.toHaveProperty("nodeSkillPrefix");
+  const rebuilt = await build(restored.preview.confirmationHash, "rebuild");
+  expect(rebuilt).toContain("report-report/SKILL.md");
+  expect(rebuilt).not.toContain("rp-report/SKILL.md");
+}, 60000);
+
 it("checks all bindings before confirmation and lets only the Engineer supply the pinned files before generation", async () => {
   const { base, edit } = await mappedFixture();
   const map = base + "/working-dossier",

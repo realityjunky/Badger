@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import { executableContentFindings } from "./commands.js";
+import { nodeSkillName } from "../workflow/name.js";
 import { guidanceNodeForPath } from "./node-contract.js";
 import path from "node:path";
 import type { CreatorState, WorkflowProtocol } from "../types.js";
@@ -10,7 +11,6 @@ import {
   listFiles,
   packageRelativePath,
   sha256,
-  slug,
   stableValue,
 } from "../util.js";
 import { readState, writeState } from "../factory/state.js";
@@ -643,10 +643,6 @@ function hasHeading(
   );
 }
 
-function generatedNodeSkillPath(workflowName: string, nodeId: string): string {
-  return `../${slug(workflowName) || "workflow"}-${slug(nodeId) || "node"}/SKILL.md`;
-}
-
 function containsToken(content: string, token: string): boolean {
   return new RegExp(
     `(?:^|[^A-Za-z0-9_-])${escapeRegExp(token)}(?:$|[^A-Za-z0-9_-])`,
@@ -726,13 +722,7 @@ function declaredRuntimeReferenceFindings(
     }
   }
   const allowedSkillTargets = new Set(
-    activeNodes.flatMap((node) => [
-      node.id,
-      generatedNodeSkillPath(workflow.name, node.id).slice(
-        3,
-        -"/SKILL.md".length,
-      ),
-    ]),
+    activeNodes.flatMap((node) => [node.id, nodeSkillName(workflow, node.id)]),
   );
   for (const match of content.matchAll(
     /\bSKILL\s*:\s*`?([A-Za-z0-9][A-Za-z0-9._/-]*)`?/gu,

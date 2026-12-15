@@ -116,7 +116,7 @@ export const documentationEn = {
   "documentation.workflows.study":
     "Open Workflow mapping → Map and choose Copy prompt. Paste it into a Codex or other Engineer Agent session connected to Badger MCP. The prompt identifies this workflow and version and tells the Agent how to fetch the current revision, exact pinned Skill files and map fields. Append your request, such as “Explain the retry rule and propose a correction.”",
   "documentation.workflows.study.suggestions":
-    "Discuss proposed changes in the session and tell the Agent which ones to save. The dashboard shows saved proposals and results. Use Evidence to inspect a field, its citations and status, edit it, or ask a targeted question. Proposed marks a recommendation. Use Executable behavior to inspect the rules the runner will enforce.",
+    "Discuss proposed changes in the session and tell the Agent which ones to save. The dashboard shows saved proposals and results. Use Evidence to inspect a field, its citations and status, edit it, or ask a targeted question. Proposed marks a recommendation. Use Executable behavior to inspect the rules the runner will enforce. To shorten generated Skill names, enter a Node Skill prefix, check the longest name and choose Save revision. Leave the prefix blank to use the workflow name.",
   "documentation.workflows.study.revisions":
     "One save can include several agreed corrections. Badger assigns the next map revision automatically. For example, ask the Agent to apply 20 reviewed field changes in one save. The next build uses that saved revision. The publication has its own package hash.",
   "documentation.workflows.study.complete":
@@ -509,7 +509,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.workflows.study":
     "打开“工作流映射 → 流程图”，复制提示词并粘贴到已连接 Badger MCP 的工程师 Agent 会话中，例如 Codex。提示词指定了当前工作流和版本，并说明如何读取最新映射修订、已固定的技能文件和映射字段。可追加具体要求，例如“解释重试规则，并提出修改建议”。",
   "documentation.workflows.study.suggestions":
-    "在会话中讨论建议，并指明要保存哪些修改。控制台显示已保存的建议和结果。打开“证据”可查看字段、来源引用和状态，也可编辑字段或针对字段提问。“待确认”表示建议。“执行规则”显示运行器将执行的规则。",
+    "在会话中讨论建议，并指明要保存哪些修改。控制台显示已保存的建议和结果。打开“证据”可查看字段、来源引用和状态，也可编辑字段或针对字段提问。“待确认”表示建议。“执行规则”显示运行器将执行的规则。要缩短生成的 Skill 名称，请输入节点 Skill 前缀，检查最长的名称并选择“保存修订”。留空时使用工作流名称。",
   "documentation.workflows.study.revisions":
     "同意的多项修改可以一次保存，Badger 会自动分配下一个映射修订号。例如，您可以让 Agent 一次保存已审阅的 20 项字段修改。下次构建使用该修订，发布后的包另有自己的哈希。",
   "documentation.workflows.study.complete":

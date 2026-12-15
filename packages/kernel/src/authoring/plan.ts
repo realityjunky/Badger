@@ -178,6 +178,7 @@ function laneDefinitions(proposal: FactoryProposal): AuthoringLane[] {
   return authoringLaneIds().map((id) => {
     const projection = authoringLaneProjection(id, {
       activeNodeIds,
+      nodeSkillPrefix: proposal.workflow.nodeSkillPrefix,
       workflowName: proposal.name,
     });
     return {
@@ -205,6 +206,7 @@ function planForProposal(
       activeNodeIds: options.proposal.workflow.nodes
         .filter((node) => !node.disabled)
         .map((node) => node.id),
+      nodeSkillPrefix: options.proposal.workflow.nodeSkillPrefix,
       workflowName: options.proposal.name,
     }),
   ];

@@ -1443,6 +1443,13 @@ against Postgres. See the repository README for the root delivery commands.
 
 ## Package scaffold generation
 
+For mapped builds, open **Workflow mapping → Executable behavior**, set
+**Node Skill prefix**, and choose **Save revision**. The field edits
+`contract.nodeSkillPrefix` in the saved map. Clear it to use the workflow
+name. Review the new prefix in **Build and release → Build candidate**
+before confirming. Earlier confirmations and published files stay bound to
+their own names. Install the new publication to use the shorter names.
+
 Package generation (#60, migration `0027`) follows initialization. Here `V` is
 `/api/v1/workflows/:workflowId/versions/:versionId`.
 

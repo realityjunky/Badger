@@ -1,6 +1,7 @@
 import { Alert, Button, Modal, Space, Tabs, Select } from "antd";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import type { WorkflowInput } from "@realityjunky/badger";
 import type { PlanView } from "../../api/plans.js";
 import {
   QuestionnaireError,
@@ -40,7 +41,7 @@ export function WorkflowRelease({
   const [history, setHistory] = useState<PlanView>();
   const [preview, setPreview] = useState<{
     preview: GatePreview;
-    plan: object;
+    plan: WorkflowInput;
     requestId: string;
   }>();
   const [failure, setFailure] = useState<string>();
@@ -98,7 +99,7 @@ export function WorkflowRelease({
       } else {
         const result = await questionnaireRequest<{
           preview: GatePreview;
-          plan: object;
+          plan: WorkflowInput;
         }>(basePath, path + "/preview", "POST", {});
         setPreview({ ...result, requestId: crypto.randomUUID() });
       }
@@ -213,6 +214,12 @@ export function WorkflowRelease({
         {preview && (
           <>
             <p>{preview.preview.records[0]?.label}</p>
+            {preview.plan.nodeSkillPrefix && (
+              <p>
+                {t("mapping.prefix")}{" "}
+                <code>{preview.plan.nodeSkillPrefix}</code>
+              </p>
+            )}
             {implementation.length > 0 && (
               <details>
                 <summary>

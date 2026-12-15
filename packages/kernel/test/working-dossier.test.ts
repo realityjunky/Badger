@@ -167,47 +167,52 @@ describe("working dossier readiness", () => {
       "hook",
     ]);
   });
-  it("round-trips a historical Plan without changing its protocol or mutating the stored evidence", () => {
-    const pins = [report, renderer];
-    const content: WorkingDossierContent = {
-      ...reportContent,
-      routes: { handoff: { from: "write", to: "render", kind: "next" } },
-      contract: {
-        nodes: {
-          write: { kind: "action", outputSchemas: [], guardrails: [] },
-          render: { kind: "action", outputSchemas: [], guardrails: [] },
+  it.each([undefined, "rp"])(
+    "round-trips a historical Plan with prefix %s without mutating stored evidence",
+    (nodeSkillPrefix) => {
+      const pins = [report, renderer];
+      const content: WorkingDossierContent = {
+        ...reportContent,
+        routes: { handoff: { from: "write", to: "render", kind: "next" } },
+        contract: {
+          nodes: {
+            write: { kind: "action", outputSchemas: [], guardrails: [] },
+            render: { kind: "action", outputSchemas: [], guardrails: [] },
+          },
+          outputSchemas: [],
         },
-        outputSchemas: [],
-      },
-    };
-    const workflow = compileWorkflowMap(
-      content,
-      pins,
-      "report",
-      "Prepare a report.",
-    );
-    workflow.customNodes[0].responsibility = "Produce the signed report.";
-    const seed = workflowMapFromPlan(
-      reportContent,
-      pins,
-      workflow,
-      "a".repeat(64),
-    );
-    const migrated = applyWorkingDossierEdit(reportContent, {
-      ...seed,
-      revision: 1,
-      pinsHash: "b".repeat(64),
-      editId: "adopt",
-    });
-    expect(
-      normalizeWorkflow(
-        compileWorkflowMap(migrated, pins, workflow.name, workflow.goal),
-      ).protocol,
-    ).toEqual(normalizeWorkflow(workflow).protocol);
-    expect(reportContent.fields["node/write/responsibility"].value).toBe(
-      "Prepare a report.",
-    );
-  });
+      };
+      const workflow = compileWorkflowMap(
+        content,
+        pins,
+        "report",
+        "Prepare a report.",
+      );
+      if (nodeSkillPrefix) workflow.nodeSkillPrefix = nodeSkillPrefix;
+      workflow.customNodes[0].responsibility = "Produce the signed report.";
+      const seed = workflowMapFromPlan(
+        reportContent,
+        pins,
+        workflow,
+        "a".repeat(64),
+      );
+      expect(seed.contract?.nodeSkillPrefix).toBe(nodeSkillPrefix);
+      const migrated = applyWorkingDossierEdit(reportContent, {
+        ...seed,
+        revision: 1,
+        pinsHash: "b".repeat(64),
+        editId: "adopt",
+      });
+      expect(
+        normalizeWorkflow(
+          compileWorkflowMap(migrated, pins, workflow.name, workflow.goal),
+        ).protocol,
+      ).toEqual(normalizeWorkflow(workflow).protocol);
+      expect(reportContent.fields["node/write/responsibility"].value).toBe(
+        "Prepare a report.",
+      );
+    },
+  );
   it("shows a populated source field and the named gaps of a single pinned Skill", () => {
     const hash = "a".repeat(64);
     const study = projectWorkingDossier(

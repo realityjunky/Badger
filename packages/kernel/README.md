@@ -281,6 +281,20 @@ the bundled identities are checked when those originals are absent. An
 available original still detects source drift, and publication approval keeps
 its original-source checks. See `docs/adr/0014-bundle-source-skills.md`.
 
+## Short Node Skill names
+
+An optional `workflow.nodeSkillPrefix` in the FactoryPlan replaces the
+workflow name in generated Node Skill names. For example, `"nodeSkillPrefix":
+"pw"` gives the `prepare` Node the Skill name `pw-prepare`. Omitting it
+preserves the existing naming convention. The entry Skill, source Skills,
+Node IDs and Run locations retain their original names.
+
+Use lowercase letters, digits and single internal hyphens, starting with a
+letter. The kernel checks active Node Skills for the 64-character name limit
+and for collisions with each other, the entry Skill and declared sources.
+Changing the prefix changes the Plan, WorkflowProtocol and package identity.
+Confirm the new proposal and regenerate the package before publication.
+
 ## Run persistence
 
 Generated entry and Node Skills include a Runtime Access section for both

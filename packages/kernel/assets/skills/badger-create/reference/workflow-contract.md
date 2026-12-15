@@ -30,6 +30,15 @@ derives the plan from Workflow mapping when the Engineer confirms a build.
 containing `SKILL.md` and named in `skillSources`. Badger preserves the selected
 source package in the draft before writing the generated control plane.
 
+To shorten the generated Node Skill names, set `workflow.nodeSkillPrefix`
+in the FactoryPlan. With `"nodeSkillPrefix": "pw"`, the `prepare` Node of
+`primer-workflow` becomes `pw-prepare/SKILL.md` with `name: pw-prepare`.
+Omit the field to use `primer-workflow-prepare`. Keep the workflow name,
+Node IDs and source bindings unchanged. Choose a prefix starting with a
+lowercase letter, using lowercase letters, digits and single internal
+hyphens. The complete names must be unique in this package and at most
+64 characters long. Review a fresh proposal after changing the prefix.
+
 Each custom Node declares:
 
 - `id`, `label`, `kind`, and a substantive `responsibility`;

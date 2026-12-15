@@ -10,7 +10,7 @@ import type {
 } from "../types.js";
 import { findSkills, scriptDeclarationProblems } from "./discovery.js";
 import { normalizeWorkflow } from "../workflow/contract.js";
-import { isWorkflowName } from "../workflow/name.js";
+import { isWorkflowName, packageNodeSkillProblems } from "../workflow/name.js";
 import {
   atomicCreate,
   atomicWrite,
@@ -257,7 +257,10 @@ export function createWorkflowKernel(
   async function proposalForPlan(plan: FactoryPlan): Promise<FactoryProposal> {
     const normalized = normalizeWorkflow(plan.workflow);
     const candidates = await resolveCandidates(plan, normalized.requiredSkills);
-    const blockers = blockedCandidateMessages(candidates);
+    const blockers = [
+      ...blockedCandidateMessages(candidates),
+      ...packageNodeSkillProblems(normalized.protocol, candidates),
+    ];
     if (plan.semanticDossier) {
       for (const source of plan.semanticDossier.sources) {
         const candidate = candidates.find(

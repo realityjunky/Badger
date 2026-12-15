@@ -3482,6 +3482,19 @@ code.run-subtle {
 }
 .workflow-map-editor {
   width: 100%;
+  min-width: 0;
+}
+.node-skill-prefix {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  margin-bottom: 8px;
+}
+.node-skill-prefix input {
+  max-width: 28rem;
+}
+.node-skill-prefix .ant-alert {
+  margin-top: 8px;
 }
 
 .package-findings {

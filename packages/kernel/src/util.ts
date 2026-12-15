@@ -52,13 +52,6 @@ export function canonicalHash(value: unknown): string {
   return sha256(canonicalJson(value));
 }
 
-export function slug(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
-}
-
 export function isWithin(root: string, candidate: string): boolean {
   const relative = path.relative(path.resolve(root), path.resolve(candidate));
   return (

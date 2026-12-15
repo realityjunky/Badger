@@ -32,6 +32,10 @@
       "types": "./dist/src/skill-runtime/index.d.ts",
       "import": "./dist/src/skill-runtime/index.js"
     },
+    "./workflow-names": {
+      "types": "./dist/src/workflow/name.d.ts",
+      "import": "./dist/src/workflow/name.js"
+    },
     "./prompts": {
       "types": "./dist/src/authoring/prompt-templates.d.ts",
       "import": "./dist/src/authoring/prompt-templates.js"

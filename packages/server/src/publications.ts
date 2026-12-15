@@ -130,6 +130,7 @@ export async function reviewView(
       }
       for (const node of oldNodes.values()) changes.push(node.label);
       for (const key of [
+        "nodeSkillPrefix",
         "goal",
         "nodes",
         "outputSchemas",

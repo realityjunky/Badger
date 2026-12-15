@@ -31,9 +31,6 @@ function canonicalJson(value) {
 function canonicalHash(value) {
   return sha256(canonicalJson(value));
 }
-function slug(value) {
-  return value.toLowerCase().replace(/[^a-z0-9._-]+/gu, "-").replace(/^-+|-+$/gu, "");
-}
 function isWithin(root, candidate) {
   const relative = path.relative(path.resolve(root), path.resolve(candidate));
   return relative === "" || !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
@@ -16705,6 +16702,56 @@ async function writeRunState(changeDir, state, options = {}) {
   );
 }
 
+// src/workflow/name.ts
+function slug(value) {
+  return value.toLowerCase().replace(/[^a-z0-9._-]+/gu, "-").replace(/^-+|-+$/gu, "");
+}
+var NODE_SKILL_NAME_LIMIT = 64;
+var nodeSkillPrefixSchema = {
+  type: "string",
+  pattern: "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+  maxLength: NODE_SKILL_NAME_LIMIT - 2
+};
+var prefixPattern = new RegExp(nodeSkillPrefixSchema.pattern, "u");
+function isNodeSkillPrefix(value) {
+  return typeof value === "string" && value.length <= nodeSkillPrefixSchema.maxLength && prefixPattern.test(value);
+}
+function nodeSkillName(workflow, nodeId) {
+  return `${slug(workflow.nodeSkillPrefix ?? workflow.name) || "workflow"}-${slug(nodeId) || "node"}`;
+}
+function checkNodeSkillNames(workflow, activeNodeIds, sources) {
+  const prefix = workflow.nodeSkillPrefix;
+  const names = [];
+  const problems = [];
+  if (prefix !== void 0 && !isNodeSkillPrefix(prefix)) {
+    problems.push(
+      `nodeSkillPrefix must start with a lowercase letter and use lowercase letters, digits and single internal hyphens (up to ${nodeSkillPrefixSchema.maxLength} characters).`
+    );
+    return { names, problems };
+  }
+  const reserved = new Set(
+    [workflow.name, ...sources].map((name) => name.toLowerCase())
+  );
+  let collision;
+  for (const id of activeNodeIds) {
+    const name = nodeSkillName(workflow, id);
+    if (name.length > NODE_SKILL_NAME_LIMIT) {
+      problems.push(
+        `Node Skill ${name} exceeds ${NODE_SKILL_NAME_LIMIT} characters. Shorten nodeSkillPrefix or the Node ID ${id}.`
+      );
+    }
+    if (reserved.has(name)) {
+      collision ??= name;
+      problems.push(
+        `Node Skill ${name} conflicts with another Skill in the package. Change nodeSkillPrefix or the Node ID ${id}.`
+      );
+    }
+    reserved.add(name);
+    names.push(name);
+  }
+  return { names, problems, collision };
+}
+
 // src/workflow-runtime/completion.ts
 var ARTIFACT_MAX_BYTES2 = 2 * 1024 * 1024;
 function unique(values) {
@@ -18773,9 +18820,6 @@ function activeNodes2(protocol) {
 function stepId(index, nodeId) {
   return `node-${index + 1}-${nodeId}`;
 }
-function nodeSkillName(workflow, nodeId) {
-  return `${slug(workflow) || "workflow"}-${slug(nodeId) || "node"}`;
-}
 function nodeBindingSkills(node) {
   return [
     node.implementation.skill,
@@ -18786,7 +18830,7 @@ function nodeBindingSkills(node) {
 function compiledSkillIds(protocol, nodes) {
   return [
     .../* @__PURE__ */ new Set([
-      ...nodes.map((node) => nodeSkillName(protocol.name, node.id)),
+      ...nodes.map((node) => nodeSkillName(protocol, node.id)),
       ...nodes.flatMap(nodeBindingSkills)
     ])
   ];
@@ -19023,6 +19067,15 @@ function validateProtocolShape(protocol) {
       );
     }
   }
+  if (protocol.nodeSkillPrefix !== void 0) {
+    const active = activeNodes2(protocol);
+    const { problems } = checkNodeSkillNames(
+      protocol,
+      active.map((node) => node.id),
+      active.flatMap(nodeBindingSkills)
+    );
+    if (problems.length) throw new Error(problems.join("\n"));
+  }
   for (const transition of protocol.edges) {
     if (!transition || typeof transition !== "object") {
       throw new Error("Workflow Protocol transitions must be objects");
@@ -19245,7 +19298,7 @@ function compileDefinition(protocol, nodes, linear) {
         }
       } : {
         type: "invoke_skill",
-        ref: nodeSkillName(protocol.name, node.id)
+        ref: nodeSkillName(protocol, node.id)
       }
     },
     ...linear && nodes[index + 1] ? { next: stepId(index + 1, nodes[index + 1].id) } : {}

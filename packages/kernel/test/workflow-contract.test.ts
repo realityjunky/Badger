@@ -59,6 +59,33 @@ describe("workflow-kernel contract", () => {
     expect(normalized.requiredSkills).toEqual(["primer-design"]);
   });
 
+  it("checks active names after overrides, preserving the original protocol when the prefix is omitted", () => {
+    const input: WorkflowInput = {
+      kind: "workflow-kernel",
+      name: "pw-prepare",
+      goal: "Prepare material.",
+      customNodes: [node(), node({ id: "prepare-" })],
+      outputSchemas: [schema],
+    };
+    expect(normalizeWorkflow(input).protocol).not.toHaveProperty(
+      "nodeSkillPrefix",
+    );
+    input.nodeSkillPrefix = "pw";
+    expect(
+      validateWorkflow(input)
+        .map((item) => item.message)
+        .join(" "),
+    ).toContain("pw-prepare conflicts");
+    input.nodeSkillPrefix = "work";
+    expect(
+      validateWorkflow(input)
+        .map((item) => item.message)
+        .join(" "),
+    ).toContain("work-prepare conflicts");
+    input.nodes = { "prepare-": { disabled: true } };
+    expect(normalizeWorkflow(input).protocol.nodeSkillPrefix).toBe("work");
+  });
+
   it("rejects control overrides and orphan schemas", () => {
     const input: WorkflowInput = {
       kind: "workflow-kernel",

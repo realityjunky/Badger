@@ -91,6 +91,39 @@ describe("workflow-kernel foundation", () => {
     return planPath;
   }
 
+  it("checks generated names against every bundled source and the host limit before initialization", async () => {
+    const kernel = createStandaloneWorkflowKernel({ projectRoot: project });
+    await writeSkill("source");
+    const plan = planFor("source");
+    plan.workflow.name = "a".repeat(61);
+    const propose = async () => kernel.buildProposal(await writePlan(plan));
+    expect((await propose()).blockers.join(" ")).toMatch(/64.*nodeSkillPrefix/);
+    plan.workflow.nodeSkillPrefix = "p".repeat(60);
+    expect((await propose()).canInitialize).toBe(true);
+    plan.workflow.nodeSkillPrefix = "rp";
+    plan.skillSources.push({
+      name: "rp-run",
+      location: await writeSkill("rp-run"),
+    });
+    const collision = await propose();
+    expect(collision.canInitialize).toBe(false);
+    expect(collision.blockers.join(" ")).toContain("rp-run");
+    const destination = path.join(project, "draft");
+    const generate = () =>
+      generatePackage({
+        proposal: collision,
+        plan,
+        destination,
+        projectRoot: project,
+      });
+    await expect(generate()).rejects.toThrow("rp-run");
+    plan.workflow.nodeSkillPrefix = "new";
+    await expect(generate()).rejects.toThrow("different nodeSkillPrefix");
+    await expect(fs.stat(destination)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
   it("produces the same source hash for identical files and references", async () => {
     const first = await writeSkill("primer-design");
     const second = path.join(project, ".codex", "skills", "primer-design");

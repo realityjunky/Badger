@@ -542,6 +542,7 @@ export function WorkflowSourceStudy({
                         </Link>
                       )}
                       <MapContractEditor
+                        workflowName={detail.version.name}
                         key={dossier.revision}
                         dossier={dossier}
                         context={{

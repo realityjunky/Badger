@@ -1,5 +1,6 @@
 import type { FactoryPlan, SkillSourceDeclaration } from "../types.js";
 import { canonicalHash, canonicalJson } from "../util.js";
+import { nodeSkillPrefixSchema } from "../workflow/name.js";
 import { normalizeWorkflow } from "../workflow/contract.js";
 import { parsePlan } from "../workflow-kernel/foundation.js";
 import { compileWorkflowMap } from "./workflow-map.js";
@@ -260,6 +261,7 @@ export function factoryPlanDraftSchema(input: PlanCompositionInput) {
             required: ["kind", "name", "goal", "customNodes"],
             properties: {
               kind: { const: "workflow-kernel" },
+              nodeSkillPrefix: nodeSkillPrefixSchema,
               name: { const: input.dossier.workflow.name },
               goal: { const: input.dossier.workflow.goal },
               customNodes: {

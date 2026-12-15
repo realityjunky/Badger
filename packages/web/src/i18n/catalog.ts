@@ -55,6 +55,16 @@ const en = {
   "mapping.release": "Build and release",
   "mapping.map": "Map",
   "mapping.evidence": "Evidence",
+  "mapping.prefix": "Node Skill prefix (optional)",
+  "mapping.prefixHint":
+    "Leave blank to use the workflow name. The entry Skill and source Skills keep their names.",
+  "mapping.prefixPreview": "Longest Node Skill",
+  "mapping.prefixInvalid":
+    "Start with a lowercase letter. Use lowercase letters, digits and single hyphens between words.",
+  "mapping.prefixCollision":
+    "The name {name} is already in use in this package. Choose a different prefix or Node ID.",
+  "mapping.prefixLong":
+    "Use a shorter prefix or Node ID to keep every Skill name within 64 characters.",
   "mapping.contract": "Executable behavior",
   "mapping.plan": "Plan preview",
   "mapping.implementationFiles": "Implementation files and SHA-256 hashes",
@@ -1968,6 +1978,15 @@ const zh: Record<MessageId, string> = {
   "mapping.release": "构建与发布",
   "mapping.map": "流程图",
   "mapping.evidence": "证据",
+  "mapping.prefix": "节点 Skill 前缀（可选）",
+  "mapping.prefixHint":
+    "留空时使用工作流名称。入口 Skill 和来源 Skill 的名称保持不变。",
+  "mapping.prefixPreview": "最长的节点 Skill 名称",
+  "mapping.prefixInvalid":
+    "请以小写字母开头，仅使用小写字母和数字，单词之间可用单个连字符分隔。",
+  "mapping.prefixCollision": "包内已有名称 {name}。请更改前缀或节点 ID。",
+  "mapping.prefixLong":
+    "请缩短前缀或节点 ID，确保每个 Skill 名称不超过 64 个字符。",
   "mapping.contract": "执行规则",
   "mapping.plan": "计划预览",
   "mapping.implementationFiles": "实现文件和 SHA-256 哈希值",

@@ -1,11 +1,12 @@
 import type { NodeProtocol, WorkflowProtocol } from "../types.js";
-import { packageRelativePath, slug } from "../util.js";
+import { nodeSkillName, slug } from "../workflow/name.js";
+import { packageRelativePath } from "../util.js";
 
 export function guidanceNodePath(
   workflow: WorkflowProtocol,
   node: NodeProtocol,
 ): string {
-  return `${slug(workflow.name) || "workflow"}-${slug(node.id) || "node"}/SKILL.md`;
+  return `${nodeSkillName(workflow, node.id)}/SKILL.md`;
 }
 
 export function guidanceNodeForPath(
@@ -17,6 +18,7 @@ export function guidanceNodeForPath(
     (node) => path === guidanceNodePath(workflow, node),
   );
   if (exact) return exact.disabled ? undefined : exact;
+  if (workflow.nodeSkillPrefix !== undefined) return undefined;
   const legacy = workflow.nodes.filter(
     (node) =>
       !node.disabled && path.endsWith(`-${slug(node.id) || "node"}/SKILL.md`),

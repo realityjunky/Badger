@@ -15,7 +15,8 @@ import type {
 } from "../skill-runtime/types.js";
 import { hashSkillPackage } from "../skill-runtime/snapshot.js";
 import { validateSkillPackage } from "../skill-runtime/validate.js";
-import { sha256, slug, stableValue } from "../util.js";
+import { checkNodeSkillNames, nodeSkillName } from "../workflow/name.js";
+import { sha256, stableValue } from "../util.js";
 import type { WorkflowExecutionIdentity } from "./types.js";
 import { createCompletionPlan } from "./completion.js";
 import {
@@ -71,10 +72,6 @@ export function stepId(index: number, nodeId: string): string {
   return `node-${index + 1}-${nodeId}`;
 }
 
-function nodeSkillName(workflow: string, nodeId: string): string {
-  return `${slug(workflow) || "workflow"}-${slug(nodeId) || "node"}`;
-}
-
 function nodeBindingSkills(node: NodeProtocol): string[] {
   return [
     node.implementation.skill,
@@ -89,7 +86,7 @@ function compiledSkillIds(
 ): string[] {
   return [
     ...new Set([
-      ...nodes.map((node) => nodeSkillName(protocol.name, node.id)),
+      ...nodes.map((node) => nodeSkillName(protocol, node.id)),
       ...nodes.flatMap(nodeBindingSkills),
     ]),
   ];
@@ -399,6 +396,15 @@ export function validateProtocolShape(protocol: WorkflowProtocol): void {
       );
     }
   }
+  if (protocol.nodeSkillPrefix !== undefined) {
+    const active = activeNodes(protocol);
+    const { problems } = checkNodeSkillNames(
+      protocol,
+      active.map((node) => node.id),
+      active.flatMap(nodeBindingSkills),
+    );
+    if (problems.length) throw new Error(problems.join("\n"));
+  }
   for (const transition of protocol.edges) {
     if (!transition || typeof transition !== "object") {
       throw new Error("Workflow Protocol transitions must be objects");
@@ -663,7 +669,7 @@ function compileDefinition(
           }
         : {
             type: "invoke_skill" as const,
-            ref: nodeSkillName(protocol.name, node.id),
+            ref: nodeSkillName(protocol, node.id),
           }),
     },
     ...(linear && nodes[index + 1]

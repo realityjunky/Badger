@@ -88,6 +88,7 @@ export interface AuthoringLaneProjectionOptions {
   laneContentLeaves?: Partial<
     Readonly<Record<AuthoringLaneId, readonly string[]>>
   >;
+  nodeSkillPrefix?: string;
   workflowName?: string;
 }
 

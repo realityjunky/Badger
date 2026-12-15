@@ -1,4 +1,4 @@
-import { isWorkflowName } from "./name.js";
+import { isWorkflowName, checkNodeSkillNames } from "./name.js";
 import { validatePhaseHandoffs } from "./phase-handoffs.js";
 import {
   externalRootDeclarations,
@@ -598,6 +598,21 @@ export function validateWorkflow(input: WorkflowInput): ValidationFinding[] {
       code: "invalid-name",
       message: "workflow.name must use lowercase letters, digits, and hyphens",
     });
+  if (input.nodeSkillPrefix !== undefined && isWorkflowName(input.name)) {
+    const { problems } = checkNodeSkillNames(
+      input,
+      (input.customNodes ?? [])
+        .filter(
+          (node) =>
+            typeof node.id === "string" &&
+            !(input.nodes?.[node.id]?.disabled ?? node.disabled),
+        )
+        .map((node) => node.id),
+      [],
+    );
+    for (const message of problems)
+      findings.push({ code: "invalid-name", message });
+  }
   if (!input.goal.trim())
     findings.push({
       code: "invalid-name",
@@ -1053,6 +1068,9 @@ export function normalizeWorkflow(input: WorkflowInput): NormalizedWorkflow {
       phaseHandoffs: structuredClone(input.phaseHandoffs),
     }),
     kind: "workflow-kernel",
+    ...(input.nodeSkillPrefix !== undefined && {
+      nodeSkillPrefix: input.nodeSkillPrefix,
+    }),
     name: input.name,
     goal: input.goal,
     nodes,

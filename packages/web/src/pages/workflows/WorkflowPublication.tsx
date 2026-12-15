@@ -159,7 +159,19 @@ export function WorkflowPublication({
               {view.behavior.changes.length ? (
                 <ul>
                   {view.behavior.changes.map((item, i) => (
-                    <li key={i}>{item}</li>
+                    <li key={i}>
+                      {item === "nodeSkillPrefix" ? (
+                        <>
+                          {t("mapping.prefix")}{" "}
+                          <code>
+                            {view.behavior!.workflow.nodeSkillPrefix ??
+                              view.behavior!.workflow.name}
+                          </code>
+                        </>
+                      ) : (
+                        item
+                      )}
+                    </li>
                   ))}
                 </ul>
               ) : (
