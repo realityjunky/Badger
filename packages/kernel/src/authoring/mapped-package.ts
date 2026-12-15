@@ -1,6 +1,10 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { CreatorState, WorkflowProtocol } from "../types.js";
+import type {
+  CreatorState,
+  MappedHandoffs,
+  WorkflowProtocol,
+} from "../types.js";
 import { sha256 } from "../util.js";
 import {
   routingFields,
@@ -72,7 +76,9 @@ export function mappedManualHandoffs(protocol: WorkflowProtocol): string[] {
 export function mappedDecisionGuide(
   protocol: WorkflowProtocol,
   handoffs = mappedManualHandoffs(protocol),
+  format: "legacy" | MappedHandoffs = "transitions-v2",
 ) {
+  const limit = format === "transitions-v2" ? MAX_ARTIFACT_BYTES : 64 * 1024;
   const decisions = protocol.nodes
     .filter((node) => !node.disabled && node.decision)
     .map((node) => {
@@ -128,7 +134,7 @@ export function mappedDecisionGuide(
   const full = render(
     guards.map(({ target, label }) => `- ${target} — ${label}`),
   );
-  if (Buffer.byteLength(full) <= MAX_ARTIFACT_BYTES) return full;
+  if (Buffer.byteLength(full) <= limit) return full;
 
   const targets = new Map<string, string[]>();
   for (const { target, label } of guards) {
@@ -139,7 +145,7 @@ export function mappedDecisionGuide(
   const grouped = render(
     Array.from(targets, ([label, group]) => `- ${group.join(", ")} — ${label}`),
   );
-  if (Buffer.byteLength(grouped) <= MAX_ARTIFACT_BYTES) return grouped;
+  if (Buffer.byteLength(grouped) <= limit) return grouped;
 
   return render([
     "Read the current Node’s full guardrails in [the workflow protocol](workflow-protocol.json) before acting. The following index lists each Node and its guardrail IDs.",
@@ -169,6 +175,7 @@ function mapGuides(
           ),
         ]
       : undefined,
+    state.generated?.mappedHandoffs ?? "legacy",
   );
   const recovery = [
     "# Recovery",

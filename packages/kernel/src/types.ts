@@ -1370,6 +1370,8 @@ export interface PublicationReadinessEvidence {
   readinessHash: string;
 }
 
+export type MappedHandoffs = "transitions" | "transitions-v2";
+
 export interface CreatorState {
   schemaVersion: 1;
   /** Host-owned namespace; standalone projects use .badger. */
@@ -1384,7 +1386,7 @@ export interface CreatorState {
   candidates: SkillCandidate[];
   confirmedProposal?: FactoryProposal;
   generated?: {
-    mappedHandoffs?: "transitions";
+    mappedHandoffs?: MappedHandoffs;
     findingLineage?: string;
     implementationFiles?: import("./authoring/findings.js").PackageImplementationFile[];
     packageRoot: string;

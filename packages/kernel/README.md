@@ -48,6 +48,10 @@ The kernel package includes:
 
 The collaborative service adds a server, a web dashboard, the Badger MCP, and a host installer beside the kernel. Its server role is in `packages/server/` and the web dashboard in `packages/web/`; the expert, engineer, and operator MCP profiles are delivered in `packages/mcp/` (#54, #55, #64, #65, #66, #67), including Run tools that drive this kernel's WorkflowRuntime, mirror each Run to the service (#65), and recover interrupted Runs through it (#67), and the local host installer is delivered in `packages/hosts/` (#64). They call into the kernel and never reimplement it, so WorkflowRuntime stays the only runtime authority. Everything shipped is generic: each deployment keeps its own launcher entries, reverse-proxy routes, and deploy scripts outside the repository. The kernel still excludes ambient resume routing.
 
+Each authored document can contain up to 256 KiB of UTF-8 text. A serialized
+lane output can contain up to 1 MiB including claims and JSON overhead. Earlier
+mapped candidates keep their original decision guide layout during replay.
+
 Authoring in the service (#61) uses this kernel's bounded handoffs, dispatch
 readiness, output validation, record persistence, and confirmed assembly. The
 service keeps accepted outputs immutable and replays them through the kernel in

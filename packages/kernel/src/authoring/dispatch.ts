@@ -20,6 +20,8 @@ import {
 import { readState } from "../factory/state.js";
 import {
   AUTHORING_INPUT_LIMIT_BYTES,
+  AUTHORING_OUTPUT_LIMIT_BYTES,
+  MAX_ARTIFACT_BYTES,
   authoringFragmentPath,
   authoringPlanPath,
   authoringSessionPath,
@@ -34,7 +36,7 @@ import type {
   AuthoringRecord,
 } from "./types.js";
 
-export const AUTHORING_OUTPUT_LIMIT_BYTES = 256 * 1024;
+export { AUTHORING_OUTPUT_LIMIT_BYTES } from "./lifecycle.js";
 
 export interface AuthoringProviderCapabilities {
   writeCreatorState: false;
@@ -615,7 +617,7 @@ export async function buildAuthoringHandoff(
               .relative(options.state.projectRoot, file)
               .split(path.sep)
               .join("/"),
-            64 * 1024,
+            MAX_ARTIFACT_BYTES,
             { label: "Accepted authoring fragment" },
           );
           if (sha256(bytes) !== hash)

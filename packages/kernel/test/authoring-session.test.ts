@@ -13,6 +13,8 @@ import {
 } from "../src/factory/state.js";
 import {
   AUTHORING_INPUT_LIMIT_BYTES,
+  AUTHORING_OUTPUT_LIMIT_BYTES,
+  MAX_ARTIFACT_BYTES,
   AuthoringRevisionConflictError,
   assemblePackage as assemblePackageImplementation,
   authoringReadiness,
@@ -450,7 +452,7 @@ describe("resumable authoring session", () => {
     expect(createHash("sha256").update(proposal).digest("hex")).toBe(
       handoff.confirmedProposal.hash,
     );
-    expect(handoff.outputLimitBytes).toBe(256 * 1024);
+    expect(handoff.outputLimitBytes).toBe(1024 * 1024);
   });
 
   it("rejects oversized confirmed proposals before creating handoff files", async () => {
@@ -765,6 +767,57 @@ describe("resumable authoring session", () => {
     expect(after.authoring?.records).toEqual(before.authoring?.records);
   });
 
+  it("accepts a 256 KiB UTF-8 document inside a larger lane output and refuses one more byte", async () => {
+    const { state, plan } = await createSession();
+    const lane = "workflow-entry";
+    for (const prerequisite of ["script", "reference"] as const) {
+      await recordAuthoring({
+        state,
+        lane: prerequisite,
+        record: {
+          status: "DONE",
+          claims: claims(plan, prerequisite),
+          artifacts: [],
+        },
+      });
+    }
+    const prefix = [
+      "## Decision Core",
+      "### Automatic Node Detection",
+      "Read the current Node from persisted state and match it to the declared work.",
+      "### Resume And Drift",
+      "On resume, re-read persisted state instead of trusting conversation history and handle topic changes explicitly.",
+      "### Decision Classification And Decision Points",
+      "Classify each user decision, automatic handling case, stop condition and manual handoff.",
+      "### Red Flags",
+      "Stop if required evidence is missing.",
+      "复核",
+    ].join("\n\n");
+    const content = prefix + "x".repeat(256 * 1024 - Buffer.byteLength(prefix));
+    expect(Buffer.byteLength(content)).toBe(MAX_ARTIFACT_BYTES);
+    const file = path.join(root, "entry.json");
+    const submit = async (text: string) => {
+      const output = {
+        lane,
+        status: "DONE",
+        claims: claims(plan, lane),
+        artifacts: [
+          { id: "SKILL.md", path: "SKILL.md", present: true, content: text },
+        ],
+      };
+      await fs.writeFile(file, JSON.stringify(output));
+      return recordAuthoringFile({ state, lane, file, confirmed: true });
+    };
+    await expect(submit(content + "!")).rejects.toThrow(
+      /262145 bytes.*262144-byte limit/,
+    );
+    await submit(content);
+    expect(
+      (await authoringReadiness(await readState(project, state.name)))
+        .completedLanes,
+    ).toContain(lane);
+  });
+
   it("preserves prior records when a provider report is oversized or a session summary is partial", async () => {
     const { state, plan } = await createSession();
     await recordAuthoring({
@@ -775,7 +828,7 @@ describe("resumable authoring session", () => {
     const outputPath = path.join(root, "oversized.json");
     await fs.writeFile(
       outputPath,
-      JSON.stringify({ data: "x".repeat(300_000) }),
+      JSON.stringify({ data: "x".repeat(AUTHORING_OUTPUT_LIMIT_BYTES) }),
     );
     await expect(
       recordAuthoringFile({

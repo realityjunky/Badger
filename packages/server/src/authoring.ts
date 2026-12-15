@@ -15,6 +15,7 @@ import { readPromptTemplate } from "./prompt-templates.js";
 import {
   AUTHORING_GENERATOR_CONTRACT_VERSION,
   AUTHORING_INPUT_LIMIT_BYTES,
+  AUTHORING_OUTPUT_LIMIT_BYTES,
   authoringReadiness,
   authoringSessionGateway,
   buildAuthoringHandoff,
@@ -698,8 +699,11 @@ function checkLaneOutput(
   output: AuthoringLaneOutput,
   lane: AuthoringLaneId,
 ) {
-  if (Buffer.byteLength(JSON.stringify(output)) > 256 * 1024)
-    throw new RequestError(413, "Authoring lane output exceeds 256 KiB");
+  if (Buffer.byteLength(JSON.stringify(output)) > AUTHORING_OUTPUT_LIMIT_BYTES)
+    throw new RequestError(
+      413,
+      `Authoring lane output exceeds ${AUTHORING_OUTPUT_LIMIT_BYTES / 1024} KiB`,
+    );
   const artifacts = Array.isArray(output.artifacts) ? output.artifacts : [];
   if (artifacts.some((artifact) => artifact?.contentPath !== undefined))
     throw new RequestError(
@@ -780,8 +784,7 @@ async function replayAuthoring(
     confirmed: true,
   });
   const { state } = await generateFromApprovedProposal({
-    replayLegacyHandoffs:
-      loaded.state.generated?.mappedHandoffs !== "transitions",
+    replayMappedHandoffs: loaded.state.generated?.mappedHandoffs ?? "legacy",
     implementationFiles: loaded.saved.implementation_files,
     projectRoot: loaded.root,
     name: loaded.state.name,

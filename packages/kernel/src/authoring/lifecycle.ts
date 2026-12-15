@@ -103,7 +103,8 @@ const GENERATOR_REGENERATION_REQUIRED =
   "The Badger package generator changed; regenerate the scaffold to continue authoring";
 export const AUTHORING_INPUT_LIMIT_BYTES = 16 * 1024 * 1024;
 const MAX_SUMMARY_BYTES = 8 * 1024;
-export const MAX_ARTIFACT_BYTES = 64 * 1024;
+export const MAX_ARTIFACT_BYTES = 256 * 1024;
+export const AUTHORING_OUTPUT_LIMIT_BYTES = 1024 * 1024;
 const MAX_RECORD_BYTES = 256 * 1024;
 const MAX_ARRAY_LENGTH = 128;
 const MAX_TEXT_BYTES = 8 * 1024;
@@ -3123,7 +3124,7 @@ export async function recordAuthoringFile(options: {
     throw new Error("Authoring lane output cannot be read from .badger state");
   const stats = await fs.lstat(file);
   if (!stats.isFile()) throw new Error("Authoring lane output is not a file");
-  if (stats.size > MAX_RECORD_BYTES)
+  if (stats.size > AUTHORING_OUTPUT_LIMIT_BYTES)
     throw new Error("Authoring lane output exceeds its size limit");
   let value: unknown;
   try {

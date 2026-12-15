@@ -11,6 +11,7 @@ import type {
   FactoryPlan,
   FactoryProposal,
   GeneratedPackageFile,
+  MappedHandoffs,
   NodeProtocol,
   UpgradeMigrationManifest,
   UpgradeSourceEvidence,
@@ -62,7 +63,7 @@ function nodeSkillName(workflow: string, node: string): string {
 const WORKFLOW_RUNTIME_CERTIFICATION_TASK = "workflow-runtime-certification";
 
 export interface GeneratedPackage {
-  mappedHandoffs?: "transitions";
+  mappedHandoffs?: MappedHandoffs;
   findingLineage?: string;
   implementationFiles?: PackageImplementationFile[];
   packageRoot: string;

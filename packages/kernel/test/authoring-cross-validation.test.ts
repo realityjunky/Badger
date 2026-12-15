@@ -184,7 +184,7 @@ describe("authored guidance cross-validation", () => {
     const protocol = workflow();
     protocol.edges.push({ from: "review", to: "review", condition: "success" });
     const repeated = "复核".repeat(1200);
-    const guards = Array.from({ length: 10 }, (_, index) => ({
+    const guards = Array.from({ length: 40 }, (_, index) => ({
       id: "gate-" + index,
       label: repeated,
       validation: "semantic" as const,
@@ -195,6 +195,13 @@ describe("authored guidance cross-validation", () => {
     const small = mappedDecisionGuide(protocol);
     expect(small.split(repeated)).toHaveLength(4);
     expect(small).toContain("- review: gate-0 — " + repeated);
+    finish!.guardrails = guards.slice(2, 10);
+    const expanded = mappedDecisionGuide(protocol);
+    expect(Buffer.byteLength(expanded)).toBeGreaterThan(64 * 1024);
+    expect(expanded.split(repeated)).toHaveLength(11);
+    const replay = mappedDecisionGuide(protocol, undefined, "transitions");
+    expect(Buffer.byteLength(replay)).toBeLessThanOrEqual(64 * 1024);
+    expect(replay.split(repeated)).toHaveLength(2);
     finish!.guardrails = guards.slice(2);
     const grouped = mappedDecisionGuide(protocol);
     expect(Buffer.byteLength(grouped)).toBeLessThanOrEqual(MAX_ARTIFACT_BYTES);
@@ -210,7 +217,7 @@ describe("authored guidance cross-validation", () => {
   it("indexes every distinct guard against the frozen protocol if grouping is insufficient", () => {
     const protocol = workflow();
     protocol.edges.push({ from: "review", to: "review", condition: "success" });
-    const guards = Array.from({ length: 12 }, (_, index) => ({
+    const guards = Array.from({ length: 45 }, (_, index) => ({
       id: "unique-" + index,
       label: "Condition " + index + " " + "x".repeat(6000),
       validation: "semantic" as const,
