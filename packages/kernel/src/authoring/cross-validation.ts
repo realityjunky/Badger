@@ -3,6 +3,8 @@ import path from "node:path";
 import { guidanceNodeForPath, guidanceNodePath } from "./node-contract.js";
 import { executableContentFindings } from "./commands.js";
 import { packageRelativePath, sha256, stableValue } from "../util.js";
+import { validateProtocolShape } from "../workflow-runtime/compiler.js";
+import { validatePhaseHandoffs } from "../workflow/phase-handoffs.js";
 import type {
   Binding,
   NodeProtocol,
@@ -1341,14 +1343,26 @@ function validateDocuments(
 export function crossValidateAuthoredGuidance(
   options: CrossValidateAuthoredGuidanceOptions,
 ): AuthoringCrossValidationResult {
-  if (
-    !isRecord(options.workflow) ||
-    options.workflow.kind !== "workflow-kernel" ||
-    options.workflow.schemaVersion !== 1 ||
-    !Array.isArray(options.workflow.nodes) ||
-    !Array.isArray(options.workflow.edges) ||
-    !Array.isArray(options.workflow.evals)
-  ) {
+  try {
+    const { workflow } = options;
+    if (
+      !isRecord(workflow) ||
+      workflow.kind !== "workflow-kernel" ||
+      ![1, 2].includes(workflow.schemaVersion) ||
+      !Array.isArray(workflow.nodes) ||
+      !Array.isArray(workflow.edges) ||
+      !Array.isArray(workflow.outputSchemas) ||
+      !Array.isArray(workflow.evals) ||
+      workflow.evals.some(
+        (evaluation) => !Array.isArray(evaluation?.requiredOutputSchemas),
+      )
+    )
+      throw new Error("Unsupported or incomplete workflow-kernel protocol");
+    // Keep the original v1 guidance checks. Validate the frozen v2 protocol
+    // without normalizing or rewriting the bytes bound by the authoring plan.
+    if (workflow.schemaVersion === 2) validateProtocolShape(workflow);
+    validatePhaseHandoffs(workflow);
+  } catch (error) {
     return finalizeResult(
       options.workflowProtocolHash ?? "0".repeat(64),
       options.documents.map((document) =>
@@ -1359,7 +1373,7 @@ export function crossValidateAuthoredGuidance(
           "invalid-workflow-protocol",
           "reference/workflow-protocol.json",
           "WorkflowProtocol",
-          "Cross-validation requires the current workflow-kernel protocol shape.",
+          error instanceof Error ? error.message : "Invalid Workflow Protocol",
           { severity: "critical", lens: "self-consistency" },
         ),
       ],

@@ -10,6 +10,15 @@ import {
   type WorkflowContinuation,
 } from "../src/workflow-runtime/public.js";
 import type { NodeTemplate, WorkflowInput } from "../src/types.js";
+import {
+  crossValidateAuthoredGuidance,
+  preflightWriterGuidance,
+} from "../src/authoring/cross-validation.js";
+import {
+  guidanceNodePath,
+  nodeContractMarkdown,
+} from "../src/authoring/node-contract.js";
+import { sha256 } from "../src/util.js";
 
 const machine = (id: string, file = false): NodeTemplate => ({
   id,
@@ -140,6 +149,90 @@ function definition(): WorkflowInput {
     },
   };
 }
+
+it("preflights the frozen phase protocol and checks its hash and guidance", () => {
+  const { protocol: workflow } = normalizeWorkflow(definition());
+  expect(workflow.schemaVersion).toBe(2);
+  const frozen = JSON.stringify(workflow);
+  const workflowProtocolHash = sha256(frozen);
+  const documents = [
+    {
+      path: "reference/decision-points.md",
+      content: [
+        "Decision: review",
+        "Decision: accept",
+        "Decision: authorize",
+        "Choice: yes",
+        "Choice: stop",
+        ...workflow.evals.flatMap((e) =>
+          (e.expectedRoutes ?? []).map((r) => "Route: " + r.id),
+        ),
+      ].join("\n"),
+    },
+    {
+      path: "reference/recovery.md",
+      content: "WorkflowRuntime owns recovery.",
+    },
+    ...workflow.nodes.map((node) => ({
+      path: guidanceNodePath(workflow, node),
+      content: nodeContractMarkdown(workflow, node),
+    })),
+  ];
+  const input = { workflow, documents, workflowProtocolHash };
+  expect(preflightWriterGuidance(input)).toEqual([]);
+  expect(crossValidateAuthoredGuidance(input)).toMatchObject({
+    passed: true,
+    workflowProtocolHash,
+    findings: [],
+  });
+  expect(JSON.stringify(workflow)).toBe(frozen);
+  expect(
+    preflightWriterGuidance({ ...input, workflowProtocolHash: "0".repeat(64) }),
+  ).toContainEqual(expect.stringContaining("current WorkflowProtocol hash"));
+  expect(
+    preflightWriterGuidance({
+      ...input,
+      documents: [
+        ...documents,
+        { path: "SKILL.md", content: "NEXT: nonexistent-node." },
+      ],
+    }),
+  ).toContainEqual(expect.stringContaining("nonexistent-node"));
+});
+
+it("returns a critical finding for unsupported or inconsistent phase protocols", () => {
+  const { protocol } = normalizeWorkflow(definition());
+  const invalid = structuredClone(protocol);
+  invalid.phaseHandoffs!.intake.maxSources = 0;
+  const noFeature = structuredClone(protocol);
+  noFeature.capabilities!.features = noFeature.capabilities!.features.filter(
+    (f) => f !== "verified-phase-handoffs",
+  );
+  for (const workflow of [
+    invalid,
+    noFeature,
+    { ...protocol, phaseHandoffs: undefined },
+    { ...protocol, evals: undefined as never },
+    { ...protocol, capabilities: undefined },
+    { ...protocol, schemaVersion: 1 as const },
+    {
+      ...protocol,
+      schemaVersion: 3 as never,
+      phaseHandoffs: undefined,
+      capabilities: undefined,
+    },
+  ]) {
+    const result = crossValidateAuthoredGuidance({ workflow, documents: [] });
+    expect(result.passed).toBe(false);
+    expect(result.findings).toEqual([
+      expect.objectContaining({
+        code: "invalid-workflow-protocol",
+        severity: "critical",
+      }),
+    ]);
+  }
+});
+
 let projectRoot: string;
 beforeEach(async () => {
   projectRoot = await fs.mkdtemp(path.join(os.tmpdir(), "phase-test-"));

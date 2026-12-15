@@ -865,75 +865,77 @@ describe("Badger authoring lifecycle", () => {
     expect(await fs.readFile(state.authoring!.statePath!, "utf8")).toBe(before);
   });
 
-  it("rejects common placeholders while allowing ordinary Node references", async () => {
-    const { state } = await createScaffold();
-    await runManualAuthoringFixture({ state });
+  it.each(["TODO: add recovery guidance.", "Responsibility [object Object]"])(
+    "rejects the placeholder %s while allowing ordinary Node references",
+    async (placeholder) => {
+      const { state } = await createScaffold();
+      await runManualAuthoringFixture({ state });
 
-    await expect(
-      recordAuthoring({
-        state,
-        lane: "workflow-entry",
-        record: {
-          status: "DONE",
-          claims: [
-            {
-              id: "workflow-entry",
-              status: "SUPPORTED",
-              evidence: ["entry evidence"],
-            },
-          ],
-          artifacts: [
-            {
-              id: "SKILL.md",
-              path: "SKILL.md",
-              present: true,
-              content:
-                "Use the `Node` identified by state. TODO: add recovery guidance.",
-            },
-          ],
-        },
-      }),
-    ).rejects.toThrow(/placeholder/iu);
+      await expect(
+        recordAuthoring({
+          state,
+          lane: "workflow-entry",
+          record: {
+            status: "DONE",
+            claims: [
+              {
+                id: "workflow-entry",
+                status: "SUPPORTED",
+                evidence: ["entry evidence"],
+              },
+            ],
+            artifacts: [
+              {
+                id: "SKILL.md",
+                path: "SKILL.md",
+                present: true,
+                content: "Use the `Node` identified by state. " + placeholder,
+              },
+            ],
+          },
+        }),
+      ).rejects.toThrow(/placeholder/iu);
 
-    await expect(
-      recordAuthoring({
-        state,
-        lane: "workflow-entry",
-        record: {
-          status: "DONE",
-          claims: [
-            {
-              id: "workflow-entry",
-              status: "SUPPORTED",
-              evidence: ["entry evidence"],
-            },
-          ],
-          artifacts: [
-            {
-              id: "SKILL.md",
-              path: "SKILL.md",
-              present: true,
-              content: [
-                "## Decision Core",
-                "",
-                "### Automatic Node Detection",
-                "Read the current Node from persisted state before acting.",
-                "",
-                "### Resume And Drift",
-                "On resume, re-read persisted state instead of trusting conversation history and handle topic changes explicitly.",
-                "",
-                "### Decision Classification And Decision Points",
-                "Classify a genuine user decision, automatic handling, stop condition, or manual handoff before continuing.",
-                "",
-                "### Red Flags",
-                "Do not skip the current Node or treat missing evidence as complete.",
-              ].join("\n"),
-            },
-          ],
-        },
-      }),
-    ).resolves.toMatchObject({ lane: "workflow-entry", status: "DONE" });
-  });
+      await expect(
+        recordAuthoring({
+          state,
+          lane: "workflow-entry",
+          record: {
+            status: "DONE",
+            claims: [
+              {
+                id: "workflow-entry",
+                status: "SUPPORTED",
+                evidence: ["entry evidence"],
+              },
+            ],
+            artifacts: [
+              {
+                id: "SKILL.md",
+                path: "SKILL.md",
+                present: true,
+                content: [
+                  "## Decision Core",
+                  "",
+                  "### Automatic Node Detection",
+                  "Read the current Node from persisted state before acting.",
+                  "",
+                  "### Resume And Drift",
+                  "On resume, re-read persisted state instead of trusting conversation history and handle topic changes explicitly.",
+                  "",
+                  "### Decision Classification And Decision Points",
+                  "Classify a genuine user decision, automatic handling, stop condition, or manual handoff before continuing.",
+                  "",
+                  "### Red Flags",
+                  "Do not skip the current Node or treat missing evidence as complete.",
+                ].join("\n"),
+              },
+            ],
+          },
+        }),
+      ).resolves.toMatchObject({ lane: "workflow-entry", status: "DONE" });
+    },
+  );
 });
 
 function completeRecord(

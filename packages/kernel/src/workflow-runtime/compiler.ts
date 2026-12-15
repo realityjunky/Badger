@@ -104,7 +104,7 @@ function bindingIsValid(binding: Binding, nodeId: string, label: string): void {
   }
 }
 
-function validateProtocolShape(protocol: WorkflowProtocol): void {
+export function validateProtocolShape(protocol: WorkflowProtocol): void {
   if (!protocol || typeof protocol !== "object") {
     throw new Error("Workflow Protocol must be an object");
   }

@@ -1005,6 +1005,7 @@ function placeholderFinding(
 ): string | undefined {
   const patterns = [
     /\b(?:TODO|TBD|FIXME|PLACEHOLDER)\b/iu,
+    /\[object Object\]/u,
     /\b(?:not yet authored|to be completed|fill in|insert (?:text|content|guidance))\b/iu,
     /\{\{[^}\r\n]{1,256}\}\}|\$\{[^}\r\n]{1,256}\}/u,
     /\[[ \t]*(?:TODO|TBD|FIXME|INSERT|PLACEHOLDER)[^\]\r\n]*\]/iu,
