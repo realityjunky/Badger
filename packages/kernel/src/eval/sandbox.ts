@@ -97,7 +97,7 @@ export async function withCheckerBudget<T>(action: () => Promise<T>) {
 export function checkerTimeRemaining() {
   const active = context.getStore();
   return Math.min(
-    active?.sandbox?.childTimeLimitMilliseconds ?? 45_000,
+    active?.sandbox?.childTimeLimitMilliseconds ?? 15_000,
     (active?.deadline ?? Infinity) - Date.now(),
   );
 }
@@ -119,8 +119,8 @@ export async function isolatedCheckerCase(
       return await withCertificationContext(
         {
           tempDirectory,
-          timeLimitMilliseconds: 45_000,
-          childTimeLimitMilliseconds: 45_000,
+          timeLimitMilliseconds: 30_000,
+          childTimeLimitMilliseconds: 15_000,
           memoryLimitBytes: 512 * 1024 * 1024,
           outputLimitBytes: 4 * 1024 * 1024,
         },
