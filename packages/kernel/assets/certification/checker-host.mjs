@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isolatedCheckerCase } from "../../dist/src/eval/sandbox.js";
+import {
+  isolatedCheckerCase,
+  withCertificationContext,
+} from "../../dist/src/eval/sandbox.js";
 
 async function handleRequest() {
   const chunks = [];
@@ -65,10 +68,21 @@ async function handleRequest() {
       });
     }
     assert(required.size === 0, "Incomplete checker request");
-    const { stdout } = await isolatedCheckerCase(directory, runner, args);
+    const { stdout } = await withCertificationContext(
+      {
+        tempDirectory: directory + "-scratch",
+        timeLimitMilliseconds: 45000,
+        childTimeLimitMilliseconds: 45000,
+        memoryLimitBytes: 512 * 1024 * 1024,
+        outputLimitBytes: 4 * 1024 * 1024,
+      },
+      undefined,
+      () => isolatedCheckerCase(directory, runner, args),
+    );
     return { stdout };
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory + "-scratch", { recursive: true, force: true });
   }
 }
 
