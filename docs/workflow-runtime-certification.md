@@ -78,10 +78,18 @@ these fields as applicable.
 - For a native operation, supply a stale authorization as `staleInput`
   and a synthetic `executeNative` callback returning a JSON receipt. The
   harness requires stale authorization to fail before that callback, records
-  one effect, reopens the Run, and verifies the retained result. For
+  one effect, then interrupts dispatch before the callback returns. It
+  reopens the same action and Attempt and checks the saved receipt digest.
+  For
   `beforeNative` the receipt is supplied under `resultArgument`. For
   `dispatch`, return a `resume(receipt)` function that constructs verify-only
-  input. No genuine external operation belongs in a fixture.
+  input with the exact retained receipt in a top-level argument. Set
+  `receiptArgument` in the sample if more than one argument has that value.
+  Verification must refuse a missing or changed receipt. Supply a realistic
+  `changedReceipt` to override the synthetic mismatched Attempt. The
+  `staleInput` overlay must leave the native receipt intact. A verify-only
+  fixture can also supply this overlay to test its authorization check.
+  No genuine external operation belongs in a fixture.
 
 The harness checks changed evidence and wrong Attempts, submits through
 `submitLocalChecker`, reloads the result, and checks the transition, one
@@ -107,9 +115,15 @@ harness through the same Bubblewrap isolation. A missing or mismatched host
 blocks evaluation. Never expose this socket over a network.
 
 For revisioned packages `runtime.workflowExecution` reports coverage by
-assembled hash. Its observations list the actual transitions for each
-disposable Run. `untestedNodes` counts a Node as exercised only once it
-transitions. `untestedOutcomes` identifies outstanding local checker cases.
+assembled hash. The version 2 report lists per-outcome producers and
+submission channels. Each observation carries its package hash, the
+actual transitions from entry, the target revisions and receipt digests.
+The dashboard shows these details separately from runtime and MCP checks.
+`untestedNodes` counts a Node as exercised only once it transitions.
+`untestedOutcomes` identifies outstanding local checker cases.
+`untestedRoutes` also includes unobserved success routes outside checker
+cases. Changing the assembled hash or dropping a prerequisite transition
+invalidates the report for release. Earlier reports remain in history.
 Generic runtime fixtures and initialization contribute no observations.
 See [ADR 0068](adr/0068-local-checker-evidence-and-execution.md) for release
 and recovery rules.

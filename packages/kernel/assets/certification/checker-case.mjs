@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   createWorkflowRuntime,
   prepareWorkflowGateAnswer,
@@ -18,7 +19,8 @@ const protocol = JSON.parse(
 );
 const node = protocol.nodes.find((item) => item.id === nodeId);
 const checker = node.guardrails.find(
-  (item) => (item.verification?.id ?? item.id) === requirementId,
+  (item) =>
+    item.verification && (item.verification.id ?? item.id) === requirementId,
 ).verification.localChecker;
 const outcome = checker.outcomes.find((item) => item.id === outcomeId);
 const target = "/tmp/run";
@@ -58,6 +60,12 @@ async function localStep(sample, requirement, testing) {
   const id = requirement.verification.id ?? requirement.id;
   const native = Boolean(local.beforeNative || local.dispatch);
   let effects = 0;
+  const interrupted = new Error(
+    "Interrupted after the synthetic native effect",
+  );
+  let nativeReceiptHash = null;
+  const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  const saved = "/tmp/receipt-" + run.revision;
   let input = sample.input ?? {};
   const host = {
     inspectRunner: sample.inspectRunner,
@@ -65,9 +73,14 @@ async function localStep(sample, requirement, testing) {
     async executeNative(...args) {
       assert.equal(++effects, 1, "Repeated native effect");
       const result = await sample.executeNative(...args);
-      await writeFile("/tmp/receipt-" + run.revision, JSON.stringify(result), {
-        flag: "wx",
-      });
+      const bytes = JSON.stringify(result);
+      assert(
+        result != null && bytes !== undefined,
+        "Missing synthetic native receipt",
+      );
+      nativeReceiptHash = digest(bytes);
+      await writeFile(saved, bytes, { flag: "wx" });
+      if (testing) throw interrupted;
       return result;
     },
   };
@@ -82,7 +95,7 @@ async function localStep(sample, requirement, testing) {
         runLocalChecker({
           ...args,
           phase: "dispatch",
-          input: sample.staleInput,
+          input: { ...input, ...sample.staleInput },
         }),
         "The checker accepted stale authorization",
       );
@@ -92,30 +105,85 @@ async function localStep(sample, requirement, testing) {
         "Stale authorization reached the native operation",
       );
     }
-    await runLocalChecker({ ...args, phase: "dispatch", input });
+    const dispatch = runLocalChecker({ ...args, phase: "dispatch", input });
+    if (testing)
+      await assert.rejects(
+        dispatch,
+        (error) => error === interrupted,
+        "Dispatch must stop immediately after the synthetic effect",
+      );
+    else await dispatch;
     assert.equal(effects, 1, "Expected a single synthetic native effect");
-    const retained = JSON.parse(
-      await readFile("/tmp/receipt-" + run.revision, "utf8"),
-    );
     const resumed = await createWorkflowRuntime().recover(target);
     assert.equal(resumed.revision, run.revision);
+    assert.equal(resumed.runId, run.runId);
+    assert.deepEqual(resumed.execution, run.execution);
+    assert.deepEqual(resumed.verificationReceipts, run.verificationReceipts);
     assert.equal(resumed.attemptId, run.attemptId);
     assert.equal(resumed.pendingAction?.id, run.pendingAction.id);
+    const bytes = await readFile(saved, "utf8");
+    assert.equal(
+      digest(bytes),
+      nativeReceiptHash,
+      "Saved native receipt changed",
+    );
+    const retained = JSON.parse(bytes);
     input = local.resultArgument
       ? { ...input, [local.resultArgument]: retained }
-      : await sample.resume(retained);
+      : await sample.resume(structuredClone(retained));
     if (testing) {
+      const key =
+        local.resultArgument ??
+        sample.receiptArgument ??
+        Object.keys(input).find((name) =>
+          isDeepStrictEqual(input[name], retained),
+        );
+      assert(
+        key && Object.hasOwn(input, key),
+        "Retry must supply the retained native receipt",
+      );
+      assert.deepEqual(
+        input[key],
+        retained,
+        "Retry replaced the original native receipt",
+      );
+      const missing = { ...input };
+      delete missing[key];
+      await assert.rejects(
+        runLocalChecker({ ...args, phase: "verify", input: missing }),
+        "Checker accepted a missing native receipt",
+      );
+      const changed = sample.changedReceipt ?? {
+        attemptId: run.attemptId + "-other",
+      };
+      assert.notDeepEqual(changed, retained);
       await assert.rejects(
         runLocalChecker({
           ...args,
           phase: "verify",
-          input: { ...input, ...sample.staleInput },
+          input: { ...input, [key]: changed },
         }),
-        "The retained native receipt allowed stale authorization on retry",
+        "Checker accepted a changed native receipt",
+      );
+      assert(
+        !Object.hasOwn(sample.staleInput, key),
+        "Stale approval must leave the receipt unchanged",
       );
     }
   }
   if (testing) {
+    if (sample.staleInput) {
+      const stale = { ...input, ...sample.staleInput };
+      assert.notDeepEqual(
+        stale,
+        input,
+        "Stale authorization must differ from current input",
+      );
+      await assert.rejects(
+        runLocalChecker({ ...args, phase: "verify", input: stale }),
+        "Checker accepted stale authorization on retry",
+      );
+    }
     const result = await runLocalChecker({ ...args, phase: "verify", input });
     const submission = {
       ...identity(),
@@ -151,6 +219,12 @@ async function localStep(sample, requirement, testing) {
       "blocked",
       "A different Attempt was accepted",
     );
+    assert(
+      stale.findings.some(
+        (item) => item.code === "verification-receipt-invalid",
+      ),
+    );
+    assert.equal((await runtime.inspect(target)).revision, run.revision);
   }
   const after = await submitLocalChecker({
     ...args,
@@ -158,7 +232,8 @@ async function localStep(sample, requirement, testing) {
     summary: "Certify completion",
   });
   assert.equal(effects, native ? 1 : 0);
-  return { after, effects };
+  if (native) assert.equal(digest(await readFile(saved)), nativeReceiptHash);
+  return { after, effects, nativeReceiptHash };
 }
 
 await withCheckedLocalModule("/package", checker, async (helpers) => {
@@ -184,9 +259,13 @@ await withCheckedLocalModule("/package", checker, async (helpers) => {
     const local = current.guardrails.find(
       (guard) => guard.verification?.localChecker,
     );
-    let after, effects;
+    let after, effects, nativeReceiptHash;
     if (local) {
-      ({ after, effects } = await localStep(sample, local, testing));
+      ({ after, effects, nativeReceiptHash } = await localStep(
+        sample,
+        local,
+        testing,
+      ));
     } else {
       const submission = sample.answer
         ? prepareWorkflowGateAnswer(run, sample.answer, sample.reviewer)
@@ -202,12 +281,30 @@ await withCheckedLocalModule("/package", checker, async (helpers) => {
     assert.notEqual(after.disposition, "blocked", after.blockers.join(", "));
     assert.equal(after.revision, run.revision + 1, "Expected one transition");
     const next = after.disposition === "done" ? null : after.currentNode;
-    transitions.push({ from: run.currentNode, to: next });
+    const visit = after.visits.find((item) => item.attemptId === run.attemptId);
+    const recorded =
+      visit?.outcomes.filter(
+        (item) =>
+          item.actionId === run.pendingAction.id && item.status === "succeeded",
+      ) ?? [];
+    assert.equal(
+      recorded.length,
+      1,
+      "Expected one recorded successful outcome",
+    );
+    const routing = recorded[0].routing;
+    transitions.push({
+      from: run.currentNode,
+      to: next,
+      ...(routing && Object.keys(routing).length ? { routing } : {}),
+    });
     if (testing) {
       assert.equal(next, outcome.next, "Wrong destination");
       assert.equal(after.disposition === "done", outcome.next === null);
       const reloaded = await createWorkflowRuntime().recover(target);
       assert.equal(reloaded.revision, after.revision);
+      assert.equal(reloaded.currentNode, after.currentNode);
+      assert.deepEqual(reloaded.execution, run.execution);
       const receipts = reloaded.verificationReceipts.filter(
         (receipt) =>
           receipt.requirementId === requirementId &&
@@ -239,10 +336,15 @@ await withCheckedLocalModule("/package", checker, async (helpers) => {
           nonce,
           transitions,
           effects,
+          nativeReceiptHash,
+          missingReceiptRejected: effects === 1,
+          changedReceiptRejected: effects === 1,
+          fromRevision: run.revision,
+          toRevision: after.revision,
           artifacts,
           receiptHash: receipts[0].receiptHash,
           recoveryChecked: effects === 1,
-          staleAuthorizationRejected: effects === 1,
+          staleAuthorizationRejected: Boolean(sample.staleInput),
           changedEvidenceRejected: true,
           wrongAttemptRejected: true,
         }) + "\n",

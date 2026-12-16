@@ -28,6 +28,7 @@ import { stableValue } from "../util.js";
 export interface WorkflowRuntimeCertificationResult {
   evidence?: WorkflowRuntimeCertificationEvidence;
   blockers: string[];
+  executionBlockers?: string[];
 }
 
 function sameStrings(
@@ -348,7 +349,15 @@ async function certifyRevisionedWorkflow(options: {
     if (phase4) evidence.phase4 = phase4.evidence;
     return {
       evidence,
-      blockers: [...phase3.blockers, ...(phase4?.blockers ?? [])],
+      blockers: [
+        ...phase3.blockers,
+        ...(phase4?.blockers ?? []),
+        ...(evidence.entryAdapterStarted
+          ? []
+          : [
+              "WorkflowRuntime entry adapter did not start the assembled workflow",
+            ]),
+      ],
     };
   } catch (error) {
     return {
@@ -392,6 +401,7 @@ export async function certifyWorkflowRuntime(options: {
   if (result.evidence.phase2Applicable === false) {
     const execution = await certifyWorkflowExecution(options);
     result.evidence.workflowExecution = execution.evidence;
+    result.executionBlockers = execution.blockers;
     result.blockers.push(...execution.blockers);
   }
   const receipts = await certifyArtifactReceipts(options);

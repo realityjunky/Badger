@@ -3002,6 +3002,16 @@ button.rail-link {
   gap: 8px;
   margin-top: 16px;
 }
+.evaluation-coverage {
+  overflow-wrap: anywhere;
+}
+.evaluation-coverage summary {
+  cursor: pointer;
+  padding-block: 0.35rem;
+}
+.evaluation-coverage h4 {
+  margin-block: 1rem 0.35rem;
+}
 .evaluation-checks,
 .evaluation-evidence {
   list-style: none;

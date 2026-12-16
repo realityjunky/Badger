@@ -49,7 +49,8 @@ export async function runLocalChecker({
     (candidate) => candidate.id === run.currentNode,
   );
   const guard = node?.guardrails.find(
-    (item) => (item.verification?.id ?? item.id) === requirementId,
+    (item) =>
+      item.verification && (item.verification.id ?? item.id) === requirementId,
   );
   const checker = guard?.verification?.localChecker;
   assert(

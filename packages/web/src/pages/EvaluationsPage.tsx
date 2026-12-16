@@ -12,7 +12,10 @@ import {
 } from "antd";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { EvalReport } from "@realityjunky/badger";
+import type {
+  EvalReport,
+  WorkflowExecutionEvidence,
+} from "@realityjunky/badger";
 import {
   loadWorkflow,
   loadWorkflows,
@@ -424,8 +427,138 @@ export function EvaluationsPage() {
   );
 }
 
+function ExecutionCoverage({
+  execution,
+}: {
+  execution: WorkflowExecutionEvidence;
+}) {
+  const { t } = useI18n();
+  const terminal = t("evaluation.terminal");
+  return (
+    <div className="evaluation-coverage">
+      <code className="evaluation-hash">{execution.generatedPackageHash}</code>
+      <h4>
+        {t("evaluation.declaredNodes")} ({execution.declaredNodes.length})
+      </h4>
+      <p>{execution.declaredNodes.join(", ") || "—"}</p>
+      <h4>
+        {t("evaluation.observed")} (
+        {execution.observations.reduce(
+          (total, item) => total + item.transitions.length,
+          0,
+        )}
+        )
+      </h4>
+      {execution.status === "no-local-checkers" && (
+        <p>{t("evaluation.noCases")}</p>
+      )}
+      {execution.observations.map((item) => (
+        <details
+          key={JSON.stringify([
+            item.nodeId,
+            item.requirementId,
+            item.outcomeId,
+          ])}
+        >
+          <summary>
+            <strong>
+              {item.nodeId} · {item.outcomeId}
+            </strong>{" "}
+            ·{" "}
+            {item.transitions
+              .map((step) => step.from)
+              .concat(item.transitions.at(-1)?.to ?? terminal)
+              .join(" → ")}
+          </summary>
+          <p>
+            {t("evaluation.receipt")} <code>{item.receiptHash}</code>
+          </p>
+          <ul>
+            {item.artifacts.map((artifact) => (
+              <li key={artifact.id}>
+                {artifact.id} · <code>{artifact.sha256}</code>
+              </li>
+            ))}
+          </ul>
+          <Evidence
+            value={{
+              changedEvidenceRejected: item.changedEvidenceRejected,
+              wrongAttemptRejected: item.wrongAttemptRejected,
+              ...(item.effects
+                ? {
+                    recoveryChecked: item.recoveryChecked,
+                    staleAuthorizationRejected: item.staleAuthorizationRejected,
+                    missingReceiptRejected: item.missingReceiptRejected,
+                    changedReceiptRejected: item.changedReceiptRejected,
+                  }
+                : {}),
+            }}
+          />
+        </details>
+      ))}
+      <h4>
+        {t("evaluation.untestedNodes")} ({execution.untestedNodes.length})
+      </h4>
+      <p>{execution.untestedNodes.join(", ") || "—"}</p>
+      <h4>
+        {t("evaluation.untested")} ({execution.untestedOutcomes.length})
+      </h4>
+      <p>
+        {execution.untestedOutcomes
+          .map((item) => item.nodeId + " · " + item.outcomeId)
+          .join(", ") || "—"}
+      </p>
+      {execution.untestedRoutes?.length > 0 && (
+        <details>
+          <summary>
+            {t("evaluation.untestedRoutes")} ({execution.untestedRoutes.length})
+          </summary>
+          <ul>
+            {execution.untestedRoutes.map((route) => (
+              <li key={JSON.stringify(route)}>
+                {route.from} → {route.to ?? terminal}{" "}
+                {route.when && <code>{JSON.stringify(route.when)}</code>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {execution.declaredOutcomes?.length > 0 && (
+        <details>
+          <summary>
+            {t("evaluation.bindings")} ({execution.declaredOutcomes.length})
+          </summary>
+          {execution.declaredOutcomes.map((item) => (
+            <div
+              key={JSON.stringify([
+                item.nodeId,
+                item.requirementId,
+                item.outcomeId,
+              ])}
+            >
+              <strong>
+                {item.nodeId} · {item.requirementId} · {item.outcomeId} →{" "}
+                {item.next ?? terminal}
+              </strong>
+              <ul>
+                {item.bindings.map((binding) => (
+                  <li key={JSON.stringify(binding)}>
+                    {binding.field} · {binding.producer} →{" "}
+                    <code>{binding.channel}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}
+
 function ReportChecks({ report }: { report: EvalReport }) {
   const { t } = useI18n();
+  const execution = report.runtime?.workflowExecution;
   const checkList = (checks: EvalReport["checks"]) => (
     <ul className="evaluation-checks">
       {checks.map((check) => (
@@ -448,7 +581,10 @@ function ReportChecks({ report }: { report: EvalReport }) {
     phases.push({
       key: "compatibility",
       title: t("evaluation.compatibility"),
-      evidence: report.runtime as unknown as Record<string, unknown>,
+      evidence:
+        report.runtime.phase2Applicable === false
+          ? { entryAdapterStarted: report.runtime.entryAdapterStarted }
+          : (report.runtime as unknown as Record<string, unknown>),
     });
     if (report.runtime.phase3)
       phases.push({
@@ -480,7 +616,7 @@ function ReportChecks({ report }: { report: EvalReport }) {
     });
   return (
     <Collapse
-      defaultActiveKey={["package", "authoring", "runtime"]}
+      defaultActiveKey={["package", "authoring", "execution", "runtime"]}
       items={[
         {
           key: "package",
@@ -488,7 +624,9 @@ function ReportChecks({ report }: { report: EvalReport }) {
           children: checkList(
             report.checks.filter(
               (check) =>
-                !check.id.startsWith("authoring-") && !isRuntimeCheck(check.id),
+                !check.id.startsWith("authoring-") &&
+                !isRuntimeCheck(check.id) &&
+                !(execution && check.id === "workflow-execution"),
             ),
           ),
         },
@@ -512,6 +650,24 @@ function ReportChecks({ report }: { report: EvalReport }) {
             </>
           ),
         },
+        ...(execution
+          ? [
+              {
+                key: "execution",
+                label: t("evaluation.execution"),
+                children: (
+                  <>
+                    {checkList(
+                      report.checks.filter(
+                        (check) => check.id === "workflow-execution",
+                      ),
+                    )}
+                    <ExecutionCoverage execution={execution} />
+                  </>
+                ),
+              },
+            ]
+          : []),
         {
           key: "runtime",
           label: t("evaluation.runtime"),
@@ -574,6 +730,7 @@ function Evidence({
                 "phase3",
                 "phase4",
                 "artifactReceipts",
+                "workflowExecution",
                 "identity",
               ].includes(key)),
         )

@@ -47,6 +47,14 @@ the persisted report and requires the exact current package hash. Changing
 the map, fixture, checker, dependency or adapter changes the evaluation basis.
 Existing publications and historical reports remain immutable.
 
+Coverage version 2 records each case's package hash, its evidence producers,
+the actual path from workflow entry and the revision before and after the
+target Completion. A synthetic native operation stops at its effect boundary
+before the dispatcher receives its result. The checker must reject missing,
+changed and stale inputs before completing with the retained receipt. A
+passing generic runtime result cannot cover a failed checker case. Packages
+with local checkers need fresh version 2 evidence for a new release.
+
 ## Recovery for pinned Runs
 
 1. Preserve the package, execution identity, current Attempt, accepted

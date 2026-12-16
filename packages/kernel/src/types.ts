@@ -1503,7 +1503,17 @@ export interface WorkflowCheckerCase {
 }
 
 export interface WorkflowCheckerObservation extends WorkflowCheckerCase {
-  transitions: { from: string; to: string | null }[];
+  generatedPackageHash: string;
+  nativeReceiptHash: string | null;
+  missingReceiptRejected: boolean;
+  changedReceiptRejected: boolean;
+  fromRevision: number;
+  toRevision: number;
+  transitions: {
+    from: string;
+    to: string | null;
+    routing?: Record<string, string>;
+  }[];
   receiptHash: string;
   artifacts: { id: string; sha256: string }[];
   effects: number;
@@ -1514,12 +1524,25 @@ export interface WorkflowCheckerObservation extends WorkflowCheckerCase {
 }
 
 export interface WorkflowExecutionEvidence {
+  contractVersion: 2;
   generatedPackageHash: string;
   status: "certified" | "failed" | "no-local-checkers";
   declaredNodes: string[];
+  declaredOutcomes: (WorkflowCheckerCase & {
+    next: string | null;
+    routing: Record<string, string>;
+    bindings: WorkflowEvidenceBinding[];
+  })[];
+  untestedRoutes: WorkflowTransition[];
   untestedNodes: string[];
   untestedOutcomes: WorkflowCheckerCase[];
   observations: WorkflowCheckerObservation[];
+}
+
+export interface WorkflowEvidenceBinding {
+  field: string;
+  producer: "checker" | "WorkflowRuntime" | "Operator" | "prior-completion";
+  channel: string;
 }
 
 export interface WorkflowRuntimeArtifactReceiptCertificationEvidence {

@@ -430,7 +430,11 @@ function runtimeEvidenceBlockers(state: CreatorState): string[] {
       );
     }
   }
-  if (runtime.phase2Applicable === false) return blockers;
+  if (runtime.phase2Applicable === false) {
+    if (runtime.entryAdapterStarted !== true)
+      blockers.push("WorkflowRuntime entry adapter evidence is missing");
+    return blockers;
+  }
   if (!sameStrings(runtime.declaredNodeOrder, runtime.compiledNodeOrder)) {
     blockers.push("WorkflowRuntime declared and compiled Node orders differ");
   }

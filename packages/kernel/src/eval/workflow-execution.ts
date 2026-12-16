@@ -9,7 +9,11 @@ import {
   checkerCases,
   checkerEvidenceProblems,
 } from "../factory/checker-outcomes.js";
-import { canonicalJson } from "../util.js";
+import { canonicalJson, hashDirectory } from "../util.js";
+import {
+  resolveWorkflowTransition,
+  transitionsFrom,
+} from "../workflow-runtime/routing.js";
 import { certificationProgress, isolatedCheckerCase } from "./sandbox.js";
 import { requestCheckerCase } from "./checker-socket.js";
 
@@ -31,8 +35,26 @@ function sameCase(item: WorkflowCheckerCase, expected: CheckerCase) {
   );
 }
 
+function observedEdge(
+  protocol: WorkflowProtocol,
+  step: WorkflowCheckerObservation["transitions"][number],
+) {
+  if (protocol.nodes.find((node) => node.id === step.from)?.decision)
+    return transitionsFrom(protocol, step.from).find(
+      (edge) => edge.to === step.to,
+    );
+  const edge = resolveWorkflowTransition(protocol, step.from, {
+    actionId: "certification",
+    status: "succeeded",
+    summary: "Observed completion",
+    routing: step.routing,
+  }).transition;
+  return edge.to === step.to ? edge : undefined;
+}
+
 function observationValid(
   protocol: WorkflowProtocol,
+  packageHash: string,
   expected: CheckerCase,
   observed: WorkflowCheckerObservation,
 ) {
@@ -48,24 +70,31 @@ function observationValid(
     .filter((id) => outcome.artifacts.includes(id));
   const last = observed.transitions.at(-1);
   return (
+    observed.generatedPackageHash === packageHash &&
+    observed.transitions[0]?.from ===
+      protocol.nodes.find((node) => !node.disabled)?.id &&
+    observed.fromRevision === observed.transitions.length - 1 &&
+    observed.toRevision === observed.fromRevision + 1 &&
     last?.from === nodeId &&
+    canonicalJson(last.routing ?? {}) ===
+      canonicalJson(outcome.routing ?? {}) &&
     last.to === outcome.next &&
     observed.transitions.every(
-      ({ from, to }, index) =>
-        (index === 0 || observed.transitions[index - 1].to === from) &&
-        protocol.edges.some(
-          (edge) =>
-            edge.condition === "success" &&
-            edge.from === from &&
-            edge.to === to,
-        ),
+      (step, index) =>
+        (index === 0 || observed.transitions[index - 1].to === step.from) &&
+        Boolean(observedEdge(protocol, step)),
     ) &&
     hash.test(observed.receiptHash) &&
     observed.artifacts.every((item) => hash.test(item.sha256)) &&
     canonicalJson(observed.artifacts.map(({ id }) => id).sort()) ===
       canonicalJson(receipts.sort()) &&
     observed.effects === Number(native) &&
-    observed.staleAuthorizationRejected === native &&
+    (native
+      ? observed.staleAuthorizationRejected === true &&
+        hash.test(observed.nativeReceiptHash ?? "")
+      : observed.nativeReceiptHash === null) &&
+    observed.missingReceiptRejected === native &&
+    observed.changedReceiptRejected === native &&
     observed.recoveryChecked === native &&
     observed.changedEvidenceRejected === true &&
     observed.wrongAttemptRejected === true
@@ -84,12 +113,30 @@ function coverage(
     observations.flatMap((item) => item.transitions.map(({ from }) => from)),
   );
   const cases = checkerCases(protocol);
+  const testedRoutes = new Set(
+    observations.flatMap((item) =>
+      item.transitions.map((step) =>
+        canonicalJson(observedEdge(protocol, step)),
+      ),
+    ),
+  );
+  const untestedRoutes = declaredNodes
+    .flatMap((id) => transitionsFrom(protocol, id))
+    .filter((edge) => !testedRoutes.has(canonicalJson(edge)));
   const untestedOutcomes = cases
     .filter((entry) => !observations.some((item) => sameCase(item, entry)))
     .map(identity);
   return {
+    contractVersion: 2,
     generatedPackageHash,
     declaredNodes,
+    declaredOutcomes: cases.map((entry) => ({
+      ...identity(entry),
+      next: entry.outcome.next,
+      routing: entry.outcome.routing ?? {},
+      bindings: entry.bindings,
+    })),
+    untestedRoutes,
     observations,
     untestedOutcomes,
     untestedNodes: declaredNodes.filter((id) => !tested.has(id)),
@@ -121,7 +168,7 @@ export function workflowExecutionBlockers(
       canonicalJson(evidence) ||
     cases.some((entry) => {
       const match = evidence.observations.find((item) => sameCase(item, entry));
-      return !match || !observationValid(protocol, entry, match);
+      return !match || !observationValid(protocol, hash, entry, match);
     })
   )
     return [
@@ -148,6 +195,13 @@ export async function certifyWorkflowExecution(options: {
   const { packageRoot, protocol, generatedPackageHash } = options;
   const observations: WorkflowCheckerObservation[] = [];
   const blockers = checkerEvidenceProblems(protocol);
+  if (
+    checkerCases(protocol).length &&
+    (await hashDirectory(packageRoot)) !== generatedPackageHash
+  )
+    blockers.push(
+      "Workflow execution package hash changed before certification",
+    );
   const cases = blockers.length ? [] : checkerCases(protocol);
   for (const entry of cases) {
     await certificationProgress("runtime-certification");
@@ -165,12 +219,12 @@ export async function certifyWorkflowExecution(options: {
         : await isolatedCheckerCase(packageRoot, runner, args);
       const [challenge, body, ...extra] = stdout.trim().split("\n");
       const { nonce, ...result } = JSON.parse(body);
-      const observation = { ...result, ...expected };
+      const observation = { ...result, ...expected, generatedPackageHash };
       if (
         !challenge ||
         nonce !== challenge ||
         extra.length ||
-        !observationValid(protocol, entry, observation)
+        !observationValid(protocol, generatedPackageHash, entry, observation)
       )
         throw new Error(
           "Expected the declared transition and exact current receipts",
@@ -182,6 +236,13 @@ export async function certifyWorkflowExecution(options: {
       );
     }
   }
+  if (
+    cases.length &&
+    (await hashDirectory(packageRoot)) !== generatedPackageHash
+  )
+    blockers.push(
+      "Workflow execution package hash changed during certification",
+    );
   const evidence = coverage(protocol, generatedPackageHash, observations);
   if (blockers.length) evidence.status = "failed";
   return { evidence, blockers };

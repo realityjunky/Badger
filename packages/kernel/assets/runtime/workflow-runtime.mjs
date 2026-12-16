@@ -29627,7 +29627,7 @@ async function verifyLocalCheckerResult(target, packageRoot, requirementId, inpu
     (item) => item.id === current.currentNode
   );
   const requirement = node?.guardrails.find(
-    (guard) => (guard.verification?.id ?? guard.id) === requirementId
+    (guard) => guard.verification && (guard.verification.id ?? guard.id) === requirementId
   )?.verification;
   const checker = requirement?.localChecker;
   if (!checker || current.disposition !== "continue" || current.pendingAction?.type !== "invoke_skill")

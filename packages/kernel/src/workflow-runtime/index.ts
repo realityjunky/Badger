@@ -5989,7 +5989,9 @@ export async function verifyLocalCheckerResult(
     (item) => item.id === current.currentNode,
   );
   const requirement = node?.guardrails.find(
-    (guard) => (guard.verification?.id ?? guard.id) === requirementId,
+    (guard) =>
+      guard.verification &&
+      (guard.verification.id ?? guard.id) === requirementId,
   )?.verification;
   const checker = requirement?.localChecker;
   if (

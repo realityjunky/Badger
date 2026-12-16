@@ -187,12 +187,15 @@ async function runEvaluation(
     generatedPackageHash: hash,
     packageRoot: root,
   });
+  const genericBlockers = runtime.blockers.filter(
+    (item) => !runtime.executionBlockers?.includes(item),
+  );
   checks.push({
     id: "workflow-runtime-certification",
-    passed: runtime.blockers.length === 0,
+    passed: genericBlockers.length === 0,
     detail:
-      runtime.blockers.length > 0
-        ? runtime.blockers.join("; ")
+      genericBlockers.length > 0
+        ? genericBlockers.join("; ")
         : "WorkflowRuntime passed generated adapter and synthetic runtime checks",
   });
   const execution = runtime.evidence?.workflowExecution;
@@ -200,7 +203,9 @@ async function runEvaluation(
     checks.push({
       id: "workflow-execution",
       passed: execution.status !== "failed",
-      detail: `${execution.status}, ${execution.observations.length} checker outcomes observed, ${execution.untestedOutcomes.length} untested, ${execution.untestedNodes.length} Nodes untested`,
+      detail: runtime.executionBlockers?.length
+        ? runtime.executionBlockers.join("\n")
+        : `${execution.status}, ${execution.observations.length} checker outcomes observed, ${execution.untestedOutcomes.length} untested, ${execution.untestedNodes.length} Nodes untested`,
     });
   checks.push({
     id: "package-integrity",

@@ -1245,10 +1245,42 @@ describe("Workflow Verification Receipt contract", () => {
     }, 180000);
 
     it("fails evaluation when a declared producer omits its proof on just one outcome", async () => {
-      const { value, packageRoot } = await assembleChecker(
+      const { state } = await assembleChecker(
         approvalModule.replace(
           "guardrails:{approved:args.approval}",
           'guardrails:choice === "skip" ? {} : {approved:args.approval}',
+        ),
+      );
+      const report = await evaluatePackage(state, { persistState: false });
+      expect(report.passed).toBe(false);
+      expect(report.runtime?.workflowExecution).toMatchObject({
+        status: "failed",
+        untestedOutcomes: [{ nodeId: "check", outcomeId: "skip" }],
+        observations: [{ outcomeId: "accept" }],
+      });
+      expect(
+        report.checks.find(
+          (item) => item.id === "workflow-runtime-certification",
+        )?.passed,
+      ).toBe(true);
+      expect(
+        report.checks.find((item) => item.id === "workflow-execution"),
+      ).toMatchObject({
+        passed: false,
+        detail: expect.stringContaining("guardrail:check.approved"),
+      });
+      expect(reviewState(state).runtime.state).toBe("blocked");
+    }, 180000);
+
+    it("refuses a checker that ignores the retained result on retry", async () => {
+      const { value, packageRoot } = await assembleChecker(
+        approvalModule.replace(
+          "const choice = authorize(args);",
+          `
+          const choice = authorize(args);
+          args.receipt = { choice, attempt: args.run.attemptId,
+            files:choice === "accept" ? ["settings","result","view","draft","review"] : ["settings"] };
+        `,
         ),
       );
       const result = await certifyWorkflowExecution({
@@ -1256,13 +1288,88 @@ describe("Workflow Verification Receipt contract", () => {
         packageRoot,
         generatedPackageHash: await hashDirectory(packageRoot),
       });
-      expect(result.evidence).toMatchObject({
-        status: "failed",
-        untestedOutcomes: [{ nodeId: "check", outcomeId: "skip" }],
-        observations: [{ outcomeId: "accept" }],
+      expect(result.evidence.status).toBe("failed");
+      expect(result.blockers.join(" ")).toContain("native receipt");
+      expect(result.evidence.untestedOutcomes).toHaveLength(2);
+    }, 15000);
+
+    it("rejects outcome declarations missing required scope inputs or producers", () => {
+      const value = certificationPackage(approvalModule);
+      const requirement = value.nodes[0].guardrails[0].verification!;
+      requirement.scope!.artifacts!.push({
+        id: "check-output.result",
+        required: true,
       });
-      expect(result.blockers.join(" ")).toContain("guardrail:check.approved");
-    }, 60000);
+      requirement.scope!.evidence = [
+        { id: "check-output.decision", required: true },
+      ];
+      expect(checkerEvidenceProblems(value)).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/check.*skip.*check-output.result/),
+          expect.stringMatching(/check.*accept.*check-output.decision/),
+        ]),
+      );
+    });
+
+    it("detects native results overwritten by parameters or host roots", () => {
+      const value = certificationPackage(approvalModule);
+      const checker = value.nodes[0].guardrails[0].verification!.localChecker!;
+      checker.parameters = { receipt: "fixed" };
+      expect(checkerEvidenceProblems(value)).toContainEqual(
+        expect.stringMatching(
+          /check.*accept.*cannot receive native result receipt/,
+        ),
+      );
+      checker.resultArgument = "outputs";
+      expect(checkerEvidenceProblems(value)).toContainEqual(
+        expect.stringMatching(
+          /check.*skip.*cannot receive native result outputs/,
+        ),
+      );
+    });
+
+    it("rejects stale report labels and truncated transition histories", async () => {
+      const { value, packageRoot } = await assembleChecker(
+        approvalModule,
+        (protocol) => {
+          const first = structuredClone(protocol.nodes[1]);
+          first.id = "prepare";
+          first.label = "Prepare";
+          first.implementation.skill = "prepare-skill";
+          protocol.nodes.unshift(first);
+          protocol.edges.unshift({
+            from: "prepare",
+            to: "check",
+            condition: "success",
+          });
+          protocol.evals[0].expectedNodeOrder.unshift("prepare");
+        },
+      );
+      const generatedPackageHash = await hashDirectory(packageRoot);
+      const result = await certifyWorkflowExecution({
+        protocol: value,
+        packageRoot,
+        generatedPackageHash,
+      });
+      expect(result.blockers).toEqual([]);
+      const execution = structuredClone(result.evidence);
+      for (const item of execution.observations) item.transitions.shift();
+      execution.untestedNodes = ["prepare", "finish"];
+      expect(
+        workflowExecutionBlockers(value, generatedPackageHash, execution),
+      ).not.toEqual([]);
+      const relabelled = {
+        ...result.evidence,
+        generatedPackageHash: "b".repeat(64),
+      };
+      expect(
+        workflowExecutionBlockers(
+          value,
+          relabelled.generatedPackageHash,
+          relabelled,
+        ),
+      ).not.toEqual([]);
+    }, 20000);
 
     it("checks a conditional terminal outcome separately from a continuation", async () => {
       const content = approvalModule.replace(
@@ -1350,7 +1457,7 @@ describe("Workflow Verification Receipt contract", () => {
           'export function authorize({ allowed }) { if (!allowed) throw new Error("unapproved"); return "work"; }',
           'export async function guarded(args) { authorize(args); return args.executeNative("work"); }',
           'export function sample() { return {input: {allowed:true}, staleInput: {allowed:false}, executeNative: () => "recorded", resume: record => ({allowed:true, record})}; }',
-          'export function verify({allowed,omit}) { if (!allowed) throw new Error("unapproved"); return {evidence:omit ? {completedChecks:["review-scope"]} : {guardrails:{"review-scope":{allowed}}},verification:{kind:"automated-check",role:"workflow-check",status:"passed",evidence:{summary:"checked",outputHash:"a".repeat(64),durationMs:0,truncated:false}}}; }',
+          'export function verify({allowed,omit,record}) { if (!allowed || record !== "recorded") throw new Error("unapproved"); return {evidence:omit ? {completedChecks:["review-scope"]} : {guardrails:{"review-scope":{allowed}}},verification:{kind:"automated-check",role:"workflow-check",status:"passed",evidence:{summary:"checked",outputHash:"a".repeat(64),durationMs:0,truncated:false}}}; }',
         ].join("\n");
         const source = {
           path: "implementation/check.mjs",
@@ -1472,7 +1579,7 @@ describe("Workflow Verification Receipt contract", () => {
           requirementId: "verified",
           phase: "dispatch",
           host,
-          input: { allowed: true },
+          input: { allowed: true, record: "recorded" },
         };
         await expect(
           runLocalChecker({ ...args, input: { allowed: false } }),
@@ -1484,7 +1591,7 @@ describe("Workflow Verification Receipt contract", () => {
           runLocalChecker({
             ...args,
             phase: "verify",
-            input: { allowed: true, omit: true },
+            input: { allowed: true, omit: true, record: "recorded" },
           }),
         ).rejects.toThrow(/accepted.*guardrail:check.review-scope/);
         const checked = await runLocalChecker({ ...args, phase: "verify" });
