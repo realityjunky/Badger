@@ -11,6 +11,7 @@ import {
 } from "../factory/checker-outcomes.js";
 import { canonicalJson } from "../util.js";
 import { certificationProgress, isolatedCheckerCase } from "./sandbox.js";
+import { requestCheckerCase } from "./checker-socket.js";
 
 type CheckerCase = ReturnType<typeof checkerCases>[number];
 
@@ -152,11 +153,16 @@ export async function certifyWorkflowExecution(options: {
     await certificationProgress("runtime-certification");
     const expected = identity(entry);
     try {
-      const { stdout } = await isolatedCheckerCase(
-        packageRoot,
-        await checkerRunner(),
-        [expected.nodeId, expected.requirementId, expected.outcomeId],
-      );
+      const runner = await checkerRunner();
+      const args = [
+        expected.nodeId,
+        expected.requirementId,
+        expected.outcomeId,
+      ];
+      const socket = process.env.BADGER_CHECKER_SOCKET;
+      const { stdout } = socket
+        ? await requestCheckerCase(socket, packageRoot, protocol, runner, args)
+        : await isolatedCheckerCase(packageRoot, runner, args);
       const [challenge, body, ...extra] = stdout.trim().split("\n");
       const { nonce, ...result } = JSON.parse(body);
       const observation = { ...result, ...expected };

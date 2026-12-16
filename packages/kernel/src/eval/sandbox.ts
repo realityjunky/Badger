@@ -62,6 +62,13 @@ export async function withCertificationContext<T>(
 }
 export const certificationTemporaryDirectory = () =>
   context.getStore()?.sandbox?.tempDirectory ?? os.tmpdir();
+export function checkerTimeRemaining() {
+  const active = context.getStore();
+  return Math.min(
+    active?.sandbox?.childTimeLimitMilliseconds ?? 15000,
+    (active?.deadline ?? Infinity) - Date.now(),
+  );
+}
 export const certificationProgress = async (phase: string) => {
   await context.getStore()?.onProgress?.(phase);
 };
@@ -151,6 +158,7 @@ export async function isolatedCheckerCase(
     "--input-type=module",
     "--eval",
     runner,
+    "--",
     ...args,
   ];
   return boundedExec(active, command, {});

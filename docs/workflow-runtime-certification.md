@@ -95,6 +95,17 @@ The evaluation host must allow unprivileged user and network namespaces.
 The runner fails closed if isolation is unavailable. The installation and
 ordinary execution of an existing package do not require this test harness.
 
+For a container that cannot create user namespaces, the trusted evaluation
+host may set `BADGER_CHECKER_SOCKET` to a private Unix socket. Each accepted
+connection runs the same release's `assets/certification/checker-host.mjs`
+with socket input and output under an unprivileged account. Enforce connection,
+memory and time limits at the service manager. Only the worker needs access.
+The worker sends the case identifiers, harness digest, protocol, generated
+runtime and adapter, and pinned modules (24 MiB combined). The host validates
+the digest and file paths, stages private copies, and runs the installed
+harness through the same Bubblewrap isolation. A missing or mismatched host
+blocks evaluation. Never expose this socket over a network.
+
 For revisioned packages `runtime.workflowExecution` reports coverage by
 assembled hash. Its observations list the actual transitions for each
 disposable Run. `untestedNodes` counts a Node as exercised only once it
