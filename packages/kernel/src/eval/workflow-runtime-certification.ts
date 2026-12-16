@@ -336,7 +336,11 @@ async function certifyRevisionedWorkflow(options: {
       guardVerified: false,
       handoffConsistent: false,
       entryAdapterStarted:
-        started.disposition === "continue" && Boolean(started.pendingAction),
+        started.runId === runId &&
+        ((started.disposition === "continue" &&
+          Boolean(started.pendingAction)) ||
+          (started.disposition === "await-user" &&
+            started.pendingAction?.type === "ask_user")),
       compatibilityAdapterResumed: false,
       freshProcessRecovered: false,
       publicRuntimeCompleted: false,
