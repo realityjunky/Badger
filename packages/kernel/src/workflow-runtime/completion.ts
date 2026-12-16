@@ -4,10 +4,12 @@ import type {
   ArtifactSchema,
   NodeProtocol,
   OutputSchema,
+  WorkflowCheckerOutcome,
   WorkflowProtocol,
   WorkflowArtifactProducer,
   WorkflowArtifactReceipt,
 } from "../types.js";
+import { stableValue } from "../util.js";
 import type { RuntimeCompletionPlan } from "../skill-runtime/types.js";
 import {
   matchingWorkflowArtifactPaths,
@@ -99,6 +101,77 @@ function schemaFor(protocol: WorkflowProtocol, schemaId: string): OutputSchema {
     throw new Error(`WorkflowRuntime Output Schema is missing: ${schemaId}`);
   }
   return schema;
+}
+
+function selectOutcome(
+  outcomes: WorkflowCheckerOutcome[],
+  evidence: Record<string, unknown>,
+) {
+  const id =
+    evidence.checkerOutcome ??
+    (outcomes.length === 1 ? outcomes[0].id : undefined);
+  return outcomes.find((item) => item.id === id);
+}
+
+export function checkLocalEvidence(
+  node: NodeProtocol,
+  protocol: WorkflowProtocol,
+  outcomes: WorkflowCheckerOutcome[],
+  result: Record<string, unknown>,
+) {
+  const evidence = isRecord(result.evidence) ? result.evidence : {};
+  const outcome = selectOutcome(outcomes, evidence);
+  if (!outcome)
+    throw new Error(
+      `Node ${node.id} requires a declared evidence.checkerOutcome`,
+    );
+  const label = `Node ${node.id}, outcome ${outcome.id}`;
+  if (
+    JSON.stringify(stableValue(result.routing ?? {})) !==
+    JSON.stringify(stableValue(outcome.routing ?? {}))
+  )
+    throw new Error(`${label} returned different routing`);
+  const schemaFields = node.outputSchemas.flatMap((id) =>
+    schemaFor(protocol, id).evidence.map((field) => ({
+      id: field.id,
+      key: `${id}.${field.id}`,
+    })),
+  );
+  for (const key of outcome.evidence) {
+    const field = schemaFields.find((item) => item.key === key);
+    const guard = node.guardrails.find(
+      (item) => key === `guardrail:${node.id}.${item.id}`,
+    );
+    const container = field
+      ? "schemaEvidence"
+      : guard
+        ? "guardrails"
+        : key.startsWith("augmentation:")
+          ? "augmentations"
+          : "requiredSkillCalls";
+    const alias =
+      guard?.id ??
+      (field && schemaFields.filter((item) => item.id === field.id).length === 1
+        ? field.id
+        : undefined);
+    const entries = evidence[container];
+    const valueFor = (record: Record<string, unknown>) =>
+      hasOwn(record, key)
+        ? record[key]
+        : alias && hasOwn(record, alias)
+          ? record[alias]
+          : undefined;
+    const proof =
+      (isRecord(entries) ? valueFor(entries) : undefined) ??
+      (field ? valueFor(evidence) : undefined);
+    if (
+      proof === undefined ||
+      proof === null ||
+      (typeof proof === "string" && !proof.trim()) ||
+      (!field && (!isRecord(proof) || !Object.keys(proof).length))
+    )
+      throw new Error(`${label} is missing checker evidence for ${key}`);
+  }
 }
 
 async function artifactExists(
@@ -200,10 +273,16 @@ export async function validateSuccessfulSubmission(
   if (submission.kind === "decision") return { blockers: [], artifactReceipts };
   const evidence = submission.evidence ?? {};
   const blockers: string[] = [];
+  const outcomes = node.guardrails.find(
+    (guard) => guard.verification?.localChecker,
+  )?.verification?.localChecker?.outcomes;
+  const outcome = outcomes && selectOutcome(outcomes, evidence);
 
   for (const schemaId of plan.outputSchemas) {
     const schema = schemaFor(protocol, schemaId);
     for (const artifact of schema.artifacts) {
+      const id = `${schema.id}.${artifact.id}`;
+      const expected = outcome?.artifacts.includes(id);
       if (artifact.verification === "receipt") {
         try {
           if (!producer)
@@ -220,7 +299,7 @@ export async function validateSuccessfulSubmission(
             const selected = selectedReceipts.filter(
               (receipt) => receipt.artifactId === `${schema.id}.${artifact.id}`,
             );
-            if (artifact.required && selected.length === 0) {
+            if ((artifact.required || expected) && selected.length === 0) {
               throw new Error(
                 "Artifact receipt requires an explicit update or version",
               );
@@ -267,7 +346,7 @@ export async function validateSuccessfulSubmission(
               }
             }
           }
-          if (artifact.required && matches.size === 0) {
+          if ((artifact.required || expected) && matches.size === 0) {
             blockers.push(
               `Missing Output Schema artifacts: ${schema.id}.${artifact.id}`,
             );
@@ -293,7 +372,7 @@ export async function validateSuccessfulSubmission(
         }
         continue;
       }
-      if (!artifact.required) continue;
+      if (!artifact.required && !expected) continue;
       let exists = false;
       try {
         exists = await artifactExists(runRoot, schema, artifact);
@@ -317,6 +396,13 @@ export async function validateSuccessfulSubmission(
     }
   }
 
+  if (outcome) {
+    for (const receipt of artifactReceipts)
+      if (!outcome.artifacts.includes(receipt.artifactId))
+        blockers.push(
+          `Invalid Output Schema artifact for outcome ${outcome.id}: ${receipt.artifactId}`,
+        );
+  }
   for (const key of plan.requiredSkillCalls) {
     if (!hasEvidence(evidence, [key], ["requiredSkillCalls"])) {
       blockers.push(`Missing required Skill evidence: ${key}`);

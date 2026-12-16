@@ -460,6 +460,10 @@ function nodeMarkdown(node: NodeProtocol, protocol: WorkflowProtocol): string {
         const id = requirement.id ?? guardrail.id;
         return [
           `- Local checker \`${id}\` uses \`${requirement.localChecker.path}\` at SHA-256 \`${requirement.localChecker.sha256}\`.`,
+          ...(requirement.localChecker.outcomes ?? []).map(
+            (outcome) =>
+              `  - Outcome \`${outcome.id}\` requires checker evidence ${outcome.evidence.map((key) => "\`" + key + "\`").join(", ") || "for the verification alone"} and artifacts ${outcome.artifacts.join(", ") || "(none)"}. Keep the result unchanged.`,
+          ),
           ...(requirement.localChecker.beforeNative ||
           requirement.localChecker.dispatch
             ? [
@@ -926,7 +930,7 @@ async function writeScaffold(options: {
   const root = path.resolve(options.root);
   const proposal = options.proposal;
   const implementation = checkPackageImplementation(
-    proposal.workflow.nodes,
+    proposal.workflow,
     options.implementationFiles ?? [],
   );
   if (implementation.problems.length)

@@ -82,6 +82,7 @@ import {
 import {
   createCompletionPlan,
   validateSuccessfulSubmission,
+  checkLocalEvidence,
   type WorkflowCompletionValidation,
 } from "./completion.js";
 import {
@@ -5302,7 +5303,11 @@ async function verificationMutationForSubmission(
             routing: submission.routing,
           },
         );
-        if (issued !== bound) {
+        if (
+          issued !== bound ||
+          (submission.attemptId !== undefined &&
+            submission.attemptId !== prepared.pending.attemptId)
+        ) {
           blockers.push(
             verificationFailure(
               "run the bound local checker for the current action and submit its exact result",
@@ -6018,6 +6023,14 @@ export async function verifyLocalCheckerResult(
     throw new Error(
       "Local checker returned a different verification requirement",
     );
+  if (checker.outcomes && proposal.status === "passed") {
+    checkLocalEvidence(
+      node!,
+      verified.package.runtime!.protocol,
+      checker.outcomes,
+      result,
+    );
+  }
   const verification = {
     ...proposal,
     requirementId,

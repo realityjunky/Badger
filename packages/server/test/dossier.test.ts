@@ -399,7 +399,14 @@ const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 const checker = {
   path: "implementation/report.mjs",
-  content: "export function check() {}\n",
+  content: [
+    'export function example() { return { input: { summary: "Reviewed sample" } }; }',
+    "export function check({ summary }) {",
+    '  return { evidence: { summary }, verification: { kind: "automated-check", role: "report-check", status: "passed",',
+    '    evidence: { summary, outputHash: "a".repeat(64), durationMs: 1, truncated: false } } };',
+    "}",
+    "",
+  ].join("\n"),
   previousHash: null,
 };
 const helper = {
@@ -431,6 +438,15 @@ function checkedReport(
                   path: checker.path,
                   sha256: digest(checker.content),
                   verify: "check",
+                  outcomes: [
+                    {
+                      id: "reported",
+                      evidence: ["report.v1.summary"],
+                      artifacts: [],
+                      next: null,
+                      fixture: "example",
+                    },
+                  ],
                   dependencies: [
                     {
                       path: dependency.path,

@@ -1,4 +1,5 @@
-import type { NodeTemplate } from "../types.js";
+import type { NodeTemplate, WorkflowProtocol } from "../types.js";
+import { checkerEvidenceProblems } from "./checker-outcomes.js";
 import { sha256 } from "../util.js";
 import { validateWorkflowVerificationRequirement } from "../workflow-runtime/verification-receipts.js";
 import {
@@ -33,9 +34,10 @@ function checkerSources(nodes: CheckerNodes) {
 
 /** Compare the same raw file bytes at mapping, preview and generation. */
 export function checkPackageImplementation(
-  nodes: CheckerNodes,
+  input: CheckerNodes | WorkflowProtocol,
   files: readonly PackageImplementationFile[],
 ) {
+  const nodes = "nodes" in input ? input.nodes : input;
   validatePackageImplementationFiles(files);
   const inventory = files.map(({ path, content }) => ({
     path,
@@ -44,7 +46,7 @@ export function checkPackageImplementation(
   }));
   const actual = new Map(inventory.map((file) => [file.path, file.sha256]));
   const expected = checkerSources(nodes);
-  const problems: string[] = [];
+  const problems = "nodes" in input ? checkerEvidenceProblems(input) : [];
   for (const [path, hash] of expected) {
     if (!actual.has(path))
       problems.push("Missing bound local checker or dependency: " + path);

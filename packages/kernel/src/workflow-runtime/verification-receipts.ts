@@ -255,6 +255,7 @@ export function validateWorkflowVerificationRequirement(
             "dispatch",
             "dependencies",
             "parameters",
+            "outcomes",
           ].includes(key),
       ) ||
       !validPath(checker.path) ||
@@ -279,6 +280,47 @@ export function validateWorkflowVerificationRequirement(
         `${label}.localChecker has an invalid executable binding`,
       );
     const sources = new Set([checker.path]);
+    if (checker.outcomes !== undefined) {
+      const ids = new Set<string>();
+      const keys = (items: unknown) =>
+        Array.isArray(items) &&
+        items.every((item) => typeof item === "string" && item.trim()) &&
+        new Set(items).size === items.length;
+      if (!Array.isArray(checker.outcomes) || !checker.outcomes.length)
+        throw new Error(`${label}.localChecker needs at least one outcome`);
+      for (const item of checker.outcomes) {
+        if (
+          !isRecord(item) ||
+          Object.keys(item).some(
+            (key) =>
+              ![
+                "id",
+                "next",
+                "routing",
+                "evidence",
+                "artifacts",
+                "fixture",
+              ].includes(key),
+          ) ||
+          typeof item.id !== "string" ||
+          !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/u.test(item.id) ||
+          ids.has(item.id) ||
+          !validName(item.fixture) ||
+          !(item.next === null || typeof item.next === "string") ||
+          !keys(item.evidence) ||
+          !keys(item.artifacts) ||
+          (item.routing !== undefined &&
+            (!isRecord(item.routing) ||
+              Object.values(item.routing).some(
+                (entry) => typeof entry !== "string",
+              )))
+        )
+          throw new Error(
+            `${label}.localChecker has an invalid or duplicate outcome ${String(item?.id)}`,
+          );
+        ids.add(item.id);
+      }
+    }
     if (checker.dependencies !== undefined) {
       if (
         !Array.isArray(checker.dependencies) ||

@@ -98,13 +98,13 @@ export async function workflowBuildPreview(
             reject(publicKernelMessage(config, problem));
           if (!findings.length) {
             const { inventory, problems } = checkPackageImplementation(
-              loaded.proposal.workflow.nodes,
+              loaded.proposal.workflow,
               files,
             );
             if (problems.length)
               reject(
                 problems.join("\n") +
-                  "\nSave the matching implementation files before building.",
+                  "\nCheck the map and its implementation files before building.",
               );
             for (const file of inventory)
               records.push({

@@ -17,6 +17,7 @@ import {
   stableValue,
 } from "../util.js";
 import { writeState } from "../factory/state.js";
+import { workflowExecutionBlockers } from "../eval/workflow-execution.js";
 import {
   physicalProjectRoot,
   toStoredPaths,
@@ -406,6 +407,28 @@ function runtimeEvidenceBlockers(state: CreatorState): string[] {
     )
   ) {
     blockers.push("WorkflowRuntime Node-to-step identity is invalid");
+  }
+  if (state.generated) {
+    try {
+      const root = realpathSync(state.generated.packageRoot);
+      const file = realpathSync(
+        path.join(root, "reference", "workflow-protocol.json"),
+      );
+      if (isProtectedPath(file) || !isWithin(root, file))
+        throw new Error("Invalid package protocol");
+      const protocol = JSON.parse(readFileSync(file, "utf8"));
+      blockers.push(
+        ...workflowExecutionBlockers(
+          protocol,
+          state.currentHash ?? "",
+          runtime.workflowExecution,
+        ),
+      );
+    } catch {
+      blockers.push(
+        "Workflow execution evidence or package protocol is invalid",
+      );
+    }
   }
   if (runtime.phase2Applicable === false) return blockers;
   if (!sameStrings(runtime.declaredNodeOrder, runtime.compiledNodeOrder)) {

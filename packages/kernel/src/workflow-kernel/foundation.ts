@@ -10,6 +10,7 @@ import type {
 } from "../types.js";
 import { findSkills, scriptDeclarationProblems } from "./discovery.js";
 import { normalizeWorkflow } from "../workflow/contract.js";
+import { checkerEvidenceProblems } from "../factory/checker-outcomes.js";
 import { isWorkflowName, packageNodeSkillProblems } from "../workflow/name.js";
 import {
   atomicCreate,
@@ -260,6 +261,7 @@ export function createWorkflowKernel(
     const blockers = [
       ...blockedCandidateMessages(candidates),
       ...packageNodeSkillProblems(normalized.protocol, candidates),
+      ...checkerEvidenceProblems(normalized.protocol),
     ];
     if (plan.semanticDossier) {
       for (const source of plan.semanticDossier.sources) {

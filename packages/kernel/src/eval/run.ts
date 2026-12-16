@@ -193,8 +193,15 @@ async function runEvaluation(
     detail:
       runtime.blockers.length > 0
         ? runtime.blockers.join("; ")
-        : "WorkflowRuntime completed generated compatibility and synthetic Phase 3 certification",
+        : "WorkflowRuntime passed generated adapter and synthetic runtime checks",
   });
+  const execution = runtime.evidence?.workflowExecution;
+  if (execution)
+    checks.push({
+      id: "workflow-execution",
+      passed: execution.status !== "failed",
+      detail: `${execution.status}, ${execution.observations.length} checker outcomes observed, ${execution.untestedOutcomes.length} untested, ${execution.untestedNodes.length} Nodes untested`,
+    });
   checks.push({
     id: "package-integrity",
     passed: (await hashDirectory(root)) === hash,

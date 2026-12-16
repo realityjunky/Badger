@@ -17,6 +17,92 @@ This document covers standalone runtime certification only. Domain workflow
 definitions, source Skills, and domain fixtures belong to separate domain
 workflow repositories and are supplied through explicit package sources.
 
+## Package-local checker outcomes
+
+For new packages, declare each supported successful outcome on
+`guardrail.verification.localChecker.outcomes`. The following example covers
+an action named `check`, one additional guardrail named `approved` and one
+required Output Schema field. Both outcomes can lead to the same next Node.
+
+```json
+[
+  {
+    "id": "accept",
+    "next": "finish",
+    "fixture": "sample",
+    "evidence": ["guardrail:check.approved", "report.decision"],
+    "artifacts": ["report.settings", "report.result"]
+  },
+  {
+    "id": "skip",
+    "next": "finish",
+    "fixture": "sample",
+    "evidence": ["guardrail:check.approved", "report.decision"],
+    "artifacts": ["report.settings"]
+  }
+]
+```
+
+- Give each outcome a unique ID, its exact `routing` values if needed,
+  its destination (`null` for terminal), and every applicable output.
+  Cover every success route handled by the checker. The separate upstream
+  return checkpoint is exercised through its own operation.
+- Use qualified `schema.field` and `schema.artifact` IDs. Include required
+  Skill calls as `required-skill:node.skill` and enforced augmentations as
+  `augmentation:node.skill`. The checker owns all declared outputs. The
+  runtime produces the verification for its own guardrail and issues the
+  artifact receipts. Do not declare those runtime records as input evidence.
+- Return `evidence.checkerOutcome` when there are multiple outcomes. Return
+  concrete proof objects under `evidence.guardrails[guardId]`,
+  `evidence.requiredSkillCalls[key]` or `evidence.augmentations[key]`.
+  Output fields can use `evidence.schemaEvidence[qualifiedId]` or the
+  unambiguous field name in `evidence`. A list of check names cannot
+  establish a condition. Check the facts before emitting each object.
+  Keep the entire verified result unchanged through submission.
+
+### Synthetic execution
+
+The fixture is an export of the pinned checker module. It receives
+`{nodeId, outcome, run, roots, runRoot}` for each step from the workflow's
+ordinary start. The first two fields identify the target case. Inspect
+`run.currentNode` to supply the next synthetic step. Use the disposable
+directories in `roots` and `runRoot` for files. Return an object with
+these fields as applicable.
+
+- Supply `submission` for a prerequisite machine action or `answer` and
+  `reviewer` for a synthetic Decision. The harness supplies action identity.
+  A preceding local checker also goes through its packaged adapter.
+- Supply `input` for the checker, with optional `inspectRunner` and
+  `authorizeRepair` callbacks. Use `preliminary: true` for an earlier
+  visit to the same Node in a Cycle.
+- For a native operation, supply a stale authorization as `staleInput`
+  and a synthetic `executeNative` callback returning a JSON receipt. The
+  harness requires stale authorization to fail before that callback, records
+  one effect, reopens the Run, and verifies the retained result. For
+  `beforeNative` the receipt is supplied under `resultArgument`. For
+  `dispatch`, return a `resume(receipt)` function that constructs verify-only
+  input. No genuine external operation belongs in a fixture.
+
+The harness checks changed evidence and wrong Attempts, submits through
+`submitLocalChecker`, reloads the result, and checks the transition, one
+passing verification and the expected artifact receipts. See the synthetic
+examples in `packages/kernel/test/workflow-runtime-verification-receipt.test.ts`.
+Fixtures must be self-contained and quiet on stdout.
+
+Evaluation of these packages requires Linux, Node with the permission model,
+`prlimit`, and Bubblewrap supporting `--disable-userns` and `--size`.
+The evaluation host must allow unprivileged user and network namespaces.
+The runner fails closed if isolation is unavailable. The installation and
+ordinary execution of an existing package do not require this test harness.
+
+For revisioned packages `runtime.workflowExecution` reports coverage by
+assembled hash. Its observations list the actual transitions for each
+disposable Run. `untestedNodes` counts a Node as exercised only once it
+transitions. `untestedOutcomes` identifies outstanding local checker cases.
+Generic runtime fixtures and initialization contribute no observations.
+See [ADR 0068](adr/0068-local-checker-evidence-and-execution.md) for release
+and recovery rules.
+
 ## Supported contract
 
 The package supports deterministic routes, including explicitly declared

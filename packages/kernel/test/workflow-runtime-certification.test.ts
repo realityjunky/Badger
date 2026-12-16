@@ -267,6 +267,8 @@ describe("WorkflowRuntime Phase 3 certification", () => {
     expect(result.blockers).toEqual([]);
     expect(result.evidence).toMatchObject({
       phase2Applicable: false,
+      observedNodeOrder: [],
+      workflowExecution: { status: "no-local-checkers", observations: [] },
       entryAdapterStarted: true,
       phase3: { status: "certified", completed: true },
     });

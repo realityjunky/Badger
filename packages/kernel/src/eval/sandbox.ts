@@ -3,6 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { promises as fs, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 
 /** How long output may stay open after the adapter itself has exited. */
@@ -65,6 +66,96 @@ export const certificationProgress = async (phase: string) => {
   await context.getStore()?.onProgress?.(phase);
 };
 
+export async function isolatedCheckerCase(
+  packageRoot: string,
+  runner: string,
+  args: string[],
+): Promise<{ stdout: string; stderr: string }> {
+  const active = context.getStore();
+  if (!active?.sandbox) {
+    const tempDirectory = await fs.mkdtemp(
+      path.join(os.tmpdir(), "badger-checker-case-"),
+    );
+    try {
+      return await withCertificationContext(
+        {
+          tempDirectory,
+          timeLimitMilliseconds: 30000,
+          childTimeLimitMilliseconds: 15000,
+          memoryLimitBytes: 512 * 1024 * 1024,
+          outputLimitBytes: 4 * 1024 * 1024,
+        },
+        active?.onProgress,
+        () => isolatedCheckerCase(packageRoot, runner, args),
+      );
+    } finally {
+      await fs.rm(tempDirectory, { recursive: true, force: true });
+    }
+  }
+  const bubblewrap = existsSync("/usr/local/bin/bwrap")
+    ? "/usr/local/bin/bwrap"
+    : "/usr/bin/bwrap";
+  await fs.access(bubblewrap);
+  const command = [
+    bubblewrap,
+    "--unshare-all",
+    "--unshare-user",
+    "--disable-userns",
+    "--die-with-parent",
+    "--new-session",
+    "--cap-drop",
+    "ALL",
+    "--clearenv",
+    "--setenv",
+    "HOME",
+    "/tmp",
+    "--setenv",
+    "TMPDIR",
+    "/tmp",
+    "--ro-bind",
+    "/usr/lib",
+    "/usr/lib",
+    "--ro-bind-try",
+    "/usr/lib64",
+    "/usr/lib64",
+    "--symlink",
+    "usr/lib",
+    "/lib",
+    "--symlink",
+    "usr/lib64",
+    "/lib64",
+    "--ro-bind",
+    process.execPath,
+    "/node",
+    "--dev",
+    "/dev",
+    "--proc",
+    "/proc",
+    "--size",
+    "134217728",
+    "--tmpfs",
+    "/tmp",
+    "--ro-bind",
+    packageRoot,
+    "/package",
+    "--chdir",
+    "/package",
+    "--remount-ro",
+    "/",
+    "--",
+    "/node",
+    "--jitless",
+    "--permission",
+    "--allow-fs-read=*",
+    "--allow-fs-write=/tmp",
+    "--input-type=module",
+    "--eval",
+    runner,
+    ...args,
+  ];
+  return boundedExec(active, command, {});
+}
+
 /** Every actual adapter/fresh-process certification child goes through this boundary. */
 export async function certificationExecFile(
   file: string,
@@ -79,6 +170,22 @@ export async function certificationExecFile(
   const active = context.getStore();
   const limits = active?.sandbox;
   if (!limits) return ordinaryExecFile(file, args, options);
+  if (file !== process.execPath)
+    throw new Error("Certification sandbox only runs generated Node adapters");
+  return boundedExec(active, [file, "--jitless", ...args], options);
+}
+
+async function boundedExec(
+  active: Context,
+  command: string[],
+  options: {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    timeout?: number;
+    maxBuffer?: number;
+  },
+): Promise<{ stdout: string; stderr: string }> {
+  const limits = active.sandbox!;
   const remaining = active!.deadline - Date.now();
   if (remaining <= 0)
     throw new Error("Evaluation exceeded its total time limit");
@@ -86,24 +193,11 @@ export async function certificationExecFile(
   await fs.chmod(temporary, 0o700);
   try {
     return await new Promise((resolve, reject) => {
-      if (file !== process.execPath) {
-        reject(
-          new Error("Certification sandbox only runs generated Node adapters"),
-        );
-        return;
-      }
       // RLIMIT_DATA also bounds native allocations and is inherited by children.
       // JIT-less Node avoids V8 reserving a large executable CodeRange up front.
       const child = spawn(
         "/usr/bin/prlimit",
-        [
-          `--data=${limits.memoryLimitBytes}`,
-          "--core=0",
-          "--",
-          file,
-          "--jitless",
-          ...args,
-        ],
+        [`--data=${limits.memoryLimitBytes}`, "--core=0", "--", ...command],
         {
           cwd: options.cwd,
           // Callers supply only PATH and explicit synthetic test inputs. No worker

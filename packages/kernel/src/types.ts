@@ -222,6 +222,16 @@ export interface WorkflowLocalChecker {
   dispatch?: string;
   dependencies?: { path: string; sha256: string }[];
   parameters?: Record<string, string>;
+  outcomes?: WorkflowCheckerOutcome[];
+}
+
+export interface WorkflowCheckerOutcome {
+  id: string;
+  evidence: string[];
+  artifacts: string[];
+  routing?: Record<string, string>;
+  next: string | null;
+  fixture: string;
 }
 
 export interface WorkflowVerifierPin {
@@ -1483,6 +1493,33 @@ export interface WorkflowRuntimeCertificationEvidence {
   phase3?: WorkflowRuntimePhase3CertificationEvidence;
   phase4?: WorkflowRuntimePhase4CertificationEvidence;
   artifactReceipts?: WorkflowRuntimeArtifactReceiptCertificationEvidence;
+  workflowExecution?: WorkflowExecutionEvidence;
+}
+
+export interface WorkflowCheckerCase {
+  nodeId: string;
+  requirementId: string;
+  outcomeId: string;
+}
+
+export interface WorkflowCheckerObservation extends WorkflowCheckerCase {
+  transitions: { from: string; to: string | null }[];
+  receiptHash: string;
+  artifacts: { id: string; sha256: string }[];
+  effects: number;
+  recoveryChecked: boolean;
+  staleAuthorizationRejected: boolean;
+  changedEvidenceRejected: boolean;
+  wrongAttemptRejected: boolean;
+}
+
+export interface WorkflowExecutionEvidence {
+  generatedPackageHash: string;
+  status: "certified" | "failed" | "no-local-checkers";
+  declaredNodes: string[];
+  untestedNodes: string[];
+  untestedOutcomes: WorkflowCheckerCase[];
+  observations: WorkflowCheckerObservation[];
 }
 
 export interface WorkflowRuntimeArtifactReceiptCertificationEvidence {

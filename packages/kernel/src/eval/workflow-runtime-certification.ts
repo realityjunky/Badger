@@ -17,6 +17,7 @@ import { createWorkflowRuntime } from "../workflow-runtime/public.js";
 import { certifyPhase3Workflow } from "./phase3-certification.js";
 import { certifyPhase4Workflow } from "./phase4-certification.js";
 import { certifyArtifactReceipts } from "./artifact-receipt-certification.js";
+import { certifyWorkflowExecution } from "./workflow-execution.js";
 import type {
   WorkflowContinuation,
   WorkflowExecutionIdentity,
@@ -322,12 +323,12 @@ async function certifyRevisionedWorkflow(options: {
       phase2Applicable: false,
       generatedPackageHash: options.generatedPackageHash,
       identity: structuredClone(started.execution),
-      declaredNodeOrder: nodeOrder,
+      declaredNodeOrder: declaredNodeOrder(options.protocol),
       compiledNodeOrder: nodeOrder,
-      observedNodeOrder: nodeOrder,
+      observedNodeOrder: [],
       runId,
       reverseRunId,
-      recoveryCount: 1,
+      recoveryCount: 0,
       recovered: false,
       completed: false,
       identityConsistent: true,
@@ -388,6 +389,11 @@ export async function certifyWorkflowRuntime(options: {
 }): Promise<WorkflowRuntimeCertificationResult> {
   const result = await certifyWorkflowRuntimePhases(options);
   if (!result.evidence) return result;
+  if (result.evidence.phase2Applicable === false) {
+    const execution = await certifyWorkflowExecution(options);
+    result.evidence.workflowExecution = execution.evidence;
+    result.blockers.push(...execution.blockers);
+  }
   const receipts = await certifyArtifactReceipts(options);
   result.evidence.artifactReceipts = receipts.evidence;
   result.blockers.push(...receipts.blockers);

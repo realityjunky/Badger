@@ -14550,7 +14550,8 @@ function validateWorkflowVerificationRequirement(value, label2 = "Workflow verif
         "resultArgument",
         "dispatch",
         "dependencies",
-        "parameters"
+        "parameters",
+        "outcomes"
       ].includes(key)
     ) || !validPath(checker.path) || !HASH_PATTERN4.test(String(checker.sha256)) || !validName(checker.verify) || checker.beforeNative !== void 0 && !validName(checker.beforeNative) || checker.dispatch !== void 0 && !validName(checker.dispatch) || checker.beforeNative !== void 0 && checker.dispatch !== void 0 || (checker.beforeNative !== void 0 ? !validName(checker.resultArgument) || [
       "run",
@@ -14563,6 +14564,30 @@ function validateWorkflowVerificationRequirement(value, label2 = "Workflow verif
         `${label2}.localChecker has an invalid executable binding`
       );
     const sources = /* @__PURE__ */ new Set([checker.path]);
+    if (checker.outcomes !== void 0) {
+      const ids = /* @__PURE__ */ new Set();
+      const keys = (items) => Array.isArray(items) && items.every((item) => typeof item === "string" && item.trim()) && new Set(items).size === items.length;
+      if (!Array.isArray(checker.outcomes) || !checker.outcomes.length)
+        throw new Error(`${label2}.localChecker needs at least one outcome`);
+      for (const item of checker.outcomes) {
+        if (!isRecord8(item) || Object.keys(item).some(
+          (key) => ![
+            "id",
+            "next",
+            "routing",
+            "evidence",
+            "artifacts",
+            "fixture"
+          ].includes(key)
+        ) || typeof item.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/u.test(item.id) || ids.has(item.id) || !validName(item.fixture) || !(item.next === null || typeof item.next === "string") || !keys(item.evidence) || !keys(item.artifacts) || item.routing !== void 0 && (!isRecord8(item.routing) || Object.values(item.routing).some(
+          (entry) => typeof entry !== "string"
+        )))
+          throw new Error(
+            `${label2}.localChecker has an invalid or duplicate outcome ${String(item?.id)}`
+          );
+        ids.add(item.id);
+      }
+    }
     if (checker.dependencies !== void 0) {
       if (!Array.isArray(checker.dependencies) || checker.dependencies.length > 32)
         throw new Error(`${label2}.localChecker dependencies are invalid`);
@@ -16805,6 +16830,40 @@ function schemaFor(protocol, schemaId) {
   }
   return schema;
 }
+function selectOutcome(outcomes, evidence) {
+  const id = evidence.checkerOutcome ?? (outcomes.length === 1 ? outcomes[0].id : void 0);
+  return outcomes.find((item) => item.id === id);
+}
+function checkLocalEvidence(node, protocol, outcomes, result) {
+  const evidence = isRecord9(result.evidence) ? result.evidence : {};
+  const outcome = selectOutcome(outcomes, evidence);
+  if (!outcome)
+    throw new Error(
+      `Node ${node.id} requires a declared evidence.checkerOutcome`
+    );
+  const label2 = `Node ${node.id}, outcome ${outcome.id}`;
+  if (JSON.stringify(stableValue(result.routing ?? {})) !== JSON.stringify(stableValue(outcome.routing ?? {})))
+    throw new Error(`${label2} returned different routing`);
+  const schemaFields = node.outputSchemas.flatMap(
+    (id) => schemaFor(protocol, id).evidence.map((field) => ({
+      id: field.id,
+      key: `${id}.${field.id}`
+    }))
+  );
+  for (const key of outcome.evidence) {
+    const field = schemaFields.find((item) => item.key === key);
+    const guard = node.guardrails.find(
+      (item) => key === `guardrail:${node.id}.${item.id}`
+    );
+    const container = field ? "schemaEvidence" : guard ? "guardrails" : key.startsWith("augmentation:") ? "augmentations" : "requiredSkillCalls";
+    const alias = guard?.id ?? (field && schemaFields.filter((item) => item.id === field.id).length === 1 ? field.id : void 0);
+    const entries = evidence[container];
+    const valueFor = (record) => hasOwn(record, key) ? record[key] : alias && hasOwn(record, alias) ? record[alias] : void 0;
+    const proof = (isRecord9(entries) ? valueFor(entries) : void 0) ?? (field ? valueFor(evidence) : void 0);
+    if (proof === void 0 || proof === null || typeof proof === "string" && !proof.trim() || !field && (!isRecord9(proof) || !Object.keys(proof).length))
+      throw new Error(`${label2} is missing checker evidence for ${key}`);
+  }
+}
 async function artifactExists(runRoot, schema, artifact) {
   let found = false;
   for (const artifactPath of artifact.paths) {
@@ -16874,9 +16933,15 @@ async function validateSuccessfulSubmission(runRoot, protocol, node, plan, submi
   if (submission.kind === "decision") return { blockers: [], artifactReceipts };
   const evidence = submission.evidence ?? {};
   const blockers = [];
+  const outcomes = node.guardrails.find(
+    (guard) => guard.verification?.localChecker
+  )?.verification?.localChecker?.outcomes;
+  const outcome = outcomes && selectOutcome(outcomes, evidence);
   for (const schemaId of plan.outputSchemas) {
     const schema = schemaFor(protocol, schemaId);
     for (const artifact of schema.artifacts) {
+      const id = `${schema.id}.${artifact.id}`;
+      const expected = outcome?.artifacts.includes(id);
       if (artifact.verification === "receipt") {
         try {
           if (!producer)
@@ -16890,7 +16955,7 @@ async function validateSuccessfulSubmission(runRoot, protocol, node, plan, submi
             const selected = selectedReceipts.filter(
               (receipt) => receipt.artifactId === `${schema.id}.${artifact.id}`
             );
-            if (artifact.required && selected.length === 0) {
+            if ((artifact.required || expected) && selected.length === 0) {
               throw new Error(
                 "Artifact receipt requires an explicit update or version"
               );
@@ -16934,7 +16999,7 @@ async function validateSuccessfulSubmission(runRoot, protocol, node, plan, submi
               }
             }
           }
-          if (artifact.required && matches.size === 0) {
+          if ((artifact.required || expected) && matches.size === 0) {
             blockers.push(
               `Missing Output Schema artifacts: ${schema.id}.${artifact.id}`
             );
@@ -16958,7 +17023,7 @@ async function validateSuccessfulSubmission(runRoot, protocol, node, plan, submi
         }
         continue;
       }
-      if (!artifact.required) continue;
+      if (!artifact.required && !expected) continue;
       let exists = false;
       try {
         exists = await artifactExists(runRoot, schema, artifact);
@@ -16980,6 +17045,13 @@ async function validateSuccessfulSubmission(runRoot, protocol, node, plan, submi
     for (const field of missingSchemaEvidence(schema, evidence)) {
       blockers.push(`Missing Output Schema evidence: ${field}`);
     }
+  }
+  if (outcome) {
+    for (const receipt of artifactReceipts)
+      if (!outcome.artifacts.includes(receipt.artifactId))
+        blockers.push(
+          `Invalid Output Schema artifact for outcome ${outcome.id}: ${receipt.artifactId}`
+        );
   }
   for (const key of plan.requiredSkillCalls) {
     if (!hasEvidence(evidence, [key], ["requiredSkillCalls"])) {
@@ -28998,7 +29070,7 @@ async function verificationMutationForSubmission(prepared, submission, artifactM
             routing: submission.routing
           }
         );
-        if (issued !== bound) {
+        if (issued !== bound || submission.attemptId !== void 0 && submission.attemptId !== prepared.pending.attemptId) {
           blockers.push(
             verificationFailure(
               "run the bound local checker for the current action and submit its exact result"
@@ -29578,6 +29650,14 @@ async function verifyLocalCheckerResult(target, packageRoot, requirementId, inpu
     throw new Error(
       "Local checker returned a different verification requirement"
     );
+  if (checker.outcomes && proposal.status === "passed") {
+    checkLocalEvidence(
+      node,
+      verified.package.runtime.protocol,
+      checker.outcomes,
+      result
+    );
+  }
   const verification = {
     ...proposal,
     requirementId,
