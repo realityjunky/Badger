@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   createWorkflowRuntime,
   prepareWorkflowGateAnswer,
+  previewPhaseHandoff,
   validateWorkflowSubmission,
   withCheckedLocalModule,
 } from "/package/scripts/workflow-runtime.mjs";
@@ -23,19 +24,44 @@ const checker = node.guardrails.find(
     item.verification && (item.verification.id ?? item.id) === requirementId,
 ).verification.localChecker;
 const outcome = checker.outcomes.find((item) => item.id === outcomeId);
-const target = "/tmp/run";
-const runtime = createWorkflowRuntime();
-const roots = {};
-for (const [index, root] of (
-  await runtime.startRequirements(protocol)
-).externalRoots.entries()) {
-  roots[root.name] = "/tmp/output-" + index;
-  await mkdir(roots[root.name]);
+const intake = protocol.phaseHandoffs?.intake;
+const needsSource =
+  intake && [intake.firstNode, intake.reconcile].includes(nodeId);
+const sourceId = "certification-source";
+const projectRoot = "/tmp/fixture-project";
+const location = (runId) => ({ kind: "standalone", projectRoot, runId });
+const fixtureHost = {
+  async attest(id, report) {
+    assert.equal(id, sourceId);
+    assert.equal(report.continuation.runId, sourceId);
+    assert.equal(report.continuation.disposition, "done");
+    return {
+      registrationId: id,
+      publicationId: "synthetic-publication",
+      workflowId: protocol.name,
+      testRun: true,
+      publishedHash: report.continuation.execution.packageHash,
+    };
+  },
+};
+const runtime = createWorkflowRuntime(needsSource ? fixtureHost : undefined);
+const requiredRoots = (await runtime.startRequirements(protocol)).externalRoots;
+async function bindRoots(prefix) {
+  const result = {};
+  for (const [index, root] of requiredRoots.entries()) {
+    result[root.name] = "/tmp/" + prefix + "-" + index;
+    await mkdir(result[root.name]);
+  }
+  return result;
 }
+if (needsSource) await mkdir(projectRoot);
+let target = needsSource ? location(sourceId) : "/tmp/run";
+let roots = await bindRoots(needsSource ? "source" : "output");
 let run = await runtime.start({
   protocol,
-  runRoot: target,
-  runId: "certification",
+  ...(needsSource
+    ? { location: target }
+    : { runRoot: target, runId: "certification" }),
   externalRoots: roots,
 });
 const transitions = [];
@@ -65,7 +91,7 @@ async function localStep(sample, requirement, testing) {
   );
   let nativeReceiptHash = null;
   const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-  const saved = "/tmp/receipt-" + run.revision;
+  const saved = "/tmp/receipt-" + run.runId + "-" + run.revision;
   let input = sample.input ?? {};
   const host = {
     inspectRunner: sample.inspectRunner,
@@ -253,7 +279,10 @@ await withCheckedLocalModule("/package", checker, async (helpers) => {
       nodeId,
       run: structuredClone(run),
       roots: { ...roots },
-      runRoot: target,
+      runRoot:
+        typeof target === "string"
+          ? target
+          : projectRoot + "/.badger/runs/" + target.runId,
     });
     const testing = run.currentNode === nodeId && !sample.preliminary;
     const local = current.guardrails.find(
@@ -293,6 +322,31 @@ await withCheckedLocalModule("/package", checker, async (helpers) => {
       "Expected one recorded successful outcome",
     );
     const routing = recorded[0].routing;
+    // Admission must use a completed disposable source. Only transitions
+    // of the receiving Run belong to the target's revision history.
+    if (needsSource && run.runId === sourceId) {
+      if (after.disposition !== "done") {
+        run = after;
+        continue;
+      }
+      target = location("certification");
+      roots = await bindRoots("output");
+      const request = {
+        protocol,
+        location: target,
+        externalRoots: roots,
+        sources: [sourceId],
+      };
+      const preview = await previewPhaseHandoff(request, fixtureHost);
+      run = await runtime.start({
+        protocol,
+        location: target,
+        externalRoots: roots,
+        handoff: { sources: request.sources, previewHash: preview.previewHash },
+      });
+      assert.equal(run.phaseEntry.entryPointId, intake.id);
+      continue;
+    }
     transitions.push({
       from: run.currentNode,
       to: next,
@@ -320,9 +374,30 @@ await withCheckedLocalModule("/package", checker, async (helpers) => {
         "Expected a current passing local Verification Receipt",
       );
       const projection = await runtime.projectState(target);
+      // Decision projections deliberately withhold machine evidence. Read just
+      // the outcome ID from the committed action inside the isolated fixture.
+      let observed = projection.evidence[nodeId]?.checkerOutcome;
+      if (reloaded.pendingAction?.type === "ask_user") {
+        assert.deepEqual(projection.evidence, {});
+        const report = await runtime.readReport(target);
+        assert.equal(report.continuation.revision, after.revision);
+        const completed = report.events.filter(
+          (event) =>
+            event.type === "action_completed" &&
+            event.data.action?.id === run.pendingAction.id &&
+            event.data.action.attemptId === run.attemptId &&
+            event.data.action.stepId === run.pendingAction.stepId &&
+            event.data.outcome?.status === "succeeded",
+        );
+        assert.equal(
+          completed.length,
+          1,
+          "Expected the committed checker action",
+        );
+        observed = completed[0].data.outcome.evidence?.checkerOutcome;
+      }
       const actual =
-        projection.evidence[nodeId]?.checkerOutcome ??
-        (checker.outcomes.length === 1 ? outcomeId : null);
+        observed ?? (checker.outcomes.length === 1 ? outcomeId : null);
       assert.equal(actual, outcomeId, "Wrong checker outcome");
       const artifacts = projection.artifactReceipts
         .filter(

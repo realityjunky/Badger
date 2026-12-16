@@ -1217,6 +1217,31 @@ describe("Workflow Verification Receipt contract", () => {
       return { value, state, packageRoot: generated.packageRoot };
     }
 
+    it("observes each committed checker outcome before a human Decision without exposing its evidence at the gate", async () => {
+      const { value, packageRoot } = await assembleChecker(
+        approvalModule,
+        (workflow) => {
+          workflow.capabilities!.features.push("decision-nodes");
+          const finish = workflow.nodes[1];
+          finish.kind = "decision";
+          finish.decision = {
+            id: "review",
+            question: "Accept this result?",
+            choices: [{ id: "accept", label: "Accept", to: null }],
+          };
+        },
+      );
+      const result = await certifyWorkflowExecution({
+        protocol: value,
+        packageRoot,
+        generatedPackageHash: await hashDirectory(packageRoot),
+      });
+      expect(result.blockers).toEqual([]);
+      expect(
+        result.evidence.observations.map((item) => item.outcomeId),
+      ).toEqual(["accept", "skip"]);
+    }, 15000);
+
     it("requires actual package execution and current receipts for both outcomes", async () => {
       const { state } = await assembleChecker(approvalModule);
       const report = await evaluatePackage(state, { persistState: false });

@@ -14,7 +14,11 @@ import {
   resolveWorkflowTransition,
   transitionsFrom,
 } from "../workflow-runtime/routing.js";
-import { certificationProgress, isolatedCheckerCase } from "./sandbox.js";
+import {
+  certificationProgress,
+  isolatedCheckerCase,
+  withCheckerBudget,
+} from "./sandbox.js";
 import { requestCheckerCase } from "./checker-socket.js";
 
 type CheckerCase = ReturnType<typeof checkerCases>[number];
@@ -203,39 +207,53 @@ export async function certifyWorkflowExecution(options: {
       "Workflow execution package hash changed before certification",
     );
   const cases = blockers.length ? [] : checkerCases(protocol);
-  for (const entry of cases) {
-    await certificationProgress("runtime-certification");
-    const expected = identity(entry);
-    try {
-      const runner = await checkerRunner();
-      const args = [
-        expected.nodeId,
-        expected.requirementId,
-        expected.outcomeId,
-      ];
-      const socket = process.env.BADGER_CHECKER_SOCKET;
-      const { stdout } = socket
-        ? await requestCheckerCase(socket, packageRoot, protocol, runner, args)
-        : await isolatedCheckerCase(packageRoot, runner, args);
-      const [challenge, body, ...extra] = stdout.trim().split("\n");
-      const { nonce, ...result } = JSON.parse(body);
-      const observation = { ...result, ...expected, generatedPackageHash };
-      if (
-        !challenge ||
-        nonce !== challenge ||
-        extra.length ||
-        !observationValid(protocol, generatedPackageHash, entry, observation)
-      )
-        throw new Error(
-          "Expected the declared transition and exact current receipts",
-        );
-      observations.push(observation);
-    } catch (error) {
-      blockers.push(
-        `Node ${expected.nodeId}, outcome ${expected.outcomeId} failed workflow execution: ${(error as Error).message}`,
-      );
-    }
-  }
+  if (cases.length)
+    await withCheckerBudget(async () => {
+      for (const entry of cases) {
+        await certificationProgress("runtime-certification");
+        const expected = identity(entry);
+        try {
+          const runner = await checkerRunner();
+          const args = [
+            expected.nodeId,
+            expected.requirementId,
+            expected.outcomeId,
+          ];
+          const socket = process.env.BADGER_CHECKER_SOCKET;
+          const { stdout } = socket
+            ? await requestCheckerCase(
+                socket,
+                packageRoot,
+                protocol,
+                runner,
+                args,
+              )
+            : await isolatedCheckerCase(packageRoot, runner, args);
+          const [challenge, body, ...extra] = stdout.trim().split("\n");
+          const { nonce, ...result } = JSON.parse(body);
+          const observation = { ...result, ...expected, generatedPackageHash };
+          if (
+            !challenge ||
+            nonce !== challenge ||
+            extra.length ||
+            !observationValid(
+              protocol,
+              generatedPackageHash,
+              entry,
+              observation,
+            )
+          )
+            throw new Error(
+              "Expected the declared transition and exact current receipts",
+            );
+          observations.push(observation);
+        } catch (error) {
+          blockers.push(
+            `Node ${expected.nodeId}, outcome ${expected.outcomeId} failed workflow execution: ${(error as Error).message}`,
+          );
+        }
+      }
+    });
   if (
     cases.length &&
     (await hashDirectory(packageRoot)) !== generatedPackageHash

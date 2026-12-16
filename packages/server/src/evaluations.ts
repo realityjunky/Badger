@@ -32,6 +32,8 @@ import { findingSummary } from "./findings.js";
 export const EVALUATION_LIMITS = {
   timeLimitMilliseconds: 180_000,
   childTimeLimitMilliseconds: 15_000,
+  checkerTimeLimitMilliseconds: 45_000,
+  checkerBudgetMilliseconds: 420_000,
   memoryLimitBytes: 512 * 1024 * 1024,
   outputLimitBytes: 4 * 1024 * 1024,
 } as const;

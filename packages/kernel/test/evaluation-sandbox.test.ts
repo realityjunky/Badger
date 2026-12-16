@@ -262,3 +262,27 @@ it("scrubs worker secrets and gives adapters private temporary storage without e
     delete process.env.BADGER_EVALUATION_TEST_SECRET;
   }
 }, 30_000);
+
+it("reserves only the requested checker budget and restores the adapter deadline", async () => {
+  const { withCertificationContext, withCheckerBudget, checkerTimeRemaining } =
+    await import("../src/eval/sandbox.js");
+  const { options } = await fixture();
+  const limits = {
+    ...options.sandbox,
+    checkerBudgetMilliseconds: 2000,
+    checkerTimeLimitMilliseconds: 3000,
+  };
+  await withCertificationContext(limits, undefined, async () => {
+    expect(checkerTimeRemaining()).toBe(300);
+    await withCheckerBudget(async () => {
+      expect(checkerTimeRemaining()).toBeGreaterThan(300);
+      expect(checkerTimeRemaining()).toBeLessThanOrEqual(2000);
+    });
+    expect(checkerTimeRemaining()).toBe(300);
+  });
+  await withCertificationContext(options.sandbox, undefined, () =>
+    withCheckerBudget(async () => {
+      expect(checkerTimeRemaining()).toBe(300);
+    }),
+  );
+});

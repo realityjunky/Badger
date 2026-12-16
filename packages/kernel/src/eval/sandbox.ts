@@ -13,6 +13,9 @@ export interface EvaluationSandbox {
   tempDirectory: string;
   timeLimitMilliseconds: number;
   childTimeLimitMilliseconds: number;
+  /** Separate wall time for isolated cases that replay all prerequisites. */
+  checkerTimeLimitMilliseconds?: number;
+  checkerBudgetMilliseconds?: number;
   memoryLimitBytes: number;
   outputLimitBytes: number;
 }
@@ -62,10 +65,39 @@ export async function withCertificationContext<T>(
 }
 export const certificationTemporaryDirectory = () =>
   context.getStore()?.sandbox?.tempDirectory ?? os.tmpdir();
+// Explicit service opt-in. Keep custom callers' deadlines and the original
+// adapter budget. Charge actual case time to a single bounded allowance.
+export async function withCheckerBudget<T>(action: () => Promise<T>) {
+  const parent = context.getStore();
+  const limits = parent?.sandbox;
+  const extra = limits?.checkerBudgetMilliseconds;
+  if (!parent || !limits || !extra) return action();
+  const start = Date.now();
+  if (parent.deadline <= start)
+    throw new Error("Evaluation exceeded its total time limit");
+  const deadline = start + extra;
+  try {
+    return await context.run(
+      {
+        ...parent,
+        deadline,
+        sandbox: {
+          ...limits,
+          childTimeLimitMilliseconds:
+            limits.checkerTimeLimitMilliseconds ??
+            limits.childTimeLimitMilliseconds,
+        },
+      },
+      action,
+    );
+  } finally {
+    parent.deadline += Math.min(extra, Date.now() - start);
+  }
+}
 export function checkerTimeRemaining() {
   const active = context.getStore();
   return Math.min(
-    active?.sandbox?.childTimeLimitMilliseconds ?? 15000,
+    active?.sandbox?.childTimeLimitMilliseconds ?? 45_000,
     (active?.deadline ?? Infinity) - Date.now(),
   );
 }
@@ -87,8 +119,8 @@ export async function isolatedCheckerCase(
       return await withCertificationContext(
         {
           tempDirectory,
-          timeLimitMilliseconds: 30000,
-          childTimeLimitMilliseconds: 15000,
+          timeLimitMilliseconds: 45_000,
+          childTimeLimitMilliseconds: 45_000,
           memoryLimitBytes: 512 * 1024 * 1024,
           outputLimitBytes: 4 * 1024 * 1024,
         },

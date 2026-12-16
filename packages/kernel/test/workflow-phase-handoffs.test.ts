@@ -18,7 +18,9 @@ import {
   guidanceNodePath,
   nodeContractMarkdown,
 } from "../src/authoring/node-contract.js";
-import { sha256 } from "../src/util.js";
+import { hashDirectory, sha256 } from "../src/util.js";
+import { generatePackage } from "../src/factory/generate.js";
+import { certifyWorkflowExecution } from "../src/eval/workflow-execution.js";
 
 const machine = (id: string, file = false): NodeTemplate => ({
   id,
@@ -240,6 +242,135 @@ beforeEach(async () => {
 afterEach(async () => {
   await fs.rm(projectRoot, { recursive: true, force: true });
 });
+
+it("certifies an intake checker from a completed disposable source and observes only the receiver", async () => {
+  const content = `
+    import {mkdir, readFile, writeFile} from 'node:fs/promises';
+    import assert from 'node:assert/strict';
+    export async function sample({run, runRoot}) {
+      const id = run.currentNode;
+      if (run.pendingAction.type === 'ask_user') return {
+        answer: { choiceId: id === 'authorize' ? 'stop' : 'yes' },
+        reviewer: {subject:'example', authorities:['operator']}
+      };
+      if (id === 'dispatch' || id === 'admit') return {submission:{}};
+      if (id === 'combine') {
+        assert.equal(run.phaseEntry.count,1);
+        const source = JSON.parse(await readFile(runRoot+'/files/admit.json','utf8'));
+        assert.equal(source.members.length,1);
+        assert.equal(source.members[0].payload.reviewed.node,'seal');
+        return {input:{runRoot}};
+      }
+      await mkdir(runRoot+'/files',{recursive:true});
+      const file = 'files/'+id+'.json';
+      await writeFile(runRoot+'/'+file,JSON.stringify({node:id}));
+      return {submission:{artifacts:{[id+'.data']:file}}};
+    }
+    export async function verify({runRoot}) {
+      await writeFile(runRoot+'/files/combine.json','{}');
+      return {artifacts:{'combine.data':'files/combine.json'},evidence:{},verification:{
+        kind:'automated-check',role:'combine',status:'passed',
+        evidence:{summary:'Combined sample',outputHash:'a'.repeat(64),durationMs:0,truncated:false}
+      }};
+    }`;
+  const input = definition();
+  const workflow = normalizeWorkflow(input).protocol;
+  workflow.capabilities!.durability = {
+    version: 1,
+    capabilities: [
+      "mutation-locks",
+      "revision-fences",
+      "transition-journal",
+      "verification-receipts",
+    ],
+    bounds: {
+      runStateBytes: 262144,
+      pendingActionBytes: 262144,
+      trajectoryBytes: 8388608,
+      artifactsBytes: 1048576,
+      claimBytes: 16384,
+      transitionJournalBytes: 1048576,
+      runLockBytes: 16384,
+      verificationReceiptBytes: 262144,
+      verificationReceiptCount: 8,
+    },
+    schemaVersions: {
+      runState: 1,
+      pendingAction: 1,
+      trajectory: 1,
+      artifacts: 1,
+      revisionClaim: 1,
+      transitionJournal: 1,
+      runLock: 1,
+      verificationReceipt: 1,
+    },
+    findingCatalogVersion: 1,
+  };
+  const file = "implementation/combine.mjs";
+  workflow.nodes.find((n) => n.id === "combine")!.guardrails = [
+    {
+      id: "combined",
+      label: "Check admitted data",
+      validation: "semantic",
+      verification: {
+        role: "combine",
+        kind: "automated-check",
+        localChecker: {
+          path: file,
+          sha256: sha256(content),
+          verify: "verify",
+          outcomes: [
+            {
+              id: "combined",
+              next: "accept",
+              evidence: [],
+              artifacts: ["combine.data"],
+              fixture: "sample",
+            },
+          ],
+        },
+      },
+    },
+  ];
+  const { packageRoot } = await generatePackage({
+    destination: path.join(projectRoot, "fixture"),
+    projectRoot,
+    implementationFiles: [{ path: file, content }],
+    plan: {
+      schemaVersion: 1,
+      goal: input.goal,
+      skillCreatorIntent: "new-skill",
+      skillSources: [],
+      workflow: input,
+      defaultLocale: "en",
+    },
+    proposal: {
+      schemaVersion: 1,
+      name: input.name,
+      goal: input.goal,
+      intent: "new-skill",
+      planHash: "a".repeat(64),
+      proposalHash: "b".repeat(64),
+      workflow,
+      candidates: [],
+      blockers: [],
+      warnings: [],
+      canInitialize: true,
+    },
+  });
+  const report = await certifyWorkflowExecution({
+    protocol: workflow,
+    packageRoot,
+    generatedPackageHash: await hashDirectory(packageRoot),
+  });
+  expect(report.blockers).toEqual([]);
+  expect(report.evidence.observations).toHaveLength(1);
+  expect(
+    report.evidence.observations[0].transitions.map((t) => t.from),
+  ).toEqual(["dispatch", "admit", "combine"]);
+  expect(report.evidence.untestedNodes).toContain("seal");
+}, 15000);
+
 const host: PhaseHost = {
   attest: async (runId) => ({
     registrationId: runId,
