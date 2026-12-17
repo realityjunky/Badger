@@ -1,4 +1,4 @@
-import { readManualFindingQuestions } from "../findings.js";
+import { readManualFindingQuestions } from "../finding-questions.js";
 import {
   parseResolution,
   resolutionPreview,

@@ -308,7 +308,14 @@ type Status =
   | "verified"
   | "recheck"
   | "not-applicable";
+export type FindingQuestion = {
+  question: string;
+  observationId?: string;
+  manualId?: string;
+  questionId?: string;
+};
 export type Finding = {
+  questionChoices?: FindingQuestion[];
   id: string;
   problem: string;
   status: Status;
@@ -354,6 +361,7 @@ export type View = {
     id: string;
     findingId: string;
     action: "answer" | "defer" | "instruct";
+    question: string;
     text: string | null;
     workRevision: number;
   }[];

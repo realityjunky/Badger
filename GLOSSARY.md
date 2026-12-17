@@ -220,6 +220,9 @@ An evidence-backed statement that a lane has fulfilled one declared responsibili
 **Authoring finding**:
 A problem a lane or review identifies in a workflow input, a package claim, or the evidence for that claim. Several lanes can observe the same problem.
 
+**Finding response**:
+An Engineer’s answer, deferral or instruction in the conversation about an Authoring finding. An answer or deferral belongs to the specific question asked, while an instruction applies to the finding as a whole.
+
 ## Drafting and sign-off
 
 **Drafting job**:

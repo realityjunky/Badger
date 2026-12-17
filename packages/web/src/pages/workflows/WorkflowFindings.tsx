@@ -23,6 +23,7 @@ import { useI18n } from "../../i18n/I18nContext.js";
 import {
   findingLabels,
   type Finding,
+  type FindingQuestion,
   type Work,
   type View,
 } from "./findingLabels.js";
@@ -72,7 +73,9 @@ export function WorkflowFindings({
   const [message, setMessage] = useState("");
   const [showEarlier, setShowEarlier] = useState(false);
   const [areaFilter, setAreaFilter] = useState<string>("all");
-  const [questionDraft, setQuestionDraft] = useState<Finding | null>(null);
+  const [questionDraft, setQuestionDraft] = useState<
+    (FindingQuestion & { findingId: string }) | null
+  >(null);
   const [cancelJob, setCancelJob] = useState<Work | null>(null);
   const [editing, setEditing] = useState(false),
     [existing, setExisting] = useState<string | undefined>();
@@ -302,17 +305,18 @@ export function WorkflowFindings({
       setJobReceipt(result.jobIds ?? []);
       setSelected(result.waiting?.map((item) => item.findingId) ?? []);
     });
-  const questionLink = (entry: { questionId: string }) =>
-    "/questionnaire/questions/" + encodeURIComponent(entry.questionId);
+  const questionLink = (id: string) =>
+    "/questionnaire/questions/" + encodeURIComponent(id);
   async function saveQuestionDraft() {
     if (!questionDraft) return;
     const draft = await command({
       action: "ask-expert",
-      findingId: questionDraft.id,
+      findingId: questionDraft.findingId,
+      manualId: questionDraft.manualId,
+      observationId: questionDraft.observationId,
     });
     setQuestionDraft(null);
-    if (draft.questionId)
-      navigate(questionLink({ questionId: draft.questionId }));
+    if (draft.questionId) navigate(questionLink(draft.questionId));
   }
   const activeJobs = work.filter((job) =>
     ["queued", "claimed", "submitted"].includes(job.status),
@@ -644,11 +648,7 @@ export function WorkflowFindings({
               const here = reports.some(
                 (report) => report.package_id === view.packageId,
               );
-              const question = view.questions.find(
-                (entry) =>
-                  entry.findingId === item.id &&
-                  entry.workRevision === item.work_revision,
-              );
+              const choices = item.questionChoices ?? [];
               const title = item.disposition?.subject ?? item.problem;
               const area = findingArea(route, mapped, words);
               const sourcePin =
@@ -760,18 +760,34 @@ export function WorkflowFindings({
                       {route === "question" &&
                         !item.dismissal &&
                         current &&
-                        (question ? (
-                          <Link to={questionLink(question)}>
-                            {words.openQuestion}
-                          </Link>
-                        ) : (
-                          <Button
-                            size="small"
-                            disabled={busy}
-                            onClick={() => setQuestionDraft(item)}
+                        choices.map((choice) => (
+                          <div
+                            key={choice.question}
+                            role="group"
+                            aria-label={choice.question}
                           >
-                            {words.ask}
-                          </Button>
+                            {choices.length > 1 && (
+                              <span>{choice.question} </span>
+                            )}
+                            {choice.questionId ? (
+                              <Link to={questionLink(choice.questionId)}>
+                                {words.openQuestion}
+                              </Link>
+                            ) : (
+                              <Button
+                                size="small"
+                                disabled={busy}
+                                onClick={() =>
+                                  setQuestionDraft({
+                                    ...choice,
+                                    findingId: item.id,
+                                  })
+                                }
+                              >
+                                {words.ask}
+                              </Button>
+                            )}
+                          </div>
                         ))}
                       {mapped &&
                         route === "plan" &&
@@ -831,6 +847,9 @@ export function WorkflowFindings({
                                   : "finding.chatInstruction",
                             )}
                           </strong>
+                          {entry.action !== "instruct" &&
+                            entry.question &&
+                            " · " + entry.question}
                           {entry.text && " · " + entry.text}
                         </p>
                       ))}
@@ -923,7 +942,7 @@ export function WorkflowFindings({
         confirmLoading={busy}
         onOk={() => void perform(saveQuestionDraft)}
       >
-        <p>{questionDraft?.problem}</p>
+        <p>{questionDraft?.question}</p>
         <p>{words.questionEffect}</p>
         {failure && <Alert type="error" title={failure} />}
       </Modal>

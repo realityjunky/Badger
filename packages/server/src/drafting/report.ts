@@ -36,17 +36,6 @@ export function mappedOutputReady(output: AuthoringLaneOutput) {
   );
 }
 
-export function findingQuestion(
-  acceptance: string,
-  alternatives: (string | undefined)[],
-) {
-  return (
-    [acceptance, ...alternatives]
-      .map((text) => text?.match(/^[\s\S]*[?？]/u)?.[0]?.trim())
-      .find(Boolean) ?? acceptance
-  );
-}
-
 export function reportObservations(outputs: (AuthoringLaneOutput | null)[]) {
   return outputs.flatMap((output) => {
     if (!output) return [];

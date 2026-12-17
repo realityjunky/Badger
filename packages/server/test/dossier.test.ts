@@ -911,19 +911,12 @@ it("checks all bindings before confirmation and lets only the Engineer supply th
   expect((await call(base + "/package")).package.status).toBe("current");
 }, 60000);
 
-async function runMappedBuild(
-  action:
-    | "finish the writer"
-    | "ask a question"
-    | "edit files"
-    | "use chat answer"
-    | "revise pause points",
-) {
+async function startMappedWriter(withChecker = false) {
   const { base, workflow, fields, edit, evidence } = await mappedFixture();
   await call(
     base + "/working-dossier",
     "PATCH",
-    action === "finish the writer"
+    withChecker
       ? {
           ...checkedReport(edit),
           implementation: { changes: [checker, helper] },
@@ -972,49 +965,371 @@ async function runMappedBuild(
     201,
   );
   const api = planningRequest(service);
-  {
-    const lane = "workflow-entry";
-    const job = (await call(base + "/package/authoring")).jobs.find(
-      (entry: { laneId: string }) => entry.laneId === lane,
-    );
-    const path = base + "/drafting-jobs/" + job.id;
-    let claim = await api(
-      path + "/claim",
-      "POST",
-      { revision: job.revision },
-      engineer,
-      200,
-      secret,
-    );
-    const bundle = claim.contextBundle;
-    expect(claim.job.outputSchema.properties).toHaveProperty("packageReview");
-    expect(claim.instructions).toContain("reviewedDraftHash");
-    expect(claim.job.combinedPackage).toBe(true);
+  const [job] = all;
+  const path = base + "/drafting-jobs/" + job.id;
+  const claim = await api(
+    path + "/claim",
+    "POST",
+    { revision: job.revision },
+    engineer,
+    200,
+    secret,
+  );
+  const bundle = claim.contextBundle;
+  expect(claim.job.outputSchema.properties).toHaveProperty("packageReview");
+  expect(claim.instructions).toContain("reviewedDraftHash");
+  expect(claim.job.combinedPackage).toBe(true);
 
-    const result = {
-      laneOutput: reportLaneOutput(bundle),
-      ...(lane === "workflow-entry" && {
-        nodeGuidance: reportLaneOutput({
-          ...bundle,
-          authoring: {
-            ...bundle.authoring,
-            lane: "skill-core",
-            handoff: bundle.authoring.companion.handoff,
-          },
-        }),
+  const result = {
+    laneOutput: reportLaneOutput(bundle),
+    nodeGuidance: reportLaneOutput({
+      ...bundle,
+      authoring: {
+        ...bundle.authoring,
+        lane: "skill-core",
+        handoff: bundle.authoring.companion.handoff,
+      },
+    }),
+  };
+  const materials = bundle.authoring.handoff.writerMaterials;
+  expect(
+    materials.fragments
+      .map((fragment: { leaf: string }) => fragment.leaf)
+      .sort(),
+  ).toEqual(["reference/decision-points.md", "reference/recovery.md"]);
+  const contract = bundle.authoring.companion.handoff.nodeContext.find(
+    (node: { id: string }) => node.id === "report",
+  ).contractMarkdown;
+  result.nodeGuidance.artifacts[0]!.content += "\n\n" + contract + "\n";
+  return {
+    base,
+    workflow,
+    fields,
+    edit,
+    evidence,
+    gate,
+    submit,
+    api,
+    secret,
+    path,
+    job,
+    claim,
+    bundle,
+    result,
+  };
+}
+
+async function groupedFindingQuestions() {
+  const { base, path, api, secret, claim, result } = await startMappedWriter();
+  const lease = {
+    leaseId: claim.job.lease.id,
+    contextHash: claim.job.contextHash,
+  };
+  const first = "Who can authorize recording the report?";
+  const second = "Who can confirm the recorded report?";
+  const findings = [first, second].map((problem) => ({
+    severity: "important",
+    problem,
+    disposition: {
+      route: "question",
+      subject: "Recording authority",
+      target: "/topics/guardrails",
+      authority: problem === first ? "Report owner" : "Recording policy",
+      acceptance: problem,
+    },
+  }));
+  const { assessment } = await api(
+    path + "/submit",
+    "POST",
+    {
+      ...lease,
+      keepClaim: true,
+      result: {
+        ...result,
+        nodeGuidance: {
+          ...result.nodeGuidance,
+          schemaVersion: 2,
+          status: "BLOCKED",
+          findings,
+        },
+      },
+    },
+    engineer,
+    200,
+    secret,
+  );
+  const [a, b] = assessment.findings;
+  expect(a.findingId).toBe(b.findingId);
+  expect(a.observationId).not.toBe(b.observationId);
+  expect([a.question, b.question]).toEqual([first, second]);
+  const status = async () =>
+    (await api(path + "/assessment", "GET", undefined, engineer, 200, secret))
+      .assessment;
+  const respond = async (
+    item: { findingId: string; observationId: string },
+    action: "answer" | "defer" | "instruct",
+    text?: string,
+  ) => {
+    const current = await status();
+    return (
+      await api(
+        path + "/respond",
+        "POST",
+        {
+          ...(current.jobStatus === "claimed" && lease),
+          assessmentHash: current.assessmentHash,
+          requestId: crypto.randomUUID(),
+          action,
+          text,
+          findingId: item.findingId,
+          observationId: item.observationId,
+        },
+        engineer,
+        200,
+        secret,
+      )
+    ).receipt;
+  };
+  return { base, a, b, status, respond };
+}
+
+it("keeps each response and map citation with its question on a shared finding", async () => {
+  const { base, a, b, status, respond } = await groupedFindingQuestions();
+  const answer = await respond(b, "answer", "The supervisor confirms it.");
+  expect(answer).toMatchObject({
+    question: b.question,
+    observationId: b.observationId,
+  });
+  expect((await status()).findings).toMatchObject([
+    { interaction: "ask-in-chat", conversation: [] },
+    { interaction: "answered", conversation: [{ id: answer.id }] },
+  ]);
+  const instruction = await respond(
+    a,
+    "instruct",
+    "Keep both decisions explicit.",
+  );
+  const deferred = await respond(a, "defer");
+  expect((await status()).findings).toMatchObject([
+    {
+      interaction: "manual",
+      conversation: [{ id: instruction.id }, { id: deferred.id }],
+    },
+    {
+      interaction: "answered",
+      conversation: [{ id: answer.id }, { id: instruction.id }],
+    },
+  ]);
+  const manual = async () =>
+    (await call(base + "/questionnaire?includeSuggestions=false"))
+      .manualFindingQuestions;
+  expect(await manual()).toMatchObject([
+    { question: a.question, id: deferred.id },
+  ]);
+  const map = base + "/working-dossier";
+  const before = await call(map + "/job");
+  expect(before.chatAnswers).toEqual([
+    { id: answer.id, fieldId: answer.fieldId, text: answer.text },
+  ]);
+  await call(map, "PATCH", {
+    revision: before.dossier.revision,
+    pinsHash: before.dossier.pinsHash,
+    editId: "cite-second",
+    fields: {
+      [answer.fieldId]: {
+        state: "decision",
+        value: answer.text,
+        chatAnswerId: answer.id,
+      },
+    },
+  });
+  const other = await respond(a, "answer", "The owner authorizes it.");
+  expect(await manual()).toEqual([]);
+  const citation = async () =>
+    (await call(map)).projection.fields.find(
+      (field: { id: string }) => field.id === answer.fieldId,
+    );
+  expect((await citation()).blocker).toBeFalsy();
+  const correction = await respond(b, "answer", "The deputy confirms it.");
+  const after = await call(map + "/job");
+  expect(after.chatAnswers).toHaveLength(2);
+  expect(after.chatAnswers).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: other.id, text: other.text }),
+      expect.objectContaining({ id: correction.id, text: correction.text }),
+    ]),
+  );
+  expect((await citation()).blocker).toMatch(/chat answer changed/);
+}, 60000);
+
+it("links each deferred question to its own original Questionnaire draft", async () => {
+  const { base, a, b, status, respond } = await groupedFindingQuestions();
+  await respond(a, "answer", "The owner authorizes it.");
+  const second = await respond(b, "defer");
+  const { blockers } = await status();
+  expect(blockers).not.toContain(a.question);
+  expect(blockers).toContain(
+    "Awaiting manual Questionnaire decision: " + b.question,
+  );
+  const first = await respond(a, "defer");
+  const path = base + "/package/findings";
+  const ask = async (manualId?: string, expected = 200) =>
+    call(
+      path,
+      "POST",
+      {
+        action: "ask-expert",
+        findingId: a.findingId,
+        manualId,
+        hash: (await call(path)).hash,
+        confirmed: true,
+        requestId: crypto.randomUUID(),
+      },
+      engineer,
+      expected,
+    );
+  await ask(undefined, 409);
+  await ask("outdated-question", 409);
+  const draft = await ask(second.id);
+  const questionnaire = base + "/questionnaire";
+  const pending = async () =>
+    (await call(questionnaire)).manualFindingQuestions;
+  expect(await pending()).toMatchObject([
+    { id: first.id, question: a.question, questionId: null },
+    { id: second.id, question: b.question, questionId: draft.questionId },
+  ]);
+  expect((await status()).findings).toMatchObject([
+    { interaction: "manual" },
+    { interaction: "questionnaire", questionId: draft.questionId },
+  ]);
+  expect((await call(questionnaire)).questions).toMatchObject([
+    { id: draft.questionId, text: b.question, rationale: "Recording policy" },
+  ]);
+  await call(questionnaire + "/questions/" + draft.questionId, "PATCH", {
+    revision: 1,
+    text: "Who confirms the final recording?",
+    rationale: "Clarify the recording policy.",
+    topic: "guardrails",
+    targets: [{ kind: "field", id: "workflow/workflow/guardrails" }],
+    evidence: [],
+    assignees: [{ kind: "role", role: "Field expert" }],
+    priority: 100,
+  });
+  expect(await ask(second.id)).toEqual(draft);
+  const sibling = await ask(first.id);
+  expect(sibling.questionId).not.toBe(draft.questionId);
+  expect((await call(questionnaire)).questions).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: sibling.questionId, text: a.question }),
+      expect.objectContaining({
+        id: draft.questionId,
+        text: "Who confirms the final recording?",
       }),
-    };
+    ]),
+  );
+  expect((await status()).findings).toMatchObject([
+    { questionId: sibling.questionId },
+    { questionId: draft.questionId },
+  ]);
+  const round = questionnaire + "/rounds/" + draft.roundId;
+  const { preview } = await call(round + "/publish-preview");
+  await call(round + "/publish", "POST", {
+    confirmed: true,
+    confirmationHash: preview.confirmationHash,
+  });
+  const link = questionnaire + "/questions/" + draft.questionId;
+  await call(
+    link + "/answer",
+    "PUT",
+    { revision: 0, questionRevision: 2, text: "The supervisor." },
+    expert,
+  );
+  await call(
+    link + "/submit",
+    "POST",
+    { revision: 1, questionRevision: 2 },
+    expert,
+  );
+  const withdrawal = {
+    revision: 2,
+    kind: "withdrawn",
+    reason: "Covered by the supervisor policy.",
+  };
+  const decision = await call(link + "/resolution-preview", "POST", withdrawal);
+  await call(link + "/resolve", "POST", {
+    ...withdrawal,
+    confirmed: true,
+    confirmationHash: decision.preview.confirmationHash,
+    requestId: "withdraw-reviewed-question",
+  });
+  expect(await pending()).toMatchObject([
+    { id: first.id, question: a.question, questionId: sibling.questionId },
+  ]);
+}, 60000);
+
+it("drafts the selected observation and respects an Engineer's reviewed wording", async () => {
+  const { base, a, b, status, respond } = await groupedFindingQuestions();
+  const path = base + "/package/findings";
+  const command = async (value: object) =>
+    call(path, "POST", {
+      findingId: a.findingId,
+      confirmed: true,
+      hash: (await call(path)).hash,
+      requestId: crypto.randomUUID(),
+      ...value,
+    });
+  const draft = await command({
+    action: "ask-expert",
+    observationId: b.observationId,
+  });
+  expect((await status()).findings).toMatchObject([
+    { interaction: "ask-in-chat" },
+    { interaction: "questionnaire", questionId: draft.questionId },
+  ]);
+  const question = "Which role owns both decisions?";
+  const { findings } = await call(path);
+  await command({
+    action: "group",
+    observationIds: [a.observationId, b.observationId],
+    disposition: { ...findings[0].disposition, acceptance: question },
+  });
+  const reviewed = await status();
+  expect(reviewed.findings).toMatchObject([
+    { question, interaction: "ask-in-chat" },
+    { question, interaction: "ask-in-chat" },
+  ]);
+  const reply = await respond(b, "answer", "The report owner.");
+  expect(reply.question).toBe(question);
+  expect((await status()).findings).toMatchObject([
+    { interaction: "answered", conversation: [{ id: reply.id }] },
+    { interaction: "answered", conversation: [{ id: reply.id }] },
+  ]);
+}, 60000);
+
+async function runMappedBuild(
+  action:
+    | "finish the writer"
+    | "ask a question"
+    | "edit files"
+    | "use chat answer"
+    | "revise pause points",
+) {
+  const {
+    base,
+    workflow,
+    fields,
+    edit,
+    evidence,
+    gate,
+    submit,
+    api,
+    secret,
+    ...writer
+  } = await startMappedWriter(action === "finish the writer");
+  {
+    const { path, job, bundle, result } = writer;
+    let { claim } = writer;
     if (result.nodeGuidance) {
-      const materials = bundle.authoring.handoff.writerMaterials;
-      expect(
-        materials.fragments
-          .map((fragment: { leaf: string }) => fragment.leaf)
-          .sort(),
-      ).toEqual(["reference/decision-points.md", "reference/recovery.md"]);
-      const contract = bundle.authoring.companion.handoff.nodeContext.find(
-        (node: { id: string }) => node.id === "report",
-      ).contractMarkdown;
-      result.nodeGuidance.artifacts[0]!.content += "\n\n" + contract + "\n";
       if (action === "finish the writer") {
         const invalid = structuredClone(result);
         invalid.nodeGuidance!.artifacts[0]!.content +=

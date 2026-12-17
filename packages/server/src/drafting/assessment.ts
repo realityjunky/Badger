@@ -1,12 +1,12 @@
 import { canonicalHash, isRunVerification } from "@realityjunky/badger";
 import type { Queryable } from "../database/database.js";
 import {
-  findingQuestion,
   reportObservations,
   mappedOutputReady,
   packageOutputs,
   reviewTarget,
 } from "./report.js";
+import { findingPrompt, questionHistory } from "../finding-questions.js";
 import { findingGate, readFindings } from "../findings.js";
 import type { BlobStore } from "../skills/blobs.js";
 import { RequestError } from "../http/errors.js";
@@ -90,9 +90,7 @@ export async function assessDraft(
     const record = view?.findings.find(
       (candidate) => ids.includes(candidate.id) && !candidate.dismissal,
     );
-    const disposition = record?.reviewed
-      ? record.disposition
-      : finding.disposition;
+    const { disposition, question: text } = findingPrompt(finding, record);
     const route = disposition?.route;
     const dueDuringRun = isRunVerification(disposition);
     const sourcePin =
@@ -104,29 +102,8 @@ export async function assessDraft(
                 disposition.sourceSkillId === pin.id),
           )
         : undefined;
-    const text = findingQuestion(disposition?.acceptance ?? finding.problem, [
-      finding.fix,
-      finding.problem,
-    ]);
-    const conversation =
-      view?.conversation.filter(
-        (entry) =>
-          record &&
-          entry.findingId === record.id &&
-          entry.workRevision === record.work_revision &&
-          (entry.action === "instruct" ||
-            entry.observationId === observationId ||
-            entry.question === text),
-      ) ?? [];
-    const reply = conversation
-      .filter((entry) => entry.action === "answer" || entry.action === "defer")
-      .at(-1);
+    const { conversation, reply, formal } = questionHistory(record, text, view);
     const question = route === "question" ? text : undefined;
-    const formal = view?.questions.find(
-      (questionRecord) =>
-        questionRecord.findingId === record?.id &&
-        questionRecord.workRevision === record?.work_revision,
-    );
     return {
       ordinal: ordinal + 1,
       observationId,

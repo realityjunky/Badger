@@ -231,6 +231,9 @@ async function checkReport(
           {
             id: "recording",
             problem: "Recording decision",
+            questionChoices: [
+              { question: finding.problem, observationId: observation.id },
+            ],
             reviewed: false,
             status: "suggested",
             disposition: finding.disposition,
@@ -338,6 +341,7 @@ async function checkReport(
     .click();
   await question.getByRole("button", { name: "Draft question" }).click();
   const draftDialog = page.getByRole("dialog", { name: "Draft question" });
+  await expect(draftDialog).toContainText(finding.problem);
   await expect(draftDialog).toContainText("withdraws the current candidate");
   await draftDialog
     .getByRole("button", { name: "Cancel", exact: true })

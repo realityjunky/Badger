@@ -255,6 +255,7 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
       contextHash: referenceClaim.job.contextHash,
     };
     const question = "Who should record the final workbook?";
+    const reviewQuestion = "Who should review the recorded workbook?";
     const { assessment } = await call(
       referencePath + "/submit",
       "POST",
@@ -269,19 +270,17 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
             summary: question,
             semanticDossierHash:
               referenceClaim.contextBundle.authoring.plan.semanticDossierHash,
-            findings: [
-              {
-                severity: "important",
-                problem: question,
-                disposition: {
-                  route: "question",
-                  subject: "Workbook owner",
-                  target: "/topics/guardrails",
-                  authority: "The workflow owner determines this.",
-                  acceptance: question,
-                },
+            findings: [question, reviewQuestion].map((problem) => ({
+              severity: "important",
+              problem,
+              disposition: {
+                route: "question",
+                subject: "Workbook owner",
+                target: "/topics/guardrails",
+                authority: "The workflow owner determines this.",
+                acceptance: problem,
               },
-            ],
+            })),
           },
         },
       },
@@ -289,22 +288,31 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
       200,
       secret,
     );
-    const [reported] = assessment.findings;
-    await call(
-      referencePath + "/respond",
-      "POST",
-      {
-        ...lease,
-        assessmentHash: assessment.assessmentHash,
-        requestId: "manual-workbook",
-        action: "defer",
-        findingId: reported.findingId,
-        observationId: reported.observationId,
-      },
-      engineer,
-      200,
-      secret,
-    );
+    for (const item of assessment.findings) {
+      const current = await call(
+        referencePath + "/assessment",
+        "GET",
+        undefined,
+        engineer,
+        200,
+        secret,
+      );
+      await call(
+        referencePath + "/respond",
+        "POST",
+        {
+          ...lease,
+          assessmentHash: current.assessment.assessmentHash,
+          requestId: "manual-workbook-" + item.ordinal,
+          action: "defer",
+          findingId: item.findingId,
+          observationId: item.observationId,
+        },
+        engineer,
+        200,
+        secret,
+      );
+    }
     await call(
       jobPath + assignment.id + "/submit",
       "POST",
@@ -347,6 +355,19 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
         (finding: { status: string }) => finding.status === "awaiting-evidence",
       ),
     ).toBe(true);
+    await panel.getByRole("button", { name: "Refresh", exact: true }).click();
+    const owner = panel.getByRole("article", { name: "Workbook owner" });
+    await owner
+      .getByRole("group", { name: reviewQuestion })
+      .getByRole("button", { name: "Draft question" })
+      .click();
+    const draft = page.getByRole("dialog", { name: "Draft question" });
+    await expect(draft).toContainText(reviewQuestion);
+    await draft
+      .getByRole("button", { name: "Save draft and open Questionnaire" })
+      .click();
+    await expect(page).toHaveURL(/questionnaire\/questions\//);
+    const reviewUrl = page.url();
     const [, , workflowId, , versionId] = base.split("/");
     await page.goto(
       service.baseUrl +
@@ -359,12 +380,17 @@ test("the Engineer dispatches and adopts a package patch from Findings", async (
       name: "Questions deferred from chat",
     });
     await expect(manual.getByText(question, { exact: false })).toBeVisible();
+    await expect(manual.getByRole("link")).toHaveAttribute(
+      "href",
+      new URL(reviewUrl).pathname,
+    );
     await manual.getByRole("button", { name: "Draft this question" }).click();
     await page
       .getByRole("dialog", { name: "Draft this question" })
       .getByRole("button", { name: "Draft this question" })
       .click();
     await expect(page).toHaveURL(/questionnaire\/questions\//);
+    expect(page.url()).not.toBe(reviewUrl);
     await expect(
       page.getByRole("button", { name: "Revise question" }),
     ).toBeVisible();
