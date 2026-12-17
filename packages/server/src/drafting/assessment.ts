@@ -2,7 +2,8 @@ import { canonicalHash, isRunVerification } from "@realityjunky/badger";
 import type { Queryable } from "../database/database.js";
 import {
   reportObservations,
-  mappedOutputReady,
+  isMappedReview,
+  mappedDraftReadiness,
   packageOutputs,
   reviewTarget,
 } from "./report.js";
@@ -63,17 +64,17 @@ export async function assessDraft(
     outputs.length || job.context_bundle.findingWork
       ? await readFindings(tx, job.workflow_version_id)
       : null;
-  const blockers: string[] = [];
-  const lanes = outputs.map((output) => {
-    if (mapped && !mappedOutputReady(output))
-      blockers.push(`${output.lane}: ${output.summary ?? output.status}`);
-    return {
-      lane: output.lane,
-      status: output.status,
-      summary: output.summary,
-      action: output.action,
-    };
-  });
+  const { blockers, reviewNeeded } = mappedDraftReadiness(
+    job,
+    draft,
+    view?.manualQuestions ?? [],
+  );
+  const lanes = outputs.map((output) => ({
+    lane: output.lane,
+    status: output.status,
+    summary: output.summary,
+    action: output.action,
+  }));
   const observations = reportObservations(outputs);
   const indexedHash = draft ? canonicalHash(draft) : null;
   const seen = new Set<string>();
@@ -176,12 +177,6 @@ export async function assessDraft(
   });
   const pendingManual =
     view?.manualQuestions.filter((item) => item.jobId === job.id) ?? [];
-  if (mapped && pendingManual.length)
-    blockers.push(
-      ...pendingManual.map(
-        (item) => "Awaiting manual Questionnaire decision: " + item.question,
-      ),
-    );
   const editable = ["submitted", "claimed"].includes(job.status) && !job.staged;
   if (result && editable) {
     if ("implementation" in result && result.implementation.missing)
@@ -209,7 +204,7 @@ export async function assessDraft(
         );
       }
     }
-    if (mapped && (job.kind === "review-vote" || combined)) {
+    if (isMappedReview(job)) {
       blockers.push(...(await readAssemblyFindings(tx, job)));
       blockers.push(
         ...(await findingGate(tx, job.workflow_version_id, "assembly"))
@@ -254,7 +249,7 @@ export async function assessDraft(
     state = job.status;
   else if (!result) state = "draft-needed";
   else if (blockers.length) state = "blocked";
-  else if (combined && !draft?.packageReview) state = "review-needed";
+  else if (reviewNeeded) state = "review-needed";
   else
     state =
       job.status === "submitted" ? "awaiting-review" : "ready-for-handoff";

@@ -5,6 +5,7 @@ import {
   isPackageWritingOrReview,
   type AuthoringLaneOutput,
 } from "@realityjunky/badger";
+import type { DraftingJobRow } from "./jobs.js";
 import type { PackageDraft } from "./schema.js";
 
 export function packageOutputs(draft: PackageDraft) {
@@ -34,6 +35,37 @@ export function mappedOutputReady(output: AuthoringLaneOutput) {
     !(output.findings ?? []).some(blocking) &&
     !(output.review?.findings ?? []).some(blocking)
   );
+}
+
+export function isMappedReview(job: DraftingJobRow) {
+  const authoring = job.context_bundle.authoring;
+  return (
+    !!authoring?.mapped &&
+    (job.kind === "review-vote" || !!authoring.packageReview)
+  );
+}
+
+export function mappedDraftReadiness(
+  job: DraftingJobRow,
+  draft: PackageDraft | null,
+  manualQuestions: readonly { jobId: string; question: string }[],
+) {
+  const blockers: string[] = [];
+  if (job.context_bundle.authoring?.mapped) {
+    for (const output of draft ? packageOutputs(draft) : [])
+      if (!mappedOutputReady(output))
+        blockers.push(`${output.lane}: ${output.summary ?? output.status}`);
+    for (const item of manualQuestions)
+      if (item.jobId === job.id)
+        blockers.push(
+          "Awaiting manual Questionnaire decision: " + item.question,
+        );
+  }
+  return {
+    blockers,
+    reviewNeeded:
+      !!job.context_bundle.authoring?.packageReview && !draft?.packageReview,
+  };
 }
 
 export function reportObservations(outputs: (AuthoringLaneOutput | null)[]) {

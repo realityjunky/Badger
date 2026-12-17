@@ -1500,7 +1500,17 @@ receive the same draft on first claim. Copy the prompt for a fresh review.
 Changes to other inputs, incomplete evidence or stale Skill references
 keep the regular writing step. See [ADR 0067](../../docs/adr/0067-prefix-only-writing-reuse.md).
 
-Full and earlier builds keep separate review jobs.
+Releasing a Drafting session preserves its saved draft without staging it,
+even when it is ready. If assembly rejects an explicit finish, the Agent
+retains the claim and can correct the draft in the same session.
+
+Full and earlier builds keep separate review jobs. A legacy submission of
+a separate review without `keepClaim: true` saves the review and releases
+the claim before assembly. If assembly rejects it, reclaim the submitted
+review to revise it. Both failures return HTTP 409 with the findings and
+a fresh assessment. The findings apply only to that draft hash and package
+state. Failed assembly leaves the previous package intact and queues no
+Evaluation.
 
 Authoring (#61, migration `0028`) extends the Package stage. `POST
 V/package/authoring-jobs` with `{ "confirmed": true }` offers the kernel's ready

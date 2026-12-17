@@ -1,19 +1,14 @@
 import { assessDraft } from "../drafting/assessment.js";
+import { updateDraftingSession } from "../drafting/handoff.js";
 import { respondToFinding } from "../drafting/interaction.js";
 import {
   isAuthoringJob,
   preparePrefixDraft,
-  stageMappedDraft,
   reconcileAuthoringJobs,
-  validateLaneResult,
 } from "../authoring.js";
 import { portableAuthoringHistory } from "../authoring-history.js";
 import { createHash } from "node:crypto";
-import {
-  AuthoringAssemblyReviewError,
-  canonicalHash,
-} from "@realityjunky/badger";
-import { publicKernelMessage } from "../proposals.js";
+import { canonicalHash } from "@realityjunky/badger";
 import {
   auditJob,
   claimDraftingJob,
@@ -21,16 +16,13 @@ import {
   decideDraftingJob,
   deletePlanDraft,
   draftingTarget,
-  finishDraftingJob,
   finishInbox,
   isQuestionnaireDraftingJob,
   jobDecisionPreview,
   publicDraftingJob,
   reconcileDraftingJobs,
-  releaseDraftingJob,
   renewDraftingJob,
   requireLease,
-  submitDraftingJob,
   type DraftingActor,
 } from "../drafting/jobs.js";
 import { saveDraftingReview } from "../drafting/reviews.js";
@@ -678,116 +670,44 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
           !Object.hasOwn(releaseReasons, body.reason))
       )
         throw new RequestError(400, "Choose a supported release reason");
-      if (action === "finish" && isAuthoringJob(job) && job.result !== null)
-        validateLaneResult(job, job.review_result ?? job.result);
-      if (
-        action === "finish" &&
-        job.lease_kind === "agent" &&
-        job.result !== null
-      ) {
-        const assessment = await assessDraft(tx, job, actor, input.blobs);
-        if (
-          ((job.context_bundle.authoring?.packageReview ||
-            body.assessmentHash !== undefined) &&
-            body.assessmentHash !== assessment.assessmentHash) ||
-          assessment.state !== "ready-for-handoff"
-        )
-          return {
-            status: 409,
-            value: {
-              error: {
-                code: "conflict",
-                message:
-                  "Handoff needs a current ready assessment. Read job_assessment and continue the conversation.",
-              },
-              assessment,
-            },
-          };
-      }
-      const mappedReview =
-        (job.kind === "review-vote" ||
-          !!job.context_bundle.authoring?.packageReview) &&
-        job.context_bundle.authoring?.mapped;
-      if (mappedReview && action === "finish")
-        await tx.exec("savepoint review_assembly");
-      const updated =
+      const outcome = await updateDraftingSession(
+        tx,
+        input,
+        actor,
+        job,
         action === "submit"
-          ? await submitDraftingJob(
-              tx,
-              deps,
-              actor,
-              job,
-              body.result,
-              input.blobs,
-              body.keepClaim === true,
-            )
+          ? { action, result: body.result, keepClaim: body.keepClaim === true }
           : action === "finish"
-            ? await finishDraftingJob(tx, deps, actor, job)
+            ? { action, assessmentHash: body.assessmentHash }
             : action === "renew"
-              ? await renewDraftingJob(tx, deps, job, body.active === true)
-              : await releaseDraftingJob(
-                  tx,
-                  deps,
-                  actor,
-                  job,
-                  typeof body.reason === "string"
-                    ? releaseReasons[body.reason]
-                    : undefined,
-                );
-      if (isAuthoringJob(updated) && updated.status === "submitted") {
-        if (
-          action === "finish" ||
-          (action === "submit" &&
-            body.keepClaim !== true &&
-            !job.context_bundle.authoring?.packageReview)
-        ) {
-          if (mappedReview && action === "submit")
-            await tx.exec("savepoint review_assembly");
-          try {
-            updated.staged = await stageMappedDraft(
-              tx,
-              input.config,
-              deps,
-              actor,
-              updated,
-            );
-          } catch (error) {
-            if (
-              !mappedReview ||
-              !(error instanceof AuthoringAssemblyReviewError)
-            )
-              throw error;
-            await tx.exec("rollback to savepoint review_assembly");
-            const saved = action === "finish" ? job : updated;
-            const findings = error.findings.map((message) =>
-              publicKernelMessage(input.config, message),
-            );
-            await tx.query(
-              `insert into drafting_assembly_failures(job_id,result_hash,package_state_hash,findings)
-               select $1,$2,state_hash,$4::jsonb from workflow_packages where id=$3
-               on conflict(job_id) do update set result_hash=excluded.result_hash,
-               package_state_hash=excluded.package_state_hash,findings=excluded.findings`,
-              [
-                saved.id,
-                saved.review_hash ?? saved.result_hash,
-                saved.package_id,
-                JSON.stringify(findings),
-              ],
-            );
-            return {
-              status: 409,
-              value: {
-                error: {
-                  code: "conflict",
-                  message:
-                    "Package assembly found issues in the reviewed files. Use the findings to revise the affected package guidance.",
+              ? { action, active: body.active === true }
+              : {
+                  action: "release",
+                  reason:
+                    typeof body.reason === "string"
+                      ? releaseReasons[body.reason]
+                      : undefined,
                 },
-                findings,
-                assessment: await assessDraft(tx, saved, actor, input.blobs),
-              },
-            };
-          }
-        }
+      );
+      if (outcome.kind !== "updated")
+        return {
+          status: 409,
+          value: {
+            error: {
+              code: "conflict",
+              message:
+                outcome.kind === "not-ready"
+                  ? "Handoff needs a current ready assessment. Read job_assessment and continue the conversation."
+                  : "Package assembly found issues in the reviewed files. Use the findings to revise the affected package guidance.",
+            },
+            ...(outcome.kind === "assembly-failed" && {
+              findings: outcome.findings,
+            }),
+            assessment: outcome.assessment,
+          },
+        };
+      const updated = outcome.job;
+      if (isAuthoringJob(updated) && updated.status === "submitted") {
         Object.assign(job, updated);
         await syncRepairs();
       }

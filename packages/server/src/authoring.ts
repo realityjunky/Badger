@@ -1,4 +1,6 @@
 import {
+  isMappedReview,
+  mappedDraftReadiness,
   mappedOutputReady,
   packageOutputs,
   reviewTarget,
@@ -22,6 +24,7 @@ import {
   AUTHORING_GENERATOR_CONTRACT_VERSION,
   AUTHORING_INPUT_LIMIT_BYTES,
   AUTHORING_OUTPUT_LIMIT_BYTES,
+  type AuthoringAssemblyReviewError,
   authoringReadiness,
   authoringSessionGateway,
   buildAuthoringHandoff,
@@ -169,8 +172,7 @@ export async function authoringView(
     .filter(
       (job) =>
         job.package_id === loaded.saved.id &&
-        (job.kind === "review-vote" ||
-          job.context_bundle.authoring?.packageReview) &&
+        isMappedReview(job) &&
         (job.status === "claimed" || job.status === "submitted"),
     )
     .at(-1);
@@ -1245,6 +1247,30 @@ export async function readAssemblyFindings(
   return failure.rows[0]?.findings ?? [];
 }
 
+export async function recordAssemblyFindings(
+  tx: Queryable,
+  config: ServiceConfig,
+  saved: DraftingJobRow,
+  error: AuthoringAssemblyReviewError,
+) {
+  const findings = error.findings.map((message) =>
+    publicKernelMessage(config, message),
+  );
+  await tx.query(
+    `insert into drafting_assembly_failures(job_id,result_hash,package_state_hash,findings)
+     select $1,$2,state_hash,$4::jsonb from workflow_packages where id=$3
+     on conflict(job_id) do update set result_hash=excluded.result_hash,
+     package_state_hash=excluded.package_state_hash,findings=excluded.findings`,
+    [
+      saved.id,
+      saved.review_hash ?? saved.result_hash,
+      saved.package_id,
+      JSON.stringify(findings),
+    ],
+  );
+  return findings;
+}
+
 export async function stageMappedDraft(
   tx: Queryable,
   config: ServiceConfig,
@@ -1257,16 +1283,13 @@ export async function stageMappedDraft(
   const result = job.review_result ?? job.result;
   if (!result || !("laneOutput" in result)) return;
   validateLaneResult(job, result);
-  if (job.context_bundle.authoring.packageReview && !result.packageReview)
-    return;
+  const { blockers, reviewNeeded } = mappedDraftReadiness(
+    job,
+    result,
+    (await readFindings(tx, job.workflow_version_id)).manualQuestions,
+  );
+  if (reviewNeeded || blockers.length) return;
   const outputs = packageOutputs(result);
-  if (outputs.some((output) => !mappedOutputReady(output))) return;
-  if (
-    (await readFindings(tx, job.workflow_version_id)).manualQuestions.some(
-      (item) => item.jobId === job.id,
-    )
-  )
-    return;
   const hash = canonicalHash(result);
   const staged = await tx.query(
     "select 1 from mapped_package_outputs where job_id=$1 and result_hash=$2",
@@ -1329,7 +1352,7 @@ export async function stageMappedDraft(
       ],
     );
   }
-  const reviewed = job.kind === "review-vote" || !!result.packageReview;
+  const reviewed = isMappedReview(job);
   if (reviewed) {
     const findings = await findingGate(tx, job.workflow_version_id, "assembly");
     if (findings.blockers.length)

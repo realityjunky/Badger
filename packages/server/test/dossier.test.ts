@@ -640,20 +640,6 @@ it("reuses only assembled writing on a prefix change, requiring a fresh review a
         ...bundle,
         authoring: { ...bundle.authoring, lane: id },
       });
-    function vote(reviewedDraftHash: string) {
-      const output = lane("skill-review");
-      const { evidenceHash: _old, ...voter } = output.review!.voterEvidence[0]!;
-      const bound = { ...voter, reviewedDraftHash };
-      return {
-        ...output,
-        review: {
-          ...output.review!,
-          voterEvidence: [
-            { ...bound, evidenceHash: hashAuthoringReviewVoterEvidence(bound) },
-          ],
-        },
-      };
-    }
     return {
       job,
       claim,
@@ -664,7 +650,7 @@ it("reuses only assembled writing on a prefix change, requiring a fresh review a
       submit,
       finish,
       lane,
-      vote,
+      vote: (hash: string) => quickReview(bundle, hash),
     };
   };
   const first = await build();
@@ -1018,6 +1004,165 @@ async function startMappedWriter(withChecker = false) {
     result,
   };
 }
+
+function quickReview(
+  bundle: Awaited<ReturnType<typeof startMappedWriter>>["bundle"],
+  reviewedDraftHash: string,
+) {
+  const output = reportLaneOutput({
+    ...bundle,
+    authoring: { ...bundle.authoring, lane: "skill-review" },
+  });
+  const { evidenceHash: _old, ...vote } = output.review!.voterEvidence[0]!;
+  const bound = { ...vote, reviewedDraftHash };
+  return {
+    ...output,
+    review: {
+      ...output.review!,
+      voterEvidence: [
+        { ...bound, evidenceHash: hashAuthoringReviewVoterEvidence(bound) },
+      ],
+    },
+  };
+}
+
+it("requires explicit finish for combined writing and preserves a submitted separate review after assembly fails", async () => {
+  const { base, path, api, secret, claim, bundle, result } =
+    await startMappedWriter();
+  const post = (route: string, body: unknown, status = 200) =>
+    api(route, "POST", body, engineer, status, secret);
+  const lease = (job: typeof claim.job) => ({
+    leaseId: job.lease.id,
+    contextHash: job.contextHash,
+  });
+  const writing = await post(path + "/submit", {
+    ...lease(claim.job),
+    keepClaim: true,
+    result,
+  });
+  const review = quickReview(bundle, writing.assessment.reviewedDraftHash);
+  const submitted = await post(path + "/submit", {
+    ...lease(claim.job),
+    result: {
+      ...result,
+      packageReview: {
+        ...review,
+        schemaVersion: 2,
+        findings: [
+          {
+            severity: "minor",
+            problem: "Explain the example in the review.",
+            fix: "Mention the report title.",
+            disposition: {
+              route: "lane",
+              subject: "Explain the example",
+              target: "skill-review:reference/skill-review.md",
+              authority: "The reviewer",
+              acceptance: "The example mentions the report title.",
+            },
+          },
+        ],
+      },
+    },
+  });
+  expect(submitted.job).toMatchObject({ status: "submitted", lease: null });
+  expect(submitted.assessment.state).toBe("awaiting-review");
+  expect((await call(base + "/package")).package.assembledHash).toBeNull();
+  expect((await call(base + "/evaluations")).jobs).toEqual([]);
+  const resumed = await post(path + "/claim", {
+    revision: submitted.job.revision,
+  });
+  const finished = await post(path + "/finish", {
+    ...lease(resumed.job),
+    assessmentHash: resumed.assessment.assessmentHash,
+  });
+  expect(finished.job.staged).toBe(true);
+  const { observationId, findingId } = finished.assessment.findings[0];
+  const { receipt } = await post(path + "/respond", {
+    assessmentHash: finished.assessment.assessmentHash,
+    requestId: "revise-review",
+    action: "revise-lane",
+    observationId,
+    findingId,
+  });
+  const revisionPath = base + "/drafting-jobs/" + receipt.jobIds[0];
+  const { job } = await call(revisionPath);
+  expect(job.kind).toBe("review-vote");
+  const separate = await post(revisionPath + "/claim", {
+    revision: job.revision,
+  });
+  const laneOutput = reportLaneOutput(separate.contextBundle);
+  laneOutput.artifacts[0].content += "\nOutput Schema: undeclared-report.v3.\n";
+  const before = (await call(base + "/package")).package;
+  const evaluations = (await call(base + "/evaluations")).jobs;
+  const failed = await post(
+    revisionPath + "/submit",
+    {
+      ...lease(separate.job),
+      result: { laneOutput },
+    },
+    409,
+  );
+  expect(failed.findings).toContainEqual(
+    expect.stringContaining("undeclared-report.v3"),
+  );
+  expect(failed.assessment).toMatchObject({
+    state: "blocked",
+    jobStatus: "submitted",
+    blockers: failed.findings,
+  });
+  const saved = (await call(revisionPath)).job;
+  expect(saved).toMatchObject({
+    status: "submitted",
+    currentResultHash: failed.assessment.resultHash,
+    lease: null,
+    result: { laneOutput },
+  });
+  expect((await call(base + "/package")).package).toEqual(before);
+  expect((await call(base + "/evaluations")).jobs).toEqual(evaluations);
+  const retry = await post(revisionPath + "/claim", {
+    revision: saved.revision,
+  });
+  expect(retry.assessment.blockers).toEqual(failed.findings);
+  const corrected = reportLaneOutput(retry.contextBundle);
+  corrected.artifacts[0].content += "\nCheck the report title.\n";
+  const ready = await post(revisionPath + "/submit", {
+    ...lease(retry.job),
+    keepClaim: true,
+    result: { laneOutput: corrected },
+  });
+  expect(ready.assessment).toMatchObject({
+    state: "ready-for-handoff",
+    blockers: [],
+  });
+  const released = await post(revisionPath + "/release", lease(retry.job));
+  expect(released.job.status).toBe("submitted");
+  expect(released.job.staged).toBeUndefined();
+  expect((await call(base + "/package")).package).toEqual(before);
+  expect((await call(base + "/evaluations")).jobs).toEqual(evaluations);
+  const reclaimed = await post(revisionPath + "/claim", {
+    revision: released.job.revision,
+  });
+  expect(reclaimed.job.currentResultHash).toBe(ready.job.currentResultHash);
+  const submittedReview = {
+    ...lease(reclaimed.job),
+    result: { laneOutput: corrected },
+  };
+  const staged = await post(revisionPath + "/submit", submittedReview);
+  expect(staged.job).toMatchObject({ staged: true, result: { laneOutput } });
+  expect(staged.assessment).toMatchObject({ state: "staged", blockers: [] });
+  await post(revisionPath + "/submit", submittedReview, 409);
+  const assembled = (await call(base + "/package")).package.assembledHash;
+  expect(assembled).not.toBe(before.assembledHash);
+  const jobs = (await call(base + "/evaluations")).jobs;
+  expect(jobs).toHaveLength(evaluations.length + 1);
+  expect(jobs).toContainEqual(
+    expect.objectContaining({
+      status: "queued",
+      evaluationPackageHash: assembled,
+    }),
+  );
+}, 60000);
 
 async function groupedFindingQuestions() {
   const { base, path, api, secret, claim, result } = await startMappedWriter();
@@ -1827,23 +1972,8 @@ async function runMappedBuild(
       409,
       secret,
     );
-    const reviewFor = (reviewedDraftHash: string) => {
-      const output = reportLaneOutput({
-        ...bundle,
-        authoring: { ...bundle.authoring, lane: "skill-review" },
-      });
-      const { evidenceHash: _old, ...vote } = output.review!.voterEvidence[0]!;
-      const bound = { ...vote, reviewedDraftHash };
-      return {
-        ...output,
-        review: {
-          ...output.review!,
-          voterEvidence: [
-            { ...bound, evidenceHash: hashAuthoringReviewVoterEvidence(bound) },
-          ],
-        },
-      };
-    };
+    const reviewFor = (reviewedDraftHash: string) =>
+      quickReview(bundle, reviewedDraftHash);
     if (action === "revise pause points") {
       const problem =
         "The manual handoff names a data dependency as a next stage.";
@@ -2136,6 +2266,7 @@ async function runMappedBuild(
       ...writerResult,
       packageReview: undeclaredSchema,
     });
+    const before = (await call(base + "/package")).package;
     const rejected = await api(
       path + "/finish",
       "POST",
@@ -2158,10 +2289,13 @@ async function runMappedBuild(
     expect(afterFailure.assessment).toMatchObject({
       state: "blocked",
       jobStatus: "claimed",
+      revision: pending.job.revision,
       resultHash: pending.assessment.resultHash,
       blockers: rejected.findings,
     });
-    expect((await call(base + "/package")).package.assembledHash).toBeNull();
+    expect(rejected.assessment).toEqual(afterFailure.assessment);
+    expect((await call(base + "/package")).package).toEqual(before);
+    expect((await call(base + "/evaluations")).jobs).toEqual([]);
     expect(
       (await call(base + "/package/authoring")).readiness.lanes["skill-review"]
         .blockers,
@@ -2171,7 +2305,7 @@ async function runMappedBuild(
       saved.assessment.lanes.map((record: { lane: string }) => record.lane),
     ).toEqual(["workflow-entry", "skill-core", "skill-review"]);
     await api(path + "/finish", "POST", lease, engineer, 409, secret);
-    await api(
+    const staleFinish = await api(
       path + "/finish",
       "POST",
       { ...lease, assessmentHash: first.assessment.assessmentHash },
@@ -2179,6 +2313,7 @@ async function runMappedBuild(
       409,
       secret,
     );
+    expect(staleFinish.assessment).toEqual(saved.assessment);
     {
       expect(saved.assessment).toMatchObject({
         state: "ready-for-handoff",
@@ -2195,6 +2330,14 @@ async function runMappedBuild(
         200,
         secret,
       );
+      expect(released.job).toMatchObject({
+        status: "submitted",
+        lease: null,
+        currentResultHash: saved.job.currentResultHash,
+      });
+      expect(released.job.staged).toBeUndefined();
+      expect((await call(base + "/package")).package).toEqual(before);
+      expect((await call(base + "/evaluations")).jobs).toEqual([]);
       const resumed = await api(
         path + "/claim",
         "POST",
