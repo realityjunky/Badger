@@ -122,7 +122,7 @@ export const documentationEn = {
   "documentation.workflows.study.complete":
     "Check the map’s readiness before building. Resolve missing fields, conflicts or stale evidence against the current source pins. You can inspect the compiled Plan in Build and release before confirming the candidate.",
   "documentation.workflows.study.diagram":
-    "The same left-to-right diagram stays visible across Handoffs, Routes, Material findings, and Pinned Skills. Select a box or arrow in the diagram, or choose an item below it, to highlight the relevant elements and open their details. Dotted lines connect Required Skill calls to their parent Nodes.",
+    "Follow the arrows across each row and down to the next. Branches share a column. Dotted lines connect Required Skill calls to their parent Nodes. Select Fit diagram to view to see the whole workflow. Select a Node or arrow, or choose an item in Handoffs, Routes, Material findings, or Pinned Skills to highlight it and open its details.",
   "documentation.workflows.study.handoffs":
     "Choose a handoff from the Handoff list or click its muted arrow. The list groups Documented and Proposed handoffs. Documented arrows are solid and Proposed arrows are dashed. Details show the producer, consumer, exchanged artifact, and recorded format and conditions.",
   "documentation.workflows.study.routes":
@@ -515,7 +515,7 @@ export const documentationZh: Record<keyof typeof documentationEn, string> = {
   "documentation.workflows.study.complete":
     "构建前先检查映射就绪情况。根据当前固定的技能版本补齐字段、解决冲突或更新过期证据。确认候选包前，可在“构建与发布”中检查编译后的计划。",
   "documentation.workflows.study.diagram":
-    "“交接”“路线”“重要发现”和“固定版本的 Skill”共用一张从左到右的工作流图。点击图中的方框或箭头，或在图下方选择项目，即可突出相关元素并查看详情。点线将必需的 Skill 调用连接至上级节点。",
+    "沿箭头逐行阅读工作流图，行末向下转入下一行。分支显示在同一列，点线将必需的 Skill 调用连接至上级节点。点击“适应视窗”可查看全图。点击节点或箭头，或在“交接”“路线”“重要发现”和“固定版本的 Skill”中选择项目，即可突出相关元素并查看详情。",
   "documentation.workflows.study.handoffs":
     "在“交接”列表中选择项目，或点击图中的灰色箭头。列表按“有来源依据”和“待确认”分组，分别以实线和虚线表示。详情显示产出方、接收方、交换产物及已记录的格式和条件。",
   "documentation.workflows.study.routes":

@@ -432,11 +432,20 @@ test("the same Engineer prompt opens a dossier for single and reordered multi-Sk
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
     .toBe(390);
   const canvas = diagram.getByRole("group", { name: "Skill occurrences" });
-  expect(
-    await canvas.evaluate(
-      (element) => element.scrollWidth > element.clientWidth,
-    ),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      canvas.evaluate((element) => element.scrollWidth <= element.clientWidth),
+    )
+    .toBe(true);
+  const mobileStart = (await producer.boundingBox())!;
+  const mobileEnd = (await consumer.boundingBox())!;
+  expect(mobileEnd.x).toBe(mobileStart.x);
+  expect(mobileEnd.y).toBeGreaterThan(mobileStart.y + mobileStart.height);
+  await diagram.getByRole("button", { name: "Zoom in" }).click();
+  const resetZoom = diagram.getByRole("button", { name: "Reset zoom" });
+  await expect(resetZoom).toHaveText("120%");
+  await resetZoom.click();
+  await expect(resetZoom).toHaveText("100%");
 
   const ledger = team.engineer;
   await openQuestionnaire(ledger, second.ids);

@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ApiOutlined,
   FileOutlined,
@@ -12,14 +12,8 @@ import type {
   WorkingDossierContent,
 } from "@realityjunky/badger";
 import { useI18n } from "../../i18n/I18nContext.js";
-import { usePreferences } from "../../preferences/PreferencesContext.js";
-import { fontScaleFactor, typeScale } from "../../theme/tokens.js";
-import {
-  layoutDossierDiagram,
-  NODE_WIDTH,
-  type DiagramEdge,
-  type EdgeKind,
-} from "./dossier-diagram-layout.js";
+import { DiagramCanvas, type DiagramHighlights } from "./DiagramCanvas.js";
+import type { DiagramEdge, EdgeKind } from "./dossier-diagram-layout.js";
 import { handoffLabel, routeLabel } from "./DossierFields.js";
 
 export type DossierSelection = {
@@ -27,7 +21,7 @@ export type DossierSelection = {
   id: string;
 };
 
-export type DossierHighlights = Record<EdgeKind | "node", Set<string>>;
+export type DossierHighlights = DiagramHighlights;
 
 const occurrenceKinds: DossierOccurrence["kind"][] = [
   "node",
@@ -61,8 +55,6 @@ export function DossierDiagram({
   inspectorId: string;
 }) {
   const { t, format } = useI18n();
-  const { preferences } = usePreferences();
-  const marker = useId();
   const [activeSymbol, setSymbol] = useState<MapSymbol>();
   const selectedAnnotations = selection
     ? annotations?.[selection.kind + "/" + selection.id]?.filter(
@@ -92,26 +84,14 @@ export function DossierDiagram({
       label: routeLabel(content, route, t, format),
     })),
   ];
-  const parallelEdges = new Map<string, number>();
   for (const edge of edges) {
-    const endpoints = edge.from + "/" + edge.to;
-    parallelEdges.set(endpoints, (parallelEdges.get(endpoints) ?? 0) + 1);
+    edge.symbols = [
+      ...new Set(
+        annotations?.[edge.kind + "/" + edge.id]?.map((item) => item.kind),
+      ),
+    ];
   }
-  const nodeHeight = Math.max(
-    Math.ceil(
-      18 + 3 * 1.25 * typeScale.base * fontScaleFactor(preferences.fontScale),
-    ),
-    34 + 30 * (Math.max(1, ...parallelEdges.values()) - 1),
-  );
-  const { nodes, paths, parentPaths, width, height } = layoutDossierDiagram(
-    content,
-    edges,
-    nodeHeight,
-  );
-  const isFocused =
-    highlights.node.size > 0 ||
-    highlights.interface.size > 0 ||
-    highlights.route.size > 0;
+  const nodes = Object.values(content.nodes);
   const edgeLegend = [
     ["documented", t("workingDossier.interface.documented")],
     ["proposed", t("workingDossier.interface.proposed")],
@@ -121,8 +101,10 @@ export function DossierDiagram({
     ["parent", t("workingDossier.parentNode")],
   ].filter(([variant]) =>
     variant === "parent"
-      ? parentPaths.length > 0
-      : paths.some((edge) => edge.variant === variant),
+      ? nodes.some(
+          (node) => node.parent && content.nodes[node.parent]?.kind === "node",
+        )
+      : edges.some((edge) => edge.variant === variant),
   );
 
   return (
@@ -133,140 +115,47 @@ export function DossierDiagram({
       <h3>{t("workingDossier.diagram")}</h3>
       {nodes.length ? (
         <>
-          <div
-            className="working-dossier-diagram-canvas"
-            role="group"
-            tabIndex={0}
-            aria-label={t("workingDossier.occurrences")}
-          >
-            <div
-              className="working-dossier-diagram-layout"
-              style={{ width, height }}
-            >
-              <svg width={width} height={height} aria-hidden="true">
-                <defs>
-                  <marker
-                    id={marker}
-                    viewBox="0 0 10 10"
-                    refX="9"
-                    refY="5"
-                    markerWidth="7"
-                    markerHeight="7"
-                    markerUnits="userSpaceOnUse"
-                    orient="auto"
-                  >
-                    <path d="M 0 0 L 10 5 L 0 10 Z" fill="context-stroke" />
-                  </marker>
-                </defs>
-                {parentPaths.map((path) => (
-                  <path
-                    key={path}
-                    d={path}
-                    className="working-dossier-edge"
-                    data-variant="parent"
-                  />
-                ))}
-                {paths.map(({ id, kind, variant, label, path, hitWidth }) => {
-                  const highlighted = highlights[kind].has(id);
-                  return (
-                    <g key={`${kind}/${id}`}>
-                      <title>{label}</title>
-                      <path
-                        className="working-dossier-edge"
-                        data-highlighted={highlighted}
-                        data-muted={
-                          !highlighted &&
-                          (isFocused || (edgeView && edgeView !== kind))
-                            ? true
-                            : undefined
-                        }
-                        data-variant={variant}
-                        d={path}
-                        markerEnd={`url(#${marker})`}
-                      />
-                      <path
-                        className="working-dossier-edge-target"
-                        d={path}
-                        strokeWidth={hitWidth}
-                        onClick={() => onSelect({ kind, id })}
-                      />
-                    </g>
-                  );
-                })}
-              </svg>
-              {paths.map((edge) => {
-                const kinds = [
-                  ...new Set(
-                    annotations?.[edge.kind + "/" + edge.id]?.map(
-                      (item) => item.kind,
-                    ) ?? [],
-                  ),
-                ];
-                if (!kinds.length) return null;
+          <DiagramCanvas
+            label={t("workingDossier.occurrences")}
+            nodes={content.nodes}
+            edges={edges}
+            inspectorId={inspectorId}
+            selected={selection?.kind === "node" ? selection.id : undefined}
+            onSelect={(id) => onSelect({ kind: "node", id })}
+            onEdgeSelect={({ kind, id }) => {
+              setSymbol(undefined);
+              onSelect({ kind, id });
+            }}
+            highlights={highlights}
+            edgeView={edgeView}
+            renderSymbols={(edge) =>
+              edge.symbols?.map((kind) => {
+                const Icon = symbolIcons[kind],
+                  name = t(`mapping.${kind}`);
                 return (
-                  <div
-                    className="map-edge-symbols"
-                    key={edge.kind + "/" + edge.id}
-                    style={{
-                      left: edge.markerPoint.x,
-                      top: edge.markerPoint.y,
+                  <button
+                    type="button"
+                    key={kind}
+                    aria-label={name + " · " + edge.label}
+                    title={name}
+                    data-kind={kind}
+                    aria-controls={inspectorId}
+                    aria-pressed={
+                      selection?.kind === edge.kind &&
+                      selection.id === edge.id &&
+                      activeSymbol === kind
+                    }
+                    onClick={() => {
+                      setSymbol(kind);
+                      onSelect({ kind: edge.kind, id: edge.id });
                     }}
                   >
-                    {kinds.map((kind) => {
-                      const Icon = symbolIcons[kind],
-                        name = t(`mapping.${kind}`);
-                      return (
-                        <button
-                          type="button"
-                          key={kind}
-                          aria-label={name + " · " + edge.label}
-                          title={name}
-                          data-kind={kind}
-                          aria-controls={inspectorId}
-                          aria-pressed={
-                            selection?.kind === edge.kind &&
-                            selection.id === edge.id &&
-                            activeSymbol === kind
-                          }
-                          onClick={() => {
-                            setSymbol(kind);
-                            onSelect({ kind: edge.kind, id: edge.id });
-                          }}
-                        >
-                          <Icon />
-                        </button>
-                      );
-                    })}
-                  </div>
+                    <Icon />
+                  </button>
                 );
-              })}
-              {nodes.map(({ id, node, x, y }) => (
-                <button
-                  key={id}
-                  type="button"
-                  className="working-dossier-node"
-                  data-kind={node.kind}
-                  style={{
-                    left: x,
-                    top: y,
-                    width: NODE_WIDTH,
-                    height: nodeHeight,
-                  }}
-                  aria-label={node.label}
-                  aria-description={t(`workingDossier.kind.${node.kind}`)}
-                  aria-pressed={
-                    selection?.kind === "node" && selection.id === id
-                  }
-                  aria-controls={inspectorId}
-                  data-highlighted={highlights.node.has(id)}
-                  title={node.label}
-                  onClick={() => onSelect({ kind: "node", id })}
-                >
-                  <span>{node.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+              })
+            }
+          />
           <ul className="working-dossier-legend">
             {[...symbolKinds].map((kind) => {
               const Icon = symbolIcons[kind];
@@ -278,7 +167,7 @@ export function DossierDiagram({
               );
             })}
             {occurrenceKinds
-              .filter((kind) => nodes.some(({ node }) => node.kind === kind))
+              .filter((kind) => nodes.some((node) => node.kind === kind))
               .map((kind) => (
                 <li key={kind}>
                   <span
