@@ -6,7 +6,6 @@ import {
   Modal,
   Select,
   Space,
-  Spin,
   Table,
   Tag,
 } from "antd";
@@ -32,6 +31,7 @@ import { readBasePath } from "../app/paths.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { StageReviewGuidance } from "../components/StageReviewGuidance.js";
 import { useLiveUpdates } from "../live/LiveUpdatesContext.js";
+import { JobReadStatus, useWorkflowJobView } from "../live/WorkflowJobView.js";
 import { ReloadRecordsButton } from "../components/ReloadRecordsButton.js";
 import { OpenPackageFindings } from "../components/OpenPackageFindings.js";
 import { useI18n } from "../i18n/I18nContext.js";
@@ -50,8 +50,11 @@ export function EvaluationsPage() {
   const basePath = readBasePath(document);
   const [catalog, setCatalog] = useState<WorkflowCatalog | null>(null);
   const [detail, setDetail] = useState<WorkflowDetail | null>(null);
-  const [view, setView] = useState<EvaluationsView | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [startFailure, setStartFailure] = useState<{
+    route: string;
+    message: string;
+  }>();
   const [refresh, setRefresh] = useState(0);
   const [confirmation, setConfirmation] = useState<{
     packageHash: string;
@@ -95,7 +98,6 @@ export function EvaluationsPage() {
   }, [basePath]);
   useEffect(() => {
     setDetail(null);
-    setView(null);
     setFailure(null);
     if (!workflowId) return;
     const controller = new AbortController();
@@ -108,59 +110,27 @@ export function EvaluationsPage() {
     );
     return () => controller.abort();
   }, [basePath, workflowId]);
-  useEffect(() => {
-    if (!route) return;
-    const controller = new AbortController();
-    void questionnaireRequest<EvaluationsView>(
-      basePath,
-      route,
-      "GET",
-      undefined,
-      controller.signal,
-    ).then(
-      (value) => {
-        if (!controller.signal.aborted) {
-          setView(value);
-          setFailure(null);
-        }
-      },
-      (error: unknown) => {
-        if (!controller.signal.aborted)
-          setFailure(
-            error instanceof Error ? error.message : t("evaluation.failed"),
-          );
-      },
-    );
-    return () => controller.abort();
-  }, [basePath, route, refresh]);
-  useEffect(() => {
-    setView(null);
-    setConfirmation(null);
-  }, [route]);
-  const pending = view?.jobs.some(
-    (job) => job.status === "queued" || job.status === "running",
+  const { view, pending, state } = useWorkflowJobView<EvaluationsView>(
+    basePath,
+    route,
+    { refreshKey: refresh, pollMs: 750, idleMs: 10_000 },
   );
   useEffect(() => {
-    if (!pending) return;
-    const timer = setTimeout(() => setRefresh((value) => value + 1), 750);
-    return () => clearTimeout(timer);
-  }, [pending, view]);
+    if (!view) {
+      setConfirmation(null);
+      setStartFailure(undefined);
+    }
+  }, [view]);
   useEffect(() => {
     if (!versionId) return;
     if (notice.versionIds.includes(versionId)) setRefresh((value) => value + 1);
   }, [notice, versionId]);
-  useEffect(() => {
-    if (!route) return;
-    const timer = setInterval(() => {
-      if (!document.hidden) setRefresh((value) => value + 1);
-    }, 10_000);
-    return () => clearInterval(timer);
-  }, [route]);
   const selected =
     view?.reports.find((report) => report.id === parameters.get("report")) ??
     view?.reports[0];
   async function start() {
-    if (!confirmation || !route) return;
+    if (!confirmation || !route || !view) return;
+    setStartFailure(undefined);
     setBusy(true);
     try {
       await questionnaireRequest(basePath, route, "POST", {
@@ -170,9 +140,11 @@ export function EvaluationsPage() {
       setConfirmation(null);
       setRefresh((value) => value + 1);
     } catch (error) {
-      setFailure(
-        error instanceof Error ? error.message : t("evaluation.failed"),
-      );
+      setStartFailure({
+        route,
+        message:
+          error instanceof Error ? error.message : t("evaluation.failed"),
+      });
     } finally {
       setBusy(false);
     }
@@ -241,11 +213,15 @@ export function EvaluationsPage() {
         )}
       </section>
       {failure && <Alert type="error" title={failure} showIcon />}
+      {view && startFailure?.route === route && (
+        <Alert type="error" title={startFailure.message} showIcon />
+      )}
       {!route ? (
         <Empty description={t("evaluation.selectWorkflow")} />
-      ) : !view ? (
-        <Spin />
       ) : (
+        <JobReadStatus state={state} />
+      )}
+      {view && (
         <>
           <section
             className="workflow-panel"
@@ -413,7 +389,8 @@ export function EvaluationsPage() {
       )}
       <Modal
         title={t("evaluation.confirmTitle")}
-        open={confirmation !== null}
+        open={!!view && confirmation !== null}
+        destroyOnHidden
         onCancel={() => setConfirmation(null)}
         onOk={() => void start()}
         confirmLoading={busy}

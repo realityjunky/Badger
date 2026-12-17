@@ -7,7 +7,6 @@ import {
   Input,
   Modal,
   Space,
-  Spin,
   Table,
   Tabs,
   Tag,
@@ -23,6 +22,10 @@ import type {
 } from "../../api/workflows.js";
 import { ReloadRecordsButton } from "../../components/ReloadRecordsButton.js";
 import { useI18n } from "../../i18n/I18nContext.js";
+import {
+  JobReadStatus,
+  useWorkflowJobView,
+} from "../../live/WorkflowJobView.js";
 import { WorkflowPanel } from "./WorkflowPanel.js";
 
 export function WorkflowPackage({
@@ -39,8 +42,6 @@ export function WorkflowPackage({
   const { t } = useI18n();
   const location = useLocation();
   const section = useRef<HTMLElement>(null);
-  const pendingBefore = useRef(false);
-  const [view, setView] = useState<PackageView | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -57,41 +58,20 @@ export function WorkflowPackage({
       setActiveTab("findings");
   }, [location.search, location.key]);
   const path = `/workflows/${encodeURIComponent(detail.workflow.id)}/versions/${encodeURIComponent(detail.version.id)}`;
+  const { view, pending, state } = useWorkflowJobView<PackageView>(
+    basePath,
+    `${path}/package`,
+    {
+      refreshKey: `${detail.version.revision}:${refresh}`,
+      onSettled: onChanged,
+    },
+  );
   useEffect(() => {
-    const controller = new AbortController();
-    void questionnaireRequest<PackageView>(
-      basePath,
-      `${path}/package`,
-      "GET",
-      undefined,
-      controller.signal,
-    ).then(
-      (value) => {
-        if (controller.signal.aborted) return;
-        setView(value);
-        const pending = value.jobs.some(
-          (j) => j.status === "queued" || j.status === "running",
-        );
-        if (pendingBefore.current && !pending) onChanged();
-        pendingBefore.current = pending;
-      },
-      (error: unknown) => {
-        if (!controller.signal.aborted)
-          setFailure(
-            error instanceof Error ? error.message : t("package.failed"),
-          );
-      },
-    );
-    return () => controller.abort();
-  }, [basePath, path, detail.version.revision, refresh]);
-  useEffect(() => {
-    if (
-      !view?.jobs.some((j) => j.status === "queued" || j.status === "running")
-    )
-      return;
-    const timer = setTimeout(() => setRefresh((r) => r + 1), 1000);
-    return () => clearTimeout(timer);
-  }, [view]);
+    if (state === "unavailable") {
+      setReview(null);
+      setFile(null);
+    }
+  }, [state]);
   useEffect(() => {
     if (location.hash === "#package" && view)
       section.current?.scrollIntoView({ block: "start" });
@@ -146,9 +126,6 @@ export function WorkflowPackage({
   }
   const saved = view?.package;
   const latestBuild = mapped ? view?.jobs[0] : undefined;
-  const pending = view?.jobs.some(
-    (j) => j.status === "queued" || j.status === "running",
-  );
   const packageActions = (
     <Space size="small">
       {!mapped && view?.canGenerate && detail.capabilities.generate && (
@@ -379,9 +356,8 @@ export function WorkflowPackage({
       actions={tabs.length === 0 ? packageActions : undefined}
     >
       {failure && <Alert type="error" showIcon title={failure} />}
-      {!view ? (
-        <Spin />
-      ) : (
+      <JobReadStatus state={state} />
+      {view && (
         <>
           {latestBuild && latestBuild.status !== "succeeded" && (
             <Alert
@@ -443,7 +419,8 @@ export function WorkflowPackage({
         </>
       )}
       <Modal
-        open={!!review}
+        open={!!view && !!review}
+        destroyOnHidden
         title={t("package.review")}
         onCancel={() => !busy && setReview(null)}
         onOk={() => void run(confirm)}
@@ -473,7 +450,8 @@ export function WorkflowPackage({
         </dl>
       </Modal>
       <Modal
-        open={!!file}
+        open={!!view && !!file}
+        destroyOnHidden
         title={file?.path}
         onCancel={() => setFile(null)}
         footer={null}

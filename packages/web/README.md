@@ -127,6 +127,11 @@ tab holds the version picker and the action to start a new version.
 - One per-person event stream refreshes inboxes and open questionnaire and
   workflow records. Reconnects reload a current snapshot; polling every ten
   seconds and focus refresh recover when streaming is unavailable.
+- Proposal, Package, and Evaluations follow queued and running jobs. If a
+  status check fails temporarily, the dashboard keeps the last result visible
+  and retries the read with increasing delays up to ten seconds. It clears
+  the warning when the next read succeeds. It never repeats a confirmation
+  or starts another job automatically.
 - Questionnaire's **Questionnaire records** view shows all five ledger parts,
   legacy per-topic blockers, linked record histories, deferred resolutions,
   and changes since a chosen published round. Engineers create, revise, link,

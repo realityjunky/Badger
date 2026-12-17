@@ -1639,6 +1639,7 @@ const en = {
   "workflow.writeFailed": "The change could not be saved.",
   "workflow.loadFailed": "Workflows could not be loaded. Try reloading.",
   "workflow.unavailable": "This workflow is unavailable or outside your roles.",
+  "workflow.jobRetry": "Could not refresh job status. Retrying automatically.",
   "workflow.reload": "Reload records",
   "workflow.sources": "Pinned sources",
   "workflow.sourcesDescription":
@@ -3208,6 +3209,7 @@ const zh: Record<MessageId, string> = {
   "workflow.writeFailed": "无法保存更改。",
   "workflow.loadFailed": "无法加载工作流，请重新加载。",
   "workflow.unavailable": "此工作流不可用或不在您的权限范围内。",
+  "workflow.jobRetry": "无法刷新任务状态，正在自动重试。",
   "workflow.reload": "重新加载记录",
   "workflow.sources": "已固定的来源",
   "workflow.sourcesDescription":

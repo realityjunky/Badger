@@ -1,4 +1,4 @@
-import { Alert, Button, Modal, Spin, Tag } from "antd";
+import { Alert, Button, Modal, Tag } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import type { ProposalView } from "../../api/proposals.js";
@@ -8,6 +8,10 @@ import type {
   WorkflowVersionDetail,
 } from "../../api/workflows.js";
 import { useI18n } from "../../i18n/I18nContext.js";
+import {
+  JobReadStatus,
+  useWorkflowJobView,
+} from "../../live/WorkflowJobView.js";
 import { useInbox } from "../../inbox/InboxContext.js";
 import { ConfirmationHistory } from "../../components/ConfirmationHistory.js";
 import { AuthoringStageFinding } from "./AuthoringStageFinding.js";
@@ -33,8 +37,6 @@ export function WorkflowProposal({
   const inbox = useInbox();
   const location = useLocation();
   const section = useRef<HTMLElement>(null);
-  const hadPendingJob = useRef(false);
-  const [view, setView] = useState<ProposalView | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -45,53 +47,18 @@ export function WorkflowProposal({
     requestId: string;
   } | null>(null);
   const path = `/workflows/${encodeURIComponent(detail.workflow.id)}/versions/${encodeURIComponent(detail.version.id)}`;
-  useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    void questionnaireRequest<ProposalView>(
-      basePath,
-      `${path}/proposal`,
-      "GET",
-      undefined,
-      controller.signal,
-    ).then(
-      (value) => {
-        if (controller.signal.aborted) return;
-        setView(value);
-        const pending = value.jobs.some(
-          (job) => job.status === "queued" || job.status === "running",
-        );
-        if (hadPendingJob.current && !pending) onChanged();
-        hadPendingJob.current = pending;
-      },
-      (error: unknown) => {
-        if (!controller.signal.aborted)
-          setFailure(
-            error instanceof Error ? error.message : t("proposal.failed"),
-          );
-      },
-    );
-    return () => controller.abort();
-  }, [
-    active,
+  const { view, pending, state } = useWorkflowJobView<ProposalView>(
     basePath,
-    path,
-    detail.version.revision,
-    refresh,
-    planRefresh,
-    approvedPlanHash,
-  ]);
+    `${path}/proposal`,
+    {
+      active,
+      refreshKey: `${detail.version.revision}:${planRefresh}:${approvedPlanHash}:${refresh}`,
+      onSettled: onChanged,
+    },
+  );
   useEffect(() => {
-    if (
-      !active ||
-      !view?.jobs.some(
-        (job) => job.status === "queued" || job.status === "running",
-      )
-    )
-      return;
-    const timer = setTimeout(() => setRefresh((value) => value + 1), 1000);
-    return () => clearTimeout(timer);
-  }, [view, active]);
+    if (state === "unavailable") setReview(null);
+  }, [state]);
   useEffect(() => {
     if (location.hash === "#proposal" && view)
       section.current?.scrollIntoView({ block: "start" });
@@ -169,9 +136,6 @@ export function WorkflowProposal({
     view?.confirmation?.invalidatedAt === null &&
     view.confirmation.boundHashes.proposal === proposal.proposalHash &&
     view.confirmation.boundHashes.plan === view.planVersionHash;
-  const pending = view?.jobs.some(
-    (job) => job.status === "queued" || job.status === "running",
-  );
   const reviewed = review?.view.proposal;
   const replacing = review?.kind === "initialize" && !!review.view.currentState;
   const planReady =
@@ -208,9 +172,8 @@ export function WorkflowProposal({
       )}
       <AuthoringStageFinding basePath={basePath} path={path} stage="proposal" />
       {failure && <Alert type="error" showIcon title={failure} />}
-      {!view ? (
-        <Spin />
-      ) : (
+      <JobReadStatus state={state} />
+      {view && (
         <>
           <section
             className="proposal-action-row"
@@ -425,7 +388,8 @@ export function WorkflowProposal({
         </>
       )}
       <Modal
-        open={review !== null}
+        open={!!view && review !== null}
+        destroyOnHidden
         title={t(
           review?.kind === "approve"
             ? "proposal.reviewApproval"
