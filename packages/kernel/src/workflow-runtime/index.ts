@@ -107,6 +107,11 @@ import {
   validateWorkflowDecisionScopeSnapshot,
   WorkflowDecisionScopeError,
 } from "./decision-scope.js";
+import {
+  evidenceDeclarations,
+  evidenceValue,
+  type EvidenceDeclaration,
+} from "./evidence.js";
 import { resolverForPackage } from "./resolver.js";
 import {
   MAX_WORKFLOW_FINDINGS,
@@ -880,20 +885,14 @@ function workflowArtifactDeclaration(
 function workflowEvidenceDeclaration(
   protocol: WorkflowProtocol,
   requested: string,
-): { id: string; schemaId: string; shortId: string } {
-  const declarations = protocol.outputSchemas.flatMap((schema) =>
-    schema.evidence.map((evidence) => ({
-      id: `${schema.id}.${evidence.id}`,
-      shortId: evidence.id,
-      schemaId: schema.id,
-    })),
-  );
+): EvidenceDeclaration {
+  const declarations = evidenceDeclarations(protocol);
   const exact = declarations.find(
     (declaration) => declaration.id === requested,
   );
   if (exact) return exact;
   const matches = declarations.filter(
-    (declaration) => declaration.shortId === requested,
+    (declaration) => declaration.evidenceId === requested,
   );
   if (matches.length === 1) return matches[0];
   if (matches.length > 1) {
@@ -906,31 +905,6 @@ function workflowEvidenceDeclaration(
   throw new Error(
     verificationFailure(`evidence scope is not declared: ${requested}`),
   );
-}
-
-function workflowEvidenceValue(
-  evidence: Record<string, unknown> | undefined,
-  declaration: { id: string; schemaId: string; shortId: string },
-): { found: boolean; value?: unknown } {
-  if (!evidence) return { found: false };
-  for (const key of [declaration.id, declaration.shortId]) {
-    if (Object.prototype.hasOwnProperty.call(evidence, key)) {
-      return { found: true, value: evidence[key] };
-    }
-  }
-  const schemaEvidence = evidence.schemaEvidence;
-  if (!isRecord(schemaEvidence)) return { found: false };
-  if (Object.prototype.hasOwnProperty.call(schemaEvidence, declaration.id)) {
-    return { found: true, value: schemaEvidence[declaration.id] };
-  }
-  const scoped = schemaEvidence[declaration.schemaId];
-  if (
-    isRecord(scoped) &&
-    Object.prototype.hasOwnProperty.call(scoped, declaration.shortId)
-  ) {
-    return { found: true, value: scoped[declaration.shortId] };
-  }
-  return { found: false };
 }
 
 function workflowOutcomeRevision(
@@ -954,7 +928,7 @@ function workflowOutcomeRevision(
 
 function workflowEvidenceReference(
   state: RunState,
-  declaration: { id: string; schemaId: string; shortId: string },
+  declaration: EvidenceDeclaration,
   visit: WorkflowVisitState,
   actionId: string,
   value: unknown,
@@ -1013,7 +987,7 @@ function currentWorkflowEvidenceReference(
     }
     for (const outcome of [...visit.outcomes].reverse()) {
       if (outcome.status !== "succeeded") continue;
-      const value = workflowEvidenceValue(outcome.evidence, declaration);
+      const value = evidenceValue(outcome.evidence, declaration);
       if (!value.found) continue;
       return workflowEvidenceReference(
         state,
@@ -2693,7 +2667,7 @@ async function verifyStoredVerificationReceipts(
       const outcome = visit?.outcomes.find(
         (entry) => entry.actionId === candidate.producer.actionId,
       );
-      const value = workflowEvidenceValue(outcome?.evidence, declaration);
+      const value = evidenceValue(outcome?.evidence, declaration);
       if (
         !visit ||
         !outcome ||
@@ -7692,10 +7666,31 @@ export function createWorkflowRuntime(phaseHost?: PhaseHost): WorkflowRuntime {
             }
             try {
               await assertRevisionFence(prepared.location, claimInput);
+              const offered = isDecisionSubmission(submission)
+                ? await eligibleDecisionAction(
+                    prepared.location.runRoot,
+                    prepared.verified.package.runtime!.protocol,
+                    prepared.verified.state,
+                    prepared.verified.identity,
+                    prepared.pending,
+                  )
+                : prepared.pending;
+              if (
+                isDecisionSubmission(submission) &&
+                offered !== prepared.pending &&
+                !offered?.choices?.some(
+                  (choice) => choice.id === submission.choiceId,
+                )
+              ) {
+                return blockedContinuation(prepared, [
+                  "Decision choice is no longer eligible",
+                ]);
+              }
               const result = await prepared.location.resume(
                 {
                   resolver: resolverForPackage(),
                   outcome,
+                  decisionChoices: offered?.choices,
                   prepareAction: prepareWorkflowActionForLocation(location),
                   prepareOutcome: async (...args) => {
                     if (

@@ -1,4 +1,9 @@
 import { supersededWorkflowAttempts } from "./upstream-return.js";
+import {
+  evidenceDeclarations,
+  evidenceValue,
+  type EvidenceDeclaration,
+} from "./evidence.js";
 import type {
   EngineAction,
   RunState,
@@ -25,12 +30,6 @@ interface ArtifactDeclaration {
   id: string;
   schemaId: string;
   artifact: ArtifactSchema;
-}
-
-interface EvidenceDeclaration {
-  id: string;
-  schemaId: string;
-  evidenceId: string;
 }
 
 export class WorkflowDecisionScopeError extends Error {
@@ -73,18 +72,6 @@ function artifactDeclarations(
   );
 }
 
-function evidenceDeclarations(
-  protocol: WorkflowProtocol,
-): EvidenceDeclaration[] {
-  return protocol.outputSchemas.flatMap((schema: OutputSchema) =>
-    schema.evidence.map((evidence) => ({
-      id: `${schema.id}.${evidence.id}`,
-      schemaId: schema.id,
-      evidenceId: evidence.id,
-    })),
-  );
-}
-
 function resolveDeclaration<T extends { id: string }>(
   requested: string,
   declarations: readonly T[],
@@ -122,39 +109,6 @@ function producerEqual(
 
 function contentHash(value: unknown): string {
   return sha256(JSON.stringify(stableValue(value)) ?? "undefined");
-}
-
-function evidenceValue(
-  evidence: Record<string, unknown> | undefined,
-  declaration: EvidenceDeclaration,
-): { found: boolean; value?: unknown } {
-  if (!evidence) return { found: false };
-  const logicalId = declaration.id;
-  for (const key of [logicalId, declaration.evidenceId]) {
-    if (Object.prototype.hasOwnProperty.call(evidence, key)) {
-      return { found: true, value: evidence[key] };
-    }
-  }
-  const scoped = evidence.schemaEvidence;
-  if (!isRecord(scoped)) return { found: false };
-  if (Object.prototype.hasOwnProperty.call(scoped, logicalId)) {
-    return { found: true, value: scoped[logicalId] };
-  }
-  const schemaEvidence = scoped[declaration.schemaId];
-  if (isRecord(schemaEvidence)) {
-    if (
-      Object.prototype.hasOwnProperty.call(
-        schemaEvidence,
-        declaration.evidenceId,
-      )
-    ) {
-      return {
-        found: true,
-        value: schemaEvidence[declaration.evidenceId],
-      };
-    }
-  }
-  return { found: false };
 }
 
 function outcomeRevision(

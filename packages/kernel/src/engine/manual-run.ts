@@ -73,6 +73,7 @@ export interface StartManualRunOptions {
 }
 
 export interface ResumeManualRunOptions {
+  decisionChoices?: EngineAction["choices"];
   outcome?: Omit<ActionOutcome, "actionId"> & { actionId?: string };
   confirmations?: Iterable<string>;
   resolver?: DeterministicResolver<undefined>;
@@ -795,7 +796,10 @@ async function resumeManualRunInternal(
     state,
     "action_completed",
     {
-      action: pending,
+      action:
+        options.decisionChoices && outcome.kind === "decision"
+          ? { ...pending, choices: options.decisionChoices }
+          : pending,
       outcome,
       ...(decisionReceipt ? { decisionReceipt } : {}),
     },

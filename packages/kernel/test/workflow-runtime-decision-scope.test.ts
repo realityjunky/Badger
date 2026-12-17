@@ -13,6 +13,7 @@ import {
 import { readRunState } from "../src/engine/state.js";
 import {
   readPendingAction,
+  readTrajectory,
   writePendingAction,
 } from "../src/engine/run-store.js";
 import type { WorkflowInput, WorkflowProtocol } from "../src/types.js";
@@ -335,9 +336,14 @@ describe("WorkflowRuntime decision evidence scope", () => {
     });
   });
 
-  it.each([true, false])(
-    "offers and rechecks a decision against the producer's executed receipt (%s)",
-    async (skipped) => {
+  it.each([
+    { skipped: true, nested: false },
+    { skipped: false, nested: false },
+    { skipped: true, nested: true },
+    { skipped: false, nested: true },
+  ])(
+    "records the offered decision for skipped=$skipped and nested=$nested evidence",
+    async ({ skipped, nested }) => {
       const runtime = createWorkflowRuntime();
       const protocol = scopedDecisionProtocol();
       const decision = protocol.nodes.find(
@@ -375,15 +381,16 @@ describe("WorkflowRuntime decision evidence scope", () => {
         protocol,
         runId: "eligibility",
       });
+      const receipt = { stage: "produce", ...(skipped && { skipped: true }) };
       const pending = await runtime.submit(runRoot, {
         actionId: start.pendingAction!.id,
         nodeId: "produce",
         status: "succeeded",
         summary: "Produced",
         artifacts: { report: "artifacts/report.txt" },
-        evidence: {
-          basis: { stage: "produce", ...(skipped && { skipped: true }) },
-        },
+        evidence: nested
+          ? { schemaEvidence: { "review-output.basis": receipt } }
+          : { basis: receipt },
       });
       const expected = skipped ? ["portable"] : ["accept", "portable"];
       expect(
@@ -415,6 +422,27 @@ describe("WorkflowRuntime decision evidence scope", () => {
       });
       expect(result.disposition).toBe("blocked");
       expect(result.revision).toBe(pending.revision);
+      const current = await runtime.resume(runRoot);
+      const answer = await runtime.submit(runRoot, {
+        kind: "decision",
+        runId: current.runId,
+        nodeId: "review",
+        actionId: current.pendingAction!.id,
+        revision: current.revision,
+        cycleId: current.cycleId,
+        attemptId: current.attemptId!,
+        execution: current.execution,
+        decisionId: decision.id,
+        choiceId: "portable",
+        reviewer: { subject: "operator", authorities: ["evidence:review"] },
+      });
+      expect(answer.revision).toBeGreaterThan(current.revision);
+      const state = await readRunState(runRoot);
+      const events = await readTrajectory(runRoot, state!.trajectoryRef);
+      const completed = events.findLast(
+        (event) => event.type === "action_completed",
+      );
+      expect(completed?.data.action).toEqual(current.pendingAction);
     },
   );
 

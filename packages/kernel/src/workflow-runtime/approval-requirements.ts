@@ -1,4 +1,5 @@
 import type { ActionOutcome, WorkflowRuntimeState } from "../engine/types.js";
+import { evidenceDeclarations, evidenceValue } from "./evidence.js";
 import {
   remainingReturns,
   supersededWorkflowAttempts,
@@ -304,8 +305,20 @@ export async function choiceEligibilityBlockers(
           !superseded.has(entry.attemptId),
       );
     const latest = visit?.outcomes.at(-1);
+    const producer = protocol.nodes.find(
+      (node) => node.id === condition.nodeId,
+    );
     const evidenceMatches = (condition.evidence ?? []).every((test) => {
-      const record = latest?.evidence?.[test.field];
+      const declarations = evidenceDeclarations(protocol).filter(
+        (field) =>
+          field.evidenceId === test.field &&
+          producer?.outputSchemas.includes(field.schemaId),
+      );
+      if (declarations.length !== 1) return false;
+      const { value: record } = evidenceValue(
+        latest?.evidence,
+        declarations[0],
+      );
       if (!record || typeof record !== "object" || Array.isArray(record))
         return false;
       return (
