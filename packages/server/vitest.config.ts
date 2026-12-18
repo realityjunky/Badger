@@ -1,12 +1,16 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
+
+// Each file migrates an isolated database. Limit simultaneous PGlite startups
+// on large hosts and keep the tighter Postgres lock budget.
+const databaseWorkers =
+  process.env["BADGER_TEST_DATABASE_URL"] === undefined ? 8 : 4;
 
 export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
-    // Each file migrates isolated databases. Bound their combined lock demand
-    // on Postgres; concurrency inside HTTP regression tests stays unchanged.
     maxWorkers:
-      process.env["BADGER_TEST_DATABASE_URL"] === undefined ? undefined : 4,
+      availableParallelism() > databaseWorkers ? databaseWorkers : undefined,
     testTimeout: 30_000,
   },
 });

@@ -972,6 +972,7 @@ describe("resumable authoring session", () => {
     expect(readiness.state).toBe("blocked");
   });
 
+  // This case runs full package certification, including fresh Node processes.
   it("requires the exact deferred check before allowing package review", async () => {
     const { state } = await createSession();
     const completed = await runManualAuthoringFixture({ state });
@@ -1037,7 +1038,7 @@ describe("resumable authoring session", () => {
     ).toContainEqual(
       expect.stringContaining("Evaluation is missing assembled-package-check"),
     );
-  });
+  }, 15_000);
 
   it("exposes persisted session decisions and confirmation gates through one gateway", async () => {
     const { state, plan } = await createSession();

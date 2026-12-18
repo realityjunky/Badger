@@ -79,6 +79,7 @@ it("shows composite readiness for the current assembled hash and requires a pass
   );
 });
 
+// This path certifies the package twice, before and after approval.
 it("lets the same Workflow owner approve and publish, and exposes immutable published bytes to authorized Operators", async () => {
   const { call, base, assembled, workflow, approve, secret } = await fixture();
   const authoringBefore = await call(`${base}/package`);
@@ -345,7 +346,7 @@ it("lets the same Workflow owner approve and publish, and exposes immutable publ
     (await call(route, "GET", undefined, operator)).publications,
   ).toHaveLength(1);
   await call(`${base}/review/approve-preview`, "POST", {}, engineer, 403);
-}, 60_000);
+}, 90_000);
 
 it.each(["Workflow owner", "Administrator"])(
   "allows a %s who accepted Authoring output to sign off, and rolls back approval and publication without changing Authoring state",
@@ -467,4 +468,5 @@ it.each(["Workflow owner", "Administrator"])(
     ).toBe(published.confirmation.id);
     expect((await call(`${base}/package`)).currentStateHash).toBe(stateHash);
   },
+  60_000,
 );
