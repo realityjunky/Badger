@@ -1,8 +1,9 @@
 # Badger Release Artifact Ledger
 
-This is the current documentation index for standalone Badger. It records the
-package boundary, release-facing artifacts, and checks that must stay aligned
-with the implementation. The kernel package is the delivered workflow-kernel
+This is the release ledger for standalone Badger. It records the package
+boundary, release-facing artifacts, and checks that must stay aligned with the
+implementation. The [documentation index](README.md) maps the other current
+guides and references. The kernel package is the delivered workflow-kernel
 core. The repository's scope also includes the collaborative service around
 it, as [ADR 0002](adr/0002-collaborative-service-in-scope.md) records. Domain
 workflows live in separate repositories.

@@ -2,7 +2,7 @@
 
 Status: accepted. The service keeps its records in Postgres 17, in its own container with its own volume; tests and local single-user mode use PGlite. The job queue is a table in the same database, using row locks and woken by Postgres notifications. Every mutable record carries a revision, so a stale write gets a conflict carrying the current revision instead of overwriting. Stored files, such as Skill version trees and packages, are content-addressed by SHA-256.
 
-Today's Creator state is one file per workflow that commands read, modify, and write without a lock: the last writer wins, confirmations record no actor or time, and each evaluation report replaces the last ([handoff](../handoffs/primer-designer-phase1-2026-10-27.md), F19). Several people working on one workflow need transactions, revisions, history, and an audit trail. PGlite runs the same migrations in-process, so each service suite starts from a fresh database without a server.
+Today's Creator state is one file per workflow that commands read, modify, and write without a lock: the last writer wins, confirmations record no actor or time, and each evaluation report replaces the last ([archived handoff](../archive/handoffs/primer-designer-phase1-2026-10-27.md), F19). Several people working on one workflow need transactions, revisions, history, and an audit trail. PGlite runs the same migrations in-process, so each service suite starts from a fresh database without a server.
 
 ## Consequences
 

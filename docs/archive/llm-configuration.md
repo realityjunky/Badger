@@ -1,10 +1,10 @@
 # Retirement of Upload-time Model Configuration
 
 Badger #96 replaces #95's dedicated server-side script-effect task with
-[Source study and personal uploader confirmation](script-effect-review.md).
+[Source study and personal uploader confirmation](../script-effect-review.md).
 Uploads and study require no Badger-managed model connection or external LLM
 credential. Engineers use their own connected Agent to read pinned files
-locally. [ADR 0041](adr/0041-source-study-script-effect-confirmations.md)
+locally. [ADR 0041](../adr/0041-source-study-script-effect-confirmations.md)
 supersedes the relevant parts of ADRs 0013 and 0040.
 
 The Administration model configuration/test panel, `/api/v1/admin/llm`

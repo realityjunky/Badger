@@ -64,7 +64,7 @@ ciphertext is retained deliberately for historical recovery; no unrelated
 secret is deleted. Deployment operators remove retired environment settings
 and manage any offline key retention and later archive disposal under their
 backup policy, using a separately reviewed migration for database disposal.
-See [retirement operations](../llm-configuration.md).
+See the [archived retirement note](../archive/llm-configuration.md).
 
 ## Alternatives
 

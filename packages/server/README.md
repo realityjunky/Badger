@@ -1232,7 +1232,7 @@ Uploads require no script declarations or model connection. During Source
 study, the Engineer's Agent drafts effects from the exact pinned files and the
 original uploader personally reviews and confirms them. See
 [Script effect review](../../docs/script-effect-review.md) and the
-[retirement policy](../../docs/llm-configuration.md) for historical declarations
+[archived retirement policy](../../docs/archive/llm-configuration.md) for historical declarations
 and encrypted credentials. Hash-bound upload confirmation remains explicit.
 
 The Skills dashboard accepts a Skill folder or zip, previews its inventory

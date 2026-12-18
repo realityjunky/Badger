@@ -6,7 +6,7 @@ Each workflow version has one questionnaire, stored as records: questions and th
 
 Semantic dossier schema version 2 adds an `interfaces` topic for the data contracts between Nodes, the resolution of each deferred question, provenance for each fact (the confirming person, the answer revisions, and the acknowledgement), and one goal shared by the dossier and the plan. Version 1 is retired, and its fixtures are migrated.
 
-The Primer Designer test found each gap ([handoff](../handoffs/primer-designer-phase1-2026-10-27.md)): the CLI flow keeps no in-progress questionnaire, so a new session starts again from first use (F12); a question internal to one Skill cannot be deferred, so every unresolved item blocks completion, and an unconfirmed first triage put 33 of the 68 open audit questions in that class (G1); no topic names the hand-offs between Skills, where one column mismatch passes the receiving Skill's own Step 1 checks (G2); and the FactoryPlan carries two goals while the dossier binds only one (F15).
+The Primer Designer test found each gap ([archived handoff](../archive/handoffs/primer-designer-phase1-2026-10-27.md)): the CLI flow keeps no in-progress questionnaire, so a new session starts again from first use (F12); a question internal to one Skill cannot be deferred, so every unresolved item blocks completion, and an unconfirmed first triage put 33 of the 68 open audit questions in that class (G1); no topic names the hand-offs between Skills, where one column mismatch passes the receiving Skill's own Step 1 checks (G2); and the FactoryPlan carries two goals while the dossier binds only one (F15).
 
 ## Consequences
 

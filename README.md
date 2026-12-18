@@ -30,8 +30,8 @@ Skill uploads require no model connection or effect declarations. During
 Source study, the Engineer's Agent drafts effects from the pinned files and
 the original uploader personally reviews and confirms them (#96). Workflows
 reuse the confirmation for the same version. See
-[Script effect review](docs/script-effect-review.md) and
-[retirement of the former model configuration](docs/llm-configuration.md).
+[Script effect review](docs/script-effect-review.md) and the archived
+[retirement note for the former model configuration](docs/archive/llm-configuration.md).
 
 The Skills library (#42) now supports immutable folder and zip uploads,
 kernel source identities and inventories, pending script-effect review,
@@ -240,22 +240,9 @@ on, because npm runs workspace scripts in that order; the kernel in
 
 ## Documentation
 
-- [Dashboard guide](docs/dashboard-guide.md): roles, languages, drafting,
-  shared review, stage completion, and troubleshooting.
-- [Dashboard prompts](docs/dashboard-prompts.md): per-task instructions,
-  template snapshots, source study, and human review boundaries.
-- [Script effect review](docs/script-effect-review.md): original-uploader
-  confirmation, partial coverage, clarification, reuse, and corrections.
+- [Documentation index](docs/README.md): a map of current guides, contracts,
+  operations, handoffs, and archived material.
 - [Badger MCP](packages/mcp/README.md) and [host installer](packages/hosts/README.md):
   connect an Agent, claim work, and install published packages.
-- [Identity adapters](docs/identity-adapters.md) and
-  [backup and restore](docs/backup-and-restore.md): deployment operations.
 - `AGENTS.md`: rules for contributors and Agents.
-- [`docs/release-artifacts.md`](docs/release-artifacts.md): release-facing
-  artifacts and the release gate.
-- [`docs/badger-workflow-manual.html`](docs/badger-workflow-manual.html): the
-  bilingual workflow manual.
-- [Architecture history](docs/badger-architecture-history.html) records changes, their
-  rationale, and the regression tests that cover them.
-- [`docs/adr/`](docs/adr/): architecture decisions.
 - [`GLOSSARY.md`](GLOSSARY.md): the domain language.
