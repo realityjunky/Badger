@@ -111,7 +111,7 @@ export async function runGeneration(
       !loaded.proposal.canInitialize ||
       loaded.serviceBlockers.length ||
       !confirmation ||
-      confirmation.boundHashes.implementation !== inputs.implementationHash ||
+      confirmation.boundHashes.implementation !== inputs.implementation.hash ||
       (state?.hash ?? canonicalHash(null)) !== job.creatorStateHash ||
       approval?.id !== job.proposalConfirmationId ||
       loaded.plan.hash !== job.planVersionHash ||
@@ -147,7 +147,7 @@ export async function runGeneration(
         confirmed: true,
       });
       generated = await generateFromApprovedProposal({
-        implementationFiles: inputs.implementationFiles,
+        implementationFiles: inputs.implementation.files,
         projectRoot: loaded.root,
         name: loaded.proposal.name,
         stateNamespace: namespace,
@@ -200,7 +200,7 @@ export async function runGeneration(
         JSON.stringify(generated.generated.inventory),
         JSON.stringify(authoringPlan),
         dependencies.clock.now(),
-        JSON.stringify(inputs.implementationFiles),
+        JSON.stringify(inputs.implementation.files),
       ],
     );
     if (mappedBuild)

@@ -1,7 +1,6 @@
 import {
   canonicalHash,
   prepareCheckerFiles,
-  checkPackageImplementation,
   type WorkingDossierEdit,
   type WorkflowMapContract,
 } from "@realityjunky/badger";
@@ -9,7 +8,10 @@ import { recordAudit, type WriteContext } from "./audit.js";
 import type { Queryable } from "./database/database.js";
 import type { ServiceDependencies } from "./dependencies.js";
 import { RequestError } from "./http/errors.js";
-import { buildImplementationFiles } from "./packages.js";
+import {
+  readImplementation,
+  saveMappedFiles,
+} from "./working-implementation.js";
 import { readPublishedPackage } from "./publications.js";
 import type { WorkflowVersion } from "./workflows.js";
 
@@ -40,10 +42,10 @@ export async function saveInitialImplementation(
       "A package already exists. Use an assigned implementation job to change its files.",
     );
 
-  const previous = await buildImplementationFiles(tx, version.id);
-  let base = previous;
+  const previous = await readImplementation(tx, version.id);
+  let base = previous.files;
   if (fromPublication) {
-    if (previous.length || !version.inheritedFromVersionId)
+    if (previous.files.length || !version.inheritedFromVersionId)
       throw new RequestError(
         409,
         "A published base requires a successor with an empty working implementation.",
@@ -77,46 +79,31 @@ export async function saveInitialImplementation(
 
   const nodes = Object.values(contract.nodes);
   let files;
-  let inventory;
   try {
     files = prepareCheckerFiles(nodes, base, changes);
-    inventory = checkPackageImplementation(nodes, files).inventory;
   } catch (error) {
     throw new RequestError(
       400,
       error instanceof Error ? error.message : String(error),
     );
   }
-  if (canonicalHash(previous) === canonicalHash(files))
-    throw new RequestError(400, "The implementation edit has no changes.");
-
-  const original = new Map(previous.map((file) => [file.path, file.content]));
-  const next = new Map(files.map((file) => [file.path, file.content]));
-  for (const path of original.keys())
-    if (!next.has(path))
-      await tx.query(
-        "delete from package_implementation_files where workflow_version_id=$1 and path=$2",
-        [version.id, path],
-      );
-  for (const { path, sha256 } of inventory) {
-    if (original.get(path) === next.get(path)) continue;
-    await tx.query(
-      `insert into package_implementation_files (workflow_version_id,path,content,hash,map_revision)
-       values($1,$2,$3,$4,$5) on conflict(workflow_version_id,path) do update
-       set content=excluded.content,hash=excluded.hash,map_revision=excluded.map_revision,job_id=null`,
-      [version.id, path, next.get(path), sha256, revision],
-    );
-  }
-  const saved = await buildImplementationFiles(tx, version.id);
+  const saved = await saveMappedFiles(
+    tx,
+    version.id,
+    revision,
+    previous.files,
+    files,
+  );
+  const previousHash = previous.hash;
   await recordAudit(tx, deps, {
     actor: context,
     channel: context.channel,
     action: "working_implementation.saved",
     target: { type: "workflow_version", id: version.id },
-    before: previous.length
-      ? { revision: revision - 1, hash: canonicalHash(previous) }
+    before: previousHash
+      ? { revision: revision - 1, hash: previousHash }
       : null,
-    after: { revision, hash: canonicalHash(saved) },
+    after: { revision, hash: canonicalHash(saved.files) },
     reason: fromPublication
       ? "Prepared implementation from publication " +
         fromPublication.id +

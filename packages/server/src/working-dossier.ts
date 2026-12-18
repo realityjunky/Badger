@@ -1,5 +1,5 @@
 import { findingConversation, mapChatAnswers } from "./finding-questions.js";
-import { buildImplementationFiles } from "./packages.js";
+import { readImplementation } from "./working-implementation.js";
 import { saveInitialImplementation } from "./mapped-implementation.js";
 import {
   applyWorkingDossierEdit,
@@ -289,7 +289,7 @@ export async function readWorkingDossier(
   let implementation: WorkingDossierView["implementation"];
   let problems: string[] = [];
   if (content.contract) {
-    const files = await buildImplementationFiles(tx, version.id);
+    const { files } = await readImplementation(tx, version.id);
     try {
       const checked = checkPackageImplementation(
         Object.values(content.contract.nodes),

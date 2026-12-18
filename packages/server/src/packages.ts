@@ -19,6 +19,7 @@ import {
 import { listWorkflowJobs, workspaceLocation } from "./workflow-source.js";
 import { RequestError } from "./http/errors.js";
 import { toIsoString } from "./util.js";
+import { readImplementation } from "./working-implementation.js";
 
 export interface PackageRow {
   implementation_files: import("@realityjunky/badger").PackageImplementationFile[];
@@ -71,30 +72,8 @@ export async function generationInputs(
     state.plan_version_hash === loaded.plan.hash &&
     state.proposal_hash === loaded.proposal.proposalHash &&
     approval?.id === state.proposal_confirmation_id;
-  const implementationFiles = await buildImplementationFiles(tx, versionId);
-  const implementationHash = implementationFiles.length
-    ? canonicalHash(implementationFiles)
-    : undefined;
-  return {
-    loaded,
-    state,
-    approval,
-    current,
-    implementationFiles,
-    implementationHash,
-  };
-}
-
-export async function buildImplementationFiles(
-  tx: Queryable,
-  versionId: string,
-) {
-  return (
-    await tx.query<{ path: string; content: string }>(
-      "select path,content from package_implementation_files where workflow_version_id=$1 order by path",
-      [versionId],
-    )
-  ).rows;
+  const implementation = await readImplementation(tx, versionId);
+  return { loaded, state, approval, current, implementation };
 }
 
 export async function generationGateState(
@@ -103,7 +82,7 @@ export async function generationGateState(
   versionId: string,
   personId: string,
 ): Promise<GateState> {
-  const { loaded, state, current, implementationHash } = await generationInputs(
+  const { loaded, state, current, implementation } = await generationInputs(
     tx,
     config,
     versionId,
@@ -126,7 +105,7 @@ export async function generationGateState(
       gate: "generation",
       workflowVersionId: versionId,
       boundHashes: {
-        ...(implementationHash && { implementation: implementationHash }),
+        ...implementation.boundHashes,
         proposal: loaded?.proposal.proposalHash ?? canonicalHash(null),
         plan: loaded?.plan.hash ?? canonicalHash(null),
         creatorState: state?.hash ?? canonicalHash(null),
@@ -224,7 +203,7 @@ export async function enqueueGeneration(
       );
     return replay;
   }
-  const { loaded, state, current, approval, implementationHash } =
+  const { loaded, state, current, approval, implementation } =
     await generationInputs(tx, config, versionId, context.personId);
   const confirmation = (
     await readGateConfirmations(tx, versionId, "generation")
@@ -241,7 +220,7 @@ export async function enqueueGeneration(
     !approval ||
     state.hash !== input.stateHash ||
     !confirmation ||
-    confirmation.boundHashes.implementation !== implementationHash ||
+    confirmation.boundHashes.implementation !== implementation.hash ||
     confirmation.boundHashes.creatorState !== state.hash ||
     confirmation.boundHashes.proposal !== state.proposal_hash
   )

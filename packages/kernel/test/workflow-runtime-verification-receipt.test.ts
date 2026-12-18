@@ -1217,6 +1217,47 @@ describe("Workflow Verification Receipt contract", () => {
       return { value, state, packageRoot: generated.packageRoot };
     }
 
+    it("shares the checker deadline across outcomes even when progress consumes it", async () => {
+      const { withCertificationContext, checkerTimeRemaining } =
+        await import("../src/eval/sandbox.js");
+      const { value, packageRoot } = await assembleChecker(approvalModule);
+      const generatedPackageHash = await hashDirectory(packageRoot);
+      const remaining: number[] = [];
+      const result = await withCertificationContext(
+        {
+          tempDirectory: path.join(root, "checker-window"),
+          timeLimitMilliseconds: 5000,
+          childTimeLimitMilliseconds: 500,
+          checkerTimeLimitMilliseconds: 250,
+          checkerBudgetMilliseconds: 60,
+          memoryLimitBytes: 512 * 1024 * 1024,
+          outputLimitBytes: 4 * 1024 * 1024,
+        },
+        async () => {
+          remaining.push(checkerTimeRemaining());
+          if (remaining.length === 1)
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        },
+        () =>
+          certifyWorkflowExecution({
+            protocol: value,
+            packageRoot,
+            generatedPackageHash,
+          }),
+      );
+      expect(remaining).toHaveLength(2);
+      expect(remaining[1]).toBeLessThanOrEqual(0);
+      expect(result.evidence.status).toBe("failed");
+      expect(result.evidence.observations).toEqual([]);
+      expect(result.blockers).toEqual(
+        ["accept", "skip"].map((outcome) =>
+          expect.stringContaining(
+            `outcome ${outcome} failed workflow execution: Evaluation exceeded its total time limit`,
+          ),
+        ),
+      );
+    });
+
     it("observes each committed checker outcome before a human Decision without exposing its evidence at the gate", async () => {
       const { value, packageRoot } = await assembleChecker(
         approvalModule,

@@ -897,6 +897,39 @@ it("checks all bindings before confirmation and lets only the Engineer supply th
   expect((await call(base + "/package")).package.status).toBe("current");
 }, 60000);
 
+it("omits the build binding after the last working file is removed", async () => {
+  const { base, edit } = await mappedFixture();
+  const map = base + "/working-dossier";
+  const gate = base + "/gates/workflow-build";
+  await call(map, "PATCH", {
+    ...checkedReport(edit),
+    implementation: { changes: [checker] },
+  });
+  await call(map, "PATCH", {
+    revision: 1,
+    pinsHash: edit.pinsHash,
+    editId: "remove-checker",
+    implementation: {
+      changes: [
+        {
+          path: checker.path,
+          previousHash: digest(checker.content),
+          content: null,
+        },
+      ],
+    },
+  });
+  expect((await call(map + "/job")).implementation).toEqual([]);
+  await call(map, "PATCH", { ...edit, revision: 2, editId: "remove-binding" });
+  const { preview } = await call(gate + "/preview", "POST", {});
+  expect(preview.boundHashes).not.toHaveProperty("implementation");
+  await call(gate + "/commit", "POST", {
+    requestId: "build-without-checker",
+    confirmationHash: preview.confirmationHash,
+  });
+  expect((await service.worker().runOnce())?.status).toBe("succeeded");
+});
+
 async function startMappedWriter(withChecker = false) {
   const { base, workflow, fields, edit, evidence } = await mappedFixture();
   await call(
@@ -905,7 +938,7 @@ async function startMappedWriter(withChecker = false) {
     withChecker
       ? {
           ...checkedReport(edit),
-          implementation: { changes: [checker, helper] },
+          implementation: { changes: [helper, checker] },
         }
       : edit,
   );
@@ -1456,6 +1489,7 @@ async function runMappedBuild(
     | "finish the writer"
     | "ask a question"
     | "edit files"
+    | "replace checker"
     | "use chat answer"
     | "revise pause points",
 ) {
@@ -1470,7 +1504,10 @@ async function runMappedBuild(
     api,
     secret,
     ...writer
-  } = await startMappedWriter(action === "finish the writer");
+  } = await startMappedWriter(
+    action === "finish the writer" || action === "replace checker",
+  );
+  const editingFiles = action === "edit files" || action === "replace checker";
   {
     const { path, job, bundle, result } = writer;
     let { claim } = writer;
@@ -1497,30 +1534,29 @@ async function runMappedBuild(
         );
       }
       const problem = "Who can authorize recording the report?";
-      const finding =
-        action === "edit files"
-          ? {
-              severity: "important",
-              problem,
-              disposition: {
-                route: "implementation",
-                subject: "Generate a report",
-                target: "implementation/report.mjs",
-                authority: "The source report",
-                acceptance: "Reports contain a title.",
-              },
-            }
-          : {
-              severity: "important",
-              problem,
-              disposition: {
-                route: "question",
-                subject: "Recording authority",
-                target: "/topics/guardrails",
-                authority: "Report owner",
-                acceptance: problem,
-              },
-            };
+      const finding = editingFiles
+        ? {
+            severity: "important",
+            problem,
+            disposition: {
+              route: "implementation",
+              subject: "Generate a report",
+              target: "implementation/report.mjs",
+              authority: "The source report",
+              acceptance: "Reports contain a title.",
+            },
+          }
+        : {
+            severity: "important",
+            problem,
+            disposition: {
+              route: "question",
+              subject: "Recording authority",
+              target: "/topics/guardrails",
+              authority: "Report owner",
+              acceptance: problem,
+            },
+          };
       const { job: blocked } = await api(
         path + "/submit",
         "POST",
@@ -1554,7 +1590,7 @@ async function runMappedBuild(
           finding: { problem },
         },
       ]);
-      if (action === "edit files") {
+      if (editingFiles) {
         claim = await api(
           path + "/claim",
           "POST",
@@ -1600,30 +1636,51 @@ async function runMappedBuild(
           leaseId: childClaim.job.lease.id,
           contextHash: childClaim.job.contextHash,
         };
-        const text = "export function title(){return 'Report'}\n";
-        const { assessment: saved } = await api(
-          childPath + "/submit",
-          "POST",
-          {
-            ...lease,
-            keepClaim: true,
-            result: {
-              implementation: {
-                summary: "Return a title.",
-                changes: [
-                  {
-                    path: "implementation/report.mjs",
-                    previousHash: null,
-                    content: text,
-                  },
-                ],
-                tests: "Checked the title.",
+        const replacing = action === "replace checker";
+        const text =
+          (replacing ? checker.content : "") +
+          "export function title(){return 'Report'}\n";
+        const patch = (previousHash: string | null, status = 200) =>
+          api(
+            childPath + "/submit",
+            "POST",
+            {
+              ...lease,
+              keepClaim: true,
+              result: {
+                implementation: {
+                  summary: "Return a title.",
+                  changes: [
+                    { path: checker.path, previousHash, content: text },
+                  ],
+                  tests: "Checked the title.",
+                },
               },
             },
-          },
-          engineer,
-          200,
-          secret,
+            engineer,
+            status,
+            secret,
+          );
+        const binding = (content: string) =>
+          digest(
+            JSON.stringify([
+              { content, path: checker.path },
+              { content: helper.content, path: helper.path },
+            ]),
+          );
+        if (replacing) {
+          const rejected = await patch(null, 409);
+          expect(rejected.error.message).toContain("dispatched file");
+          expect((await call(base + "/package")).package.status).toBe(
+            "current",
+          );
+          const { preview } = await call(gate + "/preview", "POST", {});
+          expect(preview.boundHashes.implementation).toBe(
+            binding(checker.content),
+          );
+        }
+        const { assessment: saved } = await patch(
+          replacing ? digest(checker.content) : null,
         );
         const save = {
           ...lease,
@@ -1665,7 +1722,50 @@ async function runMappedBuild(
         expect((await call(base + "/package")).package.status).toBe(
           "invalidated",
         );
+        if (replacing) {
+          const blocked = await call(
+            gate + "/preview",
+            "POST",
+            {},
+            engineer,
+            409,
+          );
+          expect(blocked.error.message).toContain("differs from approved");
+          const map = base + "/working-dossier";
+          const denied = await call(
+            map,
+            "PATCH",
+            {
+              revision: 1,
+              editId: "cannot-restore",
+              pinsHash: edit.pinsHash,
+              implementation: {
+                changes: [{ ...checker, previousHash: digest(text) }],
+              },
+            },
+            engineer,
+            409,
+          );
+          expect(denied.error.message).toContain("assigned implementation job");
+          const updated = checkedReport(edit);
+          updated.contract.nodes.report.guardrails[0]!.verification.localChecker.sha256 =
+            digest(text);
+          await call(map, "PATCH", {
+            ...updated,
+            revision: 1,
+            editId: "pin-replacement",
+          });
+          await call(
+            gate + "/commit",
+            "POST",
+            { ...submit, requestId: "stale-original" },
+            engineer,
+            409,
+          );
+        }
         const next = await call(gate + "/preview", "POST", {});
+        if (replacing)
+          expect(next.preview.boundHashes.implementation).toBe(binding(text));
         await call(gate + "/commit", "POST", {
           confirmationHash: next.preview.confirmationHash,
           requestId: "build-edited",
@@ -1677,6 +1777,15 @@ async function runMappedBuild(
             sha256: createHash("sha256").update(text).digest("hex"),
           }),
         );
+        if (replacing) {
+          expect((await call(base + "/package")).package.files).toContainEqual(
+            expect.objectContaining({
+              path: helper.path,
+              sha256: digest(helper.content),
+            }),
+          );
+          return;
+        }
         const nextWriter = (await call(base + "/package/authoring")).jobs.find(
           (item: { laneId: string; status: string }) =>
             item.laneId === "workflow-entry" && item.status === "queued",
@@ -2553,6 +2662,11 @@ async function runMappedBuild(
 it(
   "binds a verbatim chat answer to a map decision and detects a correction",
   () => runMappedBuild("use chat answer"),
+  60000,
+);
+it(
+  "replaces a mapped checker through an assignment and rebuilds only after repinning",
+  () => runMappedBuild("replace checker"),
   60000,
 );
 it(

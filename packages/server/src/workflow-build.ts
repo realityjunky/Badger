@@ -12,7 +12,7 @@ import type { ServiceDependencies } from "./dependencies.js";
 import { dossierGateState, storeApprovedWorkingDossier } from "./dossier.js";
 import { gatePreview, type GateConfirmation, type GateState } from "./gates.js";
 import { readPlanHead, storePlan } from "./plans.js";
-import { buildImplementationFiles } from "./packages.js";
+import { readImplementation } from "./working-implementation.js";
 import {
   proposalForPlan,
   publicKernelMessage,
@@ -32,7 +32,7 @@ export async function workflowBuildPreview(
   const findings: GateState["findings"] = [...evidence.findings];
   const dossier = evidence.composition?.snapshot.dossier;
   const basis = dossier?.workingDossier;
-  const files = await buildImplementationFiles(tx, versionId);
+  const implementation = await readImplementation(tx, versionId);
   const records = [...evidence.preview.records];
   let composition: PlanComposition | undefined;
   let proposalHash: string | undefined;
@@ -99,7 +99,7 @@ export async function workflowBuildPreview(
           if (!findings.length) {
             const { inventory, problems } = checkPackageImplementation(
               loaded.proposal.workflow,
-              files,
+              implementation.files,
             );
             if (problems.length)
               reject(
@@ -135,7 +135,7 @@ export async function workflowBuildPreview(
       proposal: proposalHash ?? canonicalHash(null),
       creatorState:
         (await readKernelState(tx, versionId))?.hash ?? canonicalHash(null),
-      ...(files.length && { implementation: canonicalHash(files) }),
+      ...implementation.boundHashes,
     },
     records,
     effects: [

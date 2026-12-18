@@ -42,6 +42,10 @@ import {
 import { draftingContext } from "./drafting/context.js";
 import type { DraftResult } from "./drafting/schema.js";
 import { readPackage } from "./packages.js";
+import {
+  applyAssignedChanges,
+  readImplementation,
+} from "./working-implementation.js";
 import { readPlanHead } from "./plans.js";
 import { readVersion } from "./skills/library.js";
 import { applyFileChanges } from "./skills/version-edit.js";
@@ -230,13 +234,12 @@ export async function indexFindingReports(tx: Queryable, versionId: string) {
     }
   }
 }
-async function packageInputs(tx: Queryable, versionId: string) {
-  const files = (
-    await tx.query<{ path: string; content: string; hash: string }>(
-      "select path,content,hash from package_implementation_files where workflow_version_id=$1 order by path",
-      [versionId],
-    )
-  ).rows;
+async function packageInputs(
+  tx: Queryable,
+  versionId: string,
+  saved?: FindingWorkContext["packageFiles"],
+) {
+  const files = saved ?? (await readImplementation(tx, versionId)).indexedFiles;
   const pkg = await readPackage(tx, versionId);
   const pins = (
     await tx.query<{
@@ -2058,37 +2061,13 @@ export async function writeWorkingFiles(
       "Choose a package implementation job with a saved file change.",
     );
   validateFindingResult(job, result);
-  const inputs = await packageInputs(tx, version);
-  for (const change of result.implementation.changes) {
-    const existing = inputs.files.find(
-      (f) => f.path.toLowerCase() === change.path.toLowerCase(),
-    );
-    if (
-      (existing?.hash ?? null) !== change.previousHash ||
-      (existing && existing.path !== change.path)
-    )
-      throw new RequestError(
-        409,
-        "The package file changed. Dispatch a fresh implementation job.",
-      );
-    if (change.content === null)
-      await tx.query(
-        "delete from package_implementation_files where workflow_version_id=$1 and path=$2",
-        [version, change.path],
-      );
-    else
-      await tx.query(
-        "insert into package_implementation_files (workflow_version_id,path,content,hash,job_id) values($1,$2,$3,$4,$5) on conflict(workflow_version_id,path) do update set content=excluded.content,hash=excluded.hash,job_id=excluded.job_id,map_revision=null",
-        [version, change.path, change.content, digest(change.content), job.id],
-      );
-  }
+  const saved = await applyAssignedChanges(
+    tx,
+    job,
+    result.implementation.changes,
+  );
   await invalidateGeneratedPackage(tx, deps, actor, version, reason);
-  const after = await packageInputs(tx, version);
-  try {
-    validatePackageImplementationFiles(after.files);
-  } catch (error) {
-    throw new RequestError(409, String(error));
-  }
+  const after = await packageInputs(tx, version, saved.indexedFiles);
   const targets = (
     await tx.query<FindingRow>(
       "select * from authoring_findings where workflow_version_id=$1 and id=any($2::text[])",
