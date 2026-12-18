@@ -255,5 +255,7 @@ on, because npm runs workspace scripts in that order; the kernel in
   artifacts and the release gate.
 - [`docs/badger-workflow-manual.html`](docs/badger-workflow-manual.html): the
   bilingual workflow manual.
+- [Architecture history](docs/badger-architecture-history.html) records changes, their
+  rationale, and the regression tests that cover them.
 - [`docs/adr/`](docs/adr/): architecture decisions.
 - [`GLOSSARY.md`](GLOSSARY.md): the domain language.
