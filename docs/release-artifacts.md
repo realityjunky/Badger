@@ -490,7 +490,16 @@ The `badger-create` reference set is:
 - `reference/eval-provider.md` describes package review, server and CLI evaluation, certification, and human publication approval.
 - `reference/package-inventory.example.json` — safe relative-path ownership example.
 
-For standalone discovery, `badger-workflow-questionnaire` includes
+Before authoring, `badger-workflow-questionnaire` can review a family of
+raw Skills without a Workflow version or local Creator state.
+[Source preparation](../packages/kernel/assets/skills/badger-workflow-questionnaire/reference/source-preparation.md)
+covers revision comparison and the optional `scripts/review-sources.mjs`
+summary of `source-check` results.
+[Behavior review](../packages/kernel/assets/skills/badger-workflow-questionnaire/reference/behavior-review.md)
+traces each route to the evidence its consumers need. Preparation leaves
+source adoption, design decisions and release approvals with their owners.
+
+For standalone discovery, the questionnaire includes
 `reference/semantic-dossier.md`, which defines the version 2 dossier envelope,
 ledger, `interfaces` topic, deferrals and fact provenance.
 

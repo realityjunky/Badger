@@ -146,6 +146,22 @@ describe("Badger release artifacts", () => {
     expect(manual).not.toContain("skill-preferences.yaml");
   });
 
+  it("ships the questionnaire's local preparation and authoring resources", async () => {
+    const root = "packages/kernel/assets/skills/badger-workflow-questionnaire";
+    for (const file of [
+      "SKILL.md",
+      "reference/source-preparation.md",
+      "reference/behavior-review.md",
+      "reference/semantic-dossier.md",
+    ]) {
+      const prose = await readText(path.join(root, file));
+      await expectLocalLinksToResolve(
+        path.join(root, path.dirname(file)),
+        [...prose.matchAll(/\]\(([^)]+)\)/gu)].map((match) => match[1]),
+      );
+    }
+  });
+
   it("documents the approved-proposal binding in the packaged contract", async () => {
     const creator = await readText(
       "packages/kernel/assets/skills/badger-create/SKILL.md",
