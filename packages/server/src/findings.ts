@@ -1,3 +1,4 @@
+import { records } from "./records.js";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import {
@@ -705,6 +706,40 @@ async function event(
     JSON.stringify(payload),
     deps.clock.now(),
   ]);
+  const transaction = records(tx, deps);
+  const finding = (
+    await tx.query<{ workflow_version_id: string; revision: number }>(
+      "select workflow_version_id,revision from authoring_findings where id=$1",
+      [id],
+    )
+  ).rows[0]!;
+  await transaction.audit({
+    actor,
+    channel: actor.channel,
+    agentHost: actor.agentHost,
+    action: `finding.${kind}`,
+    target: { type: "authoring-finding", id },
+    before: null,
+    after: {
+      revision: finding.revision,
+      hash: canonicalHash({ eventId, kind, payload }),
+    },
+    reason: null,
+    requestId: actor.requestId,
+  });
+  await tx.query(
+    `update inbox_items set state='done',revision=revision+1,updated_at=$2
+    where kind='finding-updated' and state<>'done' and event_id in
+    (select id from finding_events where finding_id=$1)`,
+    [id, deps.clock.now()],
+  );
+  await transaction.notifyRoles(
+    finding.workflow_version_id,
+    "package",
+    "finding-updated",
+    eventId,
+    ["Engineer"],
+  );
   return eventId;
 }
 function ids(value: unknown, maximum = 100): string[] {

@@ -138,8 +138,10 @@ reopened** (`question-reopened`) means a handled question needs attention again;
 **Draft submitted** (`job-submitted`) means an Agent draft awaits acceptance;
 **Evaluation finished** (`evaluation-finished`) means an evaluation report is
 ready; and **Script effect review** (`script-effect-review`) means the uploader
-must review a Skill script's possible effects. Choose **Badger inbox only** to
-keep that event in Badger without a WeCom post.
+must review a Skill script's possible effects. **Authoring finding updated**
+(`finding-updated`) and **Package published** (`package-published`) inform
+the Engineer without adding a pending gate or reminder. Choose **Badger
+inbox only** to keep an event in Badger without a WeCom post.
 
 Robots never grant workflow access and cannot approve, publish, answer, or
 change Badger records. Those actions still require the same signed-in person,
@@ -213,6 +215,12 @@ Queued posts recheck current workflow and assignment capabilities before
 delivery. Completed items, revoked recipients, and mention opt-outs are removed;
 an empty post is cancelled. Legacy inbox items retain no inferred requester,
 so only Workflow owners and Administrators can remind pre-upgrade items.
+
+The [transactional outbox](../../docs/adr/0073-transactional-records-and-notifications.md)
+groups inbox entries by the committed action. Earlier routed actions on the
+same robot finish or exhaust their retries before later ones can post.
+Retries carry the same delivery key. WeCom can repeat a post when the
+acknowledgement is lost. The worker records only one accepted outcome.
 
 The worker role runs notification delivery alongside source checks; local
 single-user mode embeds both. It reads `HTTPS_PROXY` / `https_proxy`,
@@ -1062,6 +1070,12 @@ commit the transition even when the attempted write returns a conflict.
 | `POST /:id/reject-preview`      | Preview `{revision, reason}`.                                                                                                                                                       |
 | `POST /:id/accept` or `/reject` | Repeat the preview's decision with `confirmed: true`, `confirmationHash`, and a client `requestId`, as a signed-in person.                                                          |
 
+On creation, an optional `requestId` of up to 200 characters identifies one
+request per person and Workflow version. Retry the same target to read
+that job's current state. Changing the target or reusing a deleted draft's
+key returns 409. Omit the key to request independent drafts. A decision
+still requires its own request ID and a signed-in person's confirmation.
+
 Claim leases last 30 minutes. MCP renews active claims every five minutes and
 releases them on disconnect. Ordinary reads expose claim ownership and expiry
 without the lease identifier. Finishing, releasing or expiring a claim with
@@ -1413,6 +1427,17 @@ and queues a new source-check job. `GET` on the version, or on its
 `pins`, `source-check`, and `jobs` paths, returns the pins, the latest check,
 and the job history, with each job's requester, timing, status, and outcome.
 Personal access tokens read these paths but cannot pin.
+
+The [Job Contract](../../docs/adr/0072-durable-collaboration-jobs.md)
+appears under `contract` on workflow jobs, drafting jobs and the Delivery
+log. It includes the schema revision, idempotency key, input and result
+hashes, current attempt, retry policy and public lease evidence. Match
+the job ID and hashes against the Activity log when investigating a retry.
+Workflow workers retry unexpected failures after one and two seconds at
+the next eligible poll. A third lost lease or failure ends the job.
+An unsuccessful domain check retains its outcome. Before restoring a
+backup, stop old workers and restore the database and matching file tree
+together. Keep the clocks on all participating hosts synchronized.
 
 The worker claims jobs with row locks and a lease it renews while it works,
 and runs one job at a time per workflow version. A lapsed lease lets another

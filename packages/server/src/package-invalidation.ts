@@ -1,3 +1,4 @@
+import { cancelWorkflowJobs } from "./workflow-jobs.js";
 import type { AuditWriteContext } from "./audit.js";
 import { recordAudit } from "./audit.js";
 import type { Queryable } from "./database/database.js";
@@ -17,24 +18,7 @@ export async function invalidatePackage(
     "Engineer",
   ]);
   await invalidateGeneratedPackage(tx, deps, context, versionId, reason);
-  const cancelled = await tx.query<{ id: string; revision: number }>(
-    `update workflow_jobs set status = 'cancelled', error = $3, finished_at = $2,
-      lease_until = null, revision = revision + 1
-      where workflow_version_id = $1 and kind = 'generate' and status in ('queued','running')
-      returning id, revision`,
-    [versionId, deps.clock.now(), reason],
-  );
-  for (const job of cancelled.rows)
-    await recordAudit(tx, deps, {
-      actor: context,
-      channel: context.channel,
-      action: "workflow_generation.cancelled",
-      target: { type: "workflow_job", id: job.id },
-      before: { revision: job.revision - 1, hash: null },
-      after: { revision: job.revision, hash: null },
-      reason,
-      requestId: context.requestId,
-    });
+  await cancelWorkflowJobs(tx, deps, context, versionId, "generate", reason);
 }
 
 /** Generation supersedes its old package while retaining its own confirmation. */
@@ -55,8 +39,13 @@ export async function invalidateGeneratedPackage(
       where workflow_version_id = $1 and invalidated_at is null returning id`,
     [versionId, deps.clock.now(), reason],
   );
-  const cancelledDrafts = await tx.query<{ id: string; revision: number }>(
-    `update drafting_jobs set status='cancelled', revision=revision+1, lease_id=null, lease_person_id=null, lease_token_id=null, lease_agent_host=null, lease_until=null, lease_kind=null, lease_activity_at=null, updated_at=$2 where workflow_version_id=$1 and kind in ('authoring-lane','review-vote') and status in ('queued','claimed','submitted') and id not in (select job_id from accepted_authoring_outputs) returning id,revision`,
+  const cancelledDrafts = await tx.query<{
+    id: string;
+    revision: number;
+    input_hash: string;
+    saved_hash: string | null;
+  }>(
+    `update drafting_jobs set status='cancelled', revision=revision+1, lease_id=null, lease_person_id=null, lease_token_id=null, lease_agent_host=null, lease_until=null, lease_kind=null, lease_activity_at=null, updated_at=$2 where workflow_version_id=$1 and kind in ('authoring-lane','review-vote') and status in ('queued','claimed','submitted') and id not in (select job_id from accepted_authoring_outputs) returning id,revision,input_hash,coalesce(review_hash,result_hash) as saved_hash`,
     [versionId, deps.clock.now()],
   );
   for (const job of cancelledDrafts.rows) {
@@ -69,8 +58,8 @@ export async function invalidateGeneratedPackage(
       channel: context.channel,
       action: "drafting-job.cancelled",
       target: { type: "drafting-job", id: job.id },
-      before: { revision: job.revision - 1, hash: null },
-      after: { revision: job.revision, hash: null },
+      before: { revision: job.revision - 1, hash: job.input_hash },
+      after: { revision: job.revision, hash: job.saved_hash },
       reason,
       requestId: context.requestId,
     });
@@ -95,20 +84,5 @@ export async function invalidateEvaluations(
   versionId: string,
   reason: string,
 ) {
-  const cancelled = await tx.query<{ id: string; revision: number }>(
-    `update workflow_jobs set status='cancelled',error=$3,finished_at=$2,lease_until=null,revision=revision+1
-      where workflow_version_id=$1 and kind='evaluate' and status in ('queued','running') returning id,revision`,
-    [versionId, deps.clock.now(), reason],
-  );
-  for (const job of cancelled.rows)
-    await recordAudit(tx, deps, {
-      actor: context,
-      channel: context.channel,
-      action: "workflow_evaluation.cancelled",
-      target: { type: "workflow_job", id: job.id },
-      before: { revision: job.revision - 1, hash: null },
-      after: { revision: job.revision, hash: null },
-      reason,
-      requestId: context.requestId,
-    });
+  await cancelWorkflowJobs(tx, deps, context, versionId, "evaluate", reason);
 }

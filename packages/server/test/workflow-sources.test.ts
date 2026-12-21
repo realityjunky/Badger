@@ -1329,6 +1329,83 @@ describe("workflow Skill pins and source checks", () => {
     expect(body.sourceCheck).toMatchObject({ status: "passed" });
   });
 
+  it("rejects an expired claim before takeover, even when the replacement reuses the worker name", async () => {
+    const { skill, hash, base } = await setup();
+    await write("POST", `${base}/pins`, engineer, { skillId: skill.id, hash });
+    const worker = service.worker("same-name", { leaseMilliseconds: 100 });
+    const first = (await worker.claim())!;
+    expect(first.contract).toMatchObject({
+      state: "running",
+      attempt: 1,
+      schemaRevision: 1,
+      inputHash: expect.stringMatching(/^[0-9a-f]{64}$/u),
+    });
+    service.clock.advance(100);
+    expect((await worker.process(first)).contract.resultHash).toBeNull();
+    expect((await view(base, { as: engineer })).sourceCheck?.status).toBe(
+      "running",
+    );
+    const restarted = service.worker("same-name");
+    const second = (await restarted.claim())!;
+    expect(second.contract.attempt).toBe(2);
+    expect((await worker.process(first)).status).toBe("running");
+    const done = await restarted.process(second);
+    expect(done.contract).toMatchObject({
+      state: "succeeded",
+      idempotencyKey: first.contract.idempotencyKey,
+      inputHash: first.contract.inputHash,
+      resultHash: expect.stringMatching(/^[0-9a-f]{64}$/u),
+    });
+    expect(await restarted.process(second)).toEqual(done);
+    const response = await service.request(
+      `/api/v1/audit-events?targetId=${first.id}&action=job.succeeded`,
+      { as: admin },
+    );
+    expect(await response.json()).toMatchObject({
+      events: [
+        {
+          before: { hash: first.contract.inputHash },
+          after: { hash: done.contract.resultHash },
+        },
+      ],
+    });
+  });
+
+  it("backs off rolled-back attempts, then terminates a lost last attempt without blocking the queue", async () => {
+    const { skill, hash, base } = await setup();
+    await write("POST", `${base}/pins`, engineer, { skillId: skill.id, hash });
+    const worker = service.worker();
+    for (const delay of [1000, 2000]) {
+      const now = service.clock.now();
+      service.failNextTransaction("40001", "job");
+      expect(await worker.runOnce()).toMatchObject({
+        status: "queued",
+        retryAt: new Date(now.getTime() + delay).toISOString(),
+      });
+      service.clock.advance(delay - 1);
+      expect(await worker.claim()).toBeNull();
+      service.clock.advance(1);
+    }
+    const abandoned = (await worker.claim())!;
+    expect(abandoned.contract.attempt).toBe(3);
+    service.clock.advance(60_000);
+    const failed = await worker.runOnce();
+    expect(failed).toMatchObject({
+      status: "failed",
+      contract: { attempt: 3, resultHash: expect.any(String) },
+    });
+    expect(await worker.process(abandoned)).toEqual(failed);
+    expect(await worker.runOnce()).toBeNull();
+    const state = await view(base, { as: engineer });
+    expect(state.sourceCheck?.status).toBe("failed");
+    const inbox = await service.request("/api/v1/me/inbox", { as: engineer });
+    expect(await inbox.json()).toMatchObject({ items: [] });
+    await write("DELETE", `${base}/pins/${skill.id}`, engineer, {
+      revision: 1,
+    });
+    expect((await worker.runOnce())?.status).toBe("succeeded");
+  });
+
   it("records a failed check without showing storage paths", async () => {
     const { skill, hash, base } = await setup();
     await write("POST", `${base}/pins`, engineer, { skillId: skill.id, hash });

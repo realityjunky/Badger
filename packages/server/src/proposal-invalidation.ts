@@ -1,5 +1,6 @@
+import { cancelWorkflowJobs } from "./workflow-jobs.js";
 import { invalidatePackage } from "./package-invalidation.js";
-import { recordAudit, type WriteContext } from "./audit.js";
+import { type WriteContext } from "./audit.js";
 import type { Queryable } from "./database/database.js";
 import type { ServiceDependencies } from "./dependencies.js";
 import {
@@ -26,24 +27,7 @@ export async function invalidateProposal(
     "Engineer",
     "Workflow owner",
   ]);
-  const cancelled = await tx.query<{ id: string; revision: number }>(
-    `update workflow_jobs set status = 'cancelled', error = $3, finished_at = $2,
-    lease_until = null, revision = revision + 1
-    where workflow_version_id = $1 and kind = 'init' and status in ('queued', 'running')
-    returning id, revision`,
-    [versionId, deps.clock.now(), reason],
-  );
-  for (const job of cancelled.rows)
-    await recordAudit(tx, deps, {
-      actor: { personId: context.personId, credential: context.credential },
-      channel: context.channel,
-      action: "workflow_initialization.cancelled",
-      target: { type: "workflow_job", id: job.id },
-      before: { revision: job.revision - 1, hash: null },
-      after: { revision: job.revision, hash: null },
-      reason,
-      requestId: context.requestId,
-    });
+  await cancelWorkflowJobs(tx, deps, context, versionId, "init", reason);
 }
 
 /**

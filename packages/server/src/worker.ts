@@ -1,3 +1,4 @@
+import { pollJobs } from "./jobs.js";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { filesystemBlobStore } from "./skills/blobs.js";
@@ -52,27 +53,28 @@ export async function runSourceCheckWorker(
 ): Promise<void> {
   const logger = options.logger ?? silentLogger;
   const worker = createSourceCheckWorker(options);
-  while (!signal?.aborted) {
-    try {
+  await pollJobs(
+    signal,
+    async () => {
       const job = await worker.runOnce();
-      if (job !== null) {
-        logger.info({
-          event: "worker.job-finished",
-          job: job.id,
-          kind: job.kind,
-          workflowVersion: job.workflowVersionId,
-          status: job.status,
-        });
-        continue;
-      }
-    } catch (error) {
+      if (!job) return false;
+      logger.info({
+        event:
+          job.status === "queued" ? "worker.job-retry" : "worker.job-finished",
+        job: job.id,
+        kind: job.kind,
+        workflowVersion: job.workflowVersionId,
+        status: job.status,
+      });
+      return true;
+    },
+    () => worker.waitForWork(signal),
+    () =>
       logger.error({
         event: "worker.error",
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-    await worker.waitForWork(signal);
-  }
+        error: "Workflow job processing failed. Retrying.",
+      }),
+  );
 }
 
 /** Notification delivery runs independently of source checks and never holds a gate open. */
@@ -95,22 +97,21 @@ export async function runNotificationWorker(
     logger: options.logger,
   });
   try {
-    while (!signal?.aborted) {
-      try {
+    await pollJobs(
+      signal,
+      async () => {
         await channels.refresh();
         await worker.routePending();
-        while (!signal?.aborted && (await worker.runOnce()) !== null) {
-          /* Send currently eligible posts. */
-        }
-      } catch {
-        // A channel URL must never reach a logger, including through exceptions.
+        while (!signal?.aborted && (await worker.runOnce()) !== null) {}
+        return false;
+      },
+      () => setTimeout(1000, undefined, { signal }).catch(() => undefined),
+      () =>
         options.logger?.error({
           event: "worker.notifications-error",
-          error: "Notification processing failed; retrying",
-        });
-      }
-      await setTimeout(1000, undefined, { signal }).catch(() => undefined);
-    }
+          error: "Notification processing failed. Retrying.",
+        }),
+    );
   } finally {
     await channels.close();
   }

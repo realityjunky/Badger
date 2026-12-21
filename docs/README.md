@@ -25,6 +25,10 @@ overview is in [`README.md`](../README.md), the domain language is in
   authorities and records schema versions, Run reports and verification steps.
 - [Runtime Contract v1](adr/0071-runtime-contract-and-execution-compatibility.md)
   describes report negotiation, deployment policies and adapter conformance.
+- [Durable collaboration jobs](adr/0072-durable-collaboration-jobs.md)
+  describes claim recovery, cancellation, result identity and retention.
+- [Transactional records and notifications](adr/0073-transactional-records-and-notifications.md)
+  describes the inbox outbox, delivery order and retry guarantees.
 - [Public data types](public-dtos.md) lists exported names, declaration sources
   and fields for the main Run records.
 - [WorkflowRuntime certification](workflow-runtime-certification.md) defines

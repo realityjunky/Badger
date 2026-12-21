@@ -22,6 +22,8 @@ const EVENT_LABELS: Record<NotificationEvent, { en: string; zh: string }> = {
     en: "Concerns waiting for resolution",
     zh: "专家关切等待处理",
   },
+  "finding-updated": { en: "Authoring finding updated", zh: "编写问题已更新" },
+  "package-published": { en: "Package published", zh: "工作流包已发布" },
   "evaluation-finished": { en: "Evaluation finished", zh: "评估已完成" },
   "job-submitted": { en: "Drafts waiting for acceptance", zh: "草稿等待验收" },
   "gate-ready": { en: "Approval waiting", zh: "等待审批" },

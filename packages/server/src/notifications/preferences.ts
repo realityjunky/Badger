@@ -14,6 +14,8 @@ export const NOTIFICATION_EVENTS = [
   "job-submitted",
   "evaluation-finished",
   "script-effect-review",
+  "finding-updated",
+  "package-published",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 

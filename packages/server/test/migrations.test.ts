@@ -64,6 +64,79 @@ async function insertAuditEvent(
 }
 
 describe("reviewed SQL migrations", () => {
+  it("upgrades running and finished jobs without losing lease fences, results or request identity", async () => {
+    const { database } = await freshDatabase();
+    const migrations = await loadBundledMigrations();
+    await applyMigrations(
+      database,
+      migrations.filter((migration) => migration.version < "0062"),
+      clock,
+    );
+    await insertPerson(testDatabase!);
+    await database.query(
+      "insert into groups(id,name,created_at,updated_at) values('group','Research',$1,$1)",
+      [clock.now()],
+    );
+    await database.query(
+      "insert into workflows(id,group_id,name,goal,intent,locale,created_at,updated_at) values('flow','group','Example','Study','new-skill','en',$1,$1)",
+      [clock.now()],
+    );
+    await database.query(
+      "insert into workflow_versions(id,workflow_id,number,name,goal,intent,locale,stages,created_at,updated_at) values('version','flow',1,'Example','Study','new-skill','en','{}',$1,$1)",
+      [clock.now()],
+    );
+    await database.query(
+      `insert into workflow_jobs(id,kind,workflow_version_id,requester_id,status,requested_at,started_at,lease_until,worker_id,pins_hash,revision,outcome)
+      values('active','source-check','version','person-1','running',$1,$1,$2,'worker',$3,8,null),
+      ('done','source-check','version','person-1','succeeded',$1,$1,null,'old',$3,5,'{"status":"passed"}')`,
+      [clock.now(), new Date(clock.now().getTime() + 1000), "a".repeat(64)],
+    );
+    await database.query(
+      `insert into notification_deliveries(id,channel_id,robot_key,robot_label,target_ciphertext,recipients,content,status,attempts,available_at,created_at,lease_until,claim_id)
+      values('post','channel','robot','Robot','encrypted','[]','{}','sending',2,$1,$1,$2,'original')`,
+      [clock.now(), new Date(clock.now().getTime() + 1000)],
+    );
+    await applyMigrations(database, migrations, clock);
+    const hash = expect.stringMatching(/^[0-9a-f]{64}$/u);
+    expect(
+      (await database.query("select * from workflow_jobs order by id")).rows,
+    ).toMatchObject([
+      {
+        id: "active",
+        schema_revision: 1,
+        attempt: 1,
+        input_hash: hash,
+        result_hash: null,
+        worker_id: "worker",
+        revision: 8,
+      },
+      {
+        id: "done",
+        input_hash: hash,
+        result_hash: hash,
+        status: "succeeded",
+        revision: 5,
+        outcome: { status: "passed" },
+      },
+    ]);
+    expect(
+      (await database.query("select * from notification_deliveries")).rows,
+    ).toMatchObject([
+      {
+        id: "post",
+        claim_id: "original",
+        attempts: 2,
+        status: "sending",
+        input_hash: hash,
+      },
+    ]);
+    for (const statement of [
+      "update workflow_jobs set pins_hash=repeat('b',64) where id='active'",
+      "update workflow_jobs set outcome='{}' where id='done'",
+      "update notification_deliveries set robot_key='another'",
+    ])
+      await expect(database.query(statement)).rejects.toThrow(/immutable/u);
+  });
   it("preserves active Agent claims while adding bounded dashboard session ownership", async () => {
     const test = await freshDatabase();
     const migrations = await loadBundledMigrations();
@@ -104,6 +177,10 @@ describe("reviewed SQL migrations", () => {
     const { lease_kind, lease_activity_at, deleted_at, ...original } = after;
     expect(original).toEqual({
       ...before,
+      request_id: null,
+      schema_revision: 1,
+      attempt: 1,
+      heartbeat_at: lease_activity_at,
       repair_feedback: null,
       superseded_by_findings: false,
       prefix_reuse: null,
@@ -244,6 +321,10 @@ describe("reviewed SQL migrations", () => {
     } = after;
     expect(original).toEqual({
       ...before,
+      request_id: null,
+      schema_revision: 1,
+      attempt: 0,
+      heartbeat_at: null,
       repair_feedback: null,
       superseded_by_findings: false,
       prefix_reuse: null,
@@ -1437,6 +1518,8 @@ describe("reviewed SQL migrations", () => {
       "0059",
       "0060",
       "0061",
+      "0062",
+      "0063",
     ]);
 
     const state = await applyMigrations(test.database, migrations, clock);
@@ -1505,6 +1588,8 @@ describe("reviewed SQL migrations", () => {
         "0059",
         "0060",
         "0061",
+        "0062",
+        "0063",
       ],
       pending: [],
       drifted: [],
@@ -1697,6 +1782,8 @@ describe("reviewed SQL migrations", () => {
         "0059",
         "0060",
         "0061",
+        "0062",
+        "0063",
       ],
       pending: [],
       drifted: [],

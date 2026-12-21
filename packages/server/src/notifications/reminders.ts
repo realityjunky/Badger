@@ -50,7 +50,7 @@ async function waitingRows(
   const rows = (
     await tx.query<NotificationItemRow>(
       `${NOTIFICATION_ITEM_SELECT}
-    where v.workflow_id = $1 and ($2::text is null or i.kind = $2) and i.state <> 'done'
+    where v.workflow_id = $1 and i.kind not in ('finding-updated','package-published') and ($2::text is null or i.kind = $2) and i.state <> 'done'
       and (p.id is null or p.status = 'active') order by i.created_at, i.id`,
       [workflowId, item?.kind ?? null],
     )

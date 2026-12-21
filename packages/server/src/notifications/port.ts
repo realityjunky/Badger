@@ -38,5 +38,6 @@ export interface NotificationChannel {
   post(
     target: NotificationTarget,
     message: RobotMessage,
+    idempotencyKey: string,
   ): Promise<DeliveryResult>;
 }

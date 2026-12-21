@@ -1,9 +1,12 @@
+import { acceptWorkflowJob, renewWorkflowJob } from "./workflow-jobs.js";
+import { boundedFailure } from "./jobs.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import {
+  canonicalHash,
   evaluatePackage,
   certificationExecFile,
   type WorkflowMcpCertificationEvidence,
@@ -237,12 +240,7 @@ export async function runEvaluation(
   );
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   const reportPath = path.join(directory, "report.json");
-  const progress = async (phase: string) => {
-    await database.query(
-      "update workflow_jobs set progress=$4::jsonb where id=$1 and worker_id=$2 and revision=$3 and status='running'",
-      [job.id, workerId, job.revision, JSON.stringify({ phase })],
-    );
-  };
+  const progress = (phase: string) => renewWorkflowJob(options, job, phase);
   let report: EvalReport;
   try {
     const loaded = await loadAuthoring(database, config, job.workflowVersionId);
@@ -310,26 +308,7 @@ export async function runEvaluation(
   await fs.writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
   await fs.chmod(reportPath, 0o400);
   const duration = Math.round(performance.now() - started);
-  return database.transaction(async (tx) => {
-    await tx.query(
-      "select id from workflow_versions where id=$1 for no key update",
-      [job.workflowVersionId],
-    );
-    await tx.query("select id from workflow_jobs where id=$1 for update", [
-      job.id,
-    ]);
-    const current = (await listWorkflowJobs(tx, job.workflowVersionId)).find(
-      (entry) => entry.id === job.id,
-    )!;
-    if (
-      current.workerId !== workerId ||
-      !(
-        (current.status === "running" && current.revision === job.revision) ||
-        (current.status === "cancelled" &&
-          current.revision === job.revision + 1)
-      )
-    )
-      return current;
+  return acceptWorkflowJob(options, job, async (tx, finish, historical) => {
     const latest = await loadAuthoring(tx, config, job.workflowVersionId).catch(
       (error: unknown) => {
         if (error instanceof RequestError) return null;
@@ -338,10 +317,11 @@ export async function runEvaluation(
     );
     const same =
       latest !== null &&
-      current.status === "running" &&
+      !historical &&
       latest.saved.id === job.evaluationPackageId &&
       latest.saved.invalidated_at === null &&
       latest.persisted.hash === job.creatorStateHash &&
+      report.hash === job.evaluationPackageHash &&
       latest.saved.assembled_hash === report.hash &&
       (await hashDirectory(latest.state.generated!.packageRoot)) ===
         report.hash;
@@ -370,23 +350,6 @@ export async function runEvaluation(
         ? "succeeded"
         : "failed"
       : "cancelled";
-    await tx.query(
-      "update workflow_jobs set status=$2,outcome=$3::jsonb,error=$4,finished_at=$5,lease_until=null,progress=$6::jsonb,revision=revision+1 where id=$1",
-      [
-        job.id,
-        status,
-        JSON.stringify({
-          status: "evaluated",
-          blockers: report.checks
-            .filter((check) => !check.passed)
-            .map((check) => check.detail),
-          reportId,
-        }),
-        same ? null : "The package changed during evaluation",
-        deps.clock.now(),
-        JSON.stringify({ phase: "finished" }),
-      ],
-    );
     if (same)
       await tx.query(
         "update workflow_versions set stages=stages || jsonb_build_object('evaluation',$2::text),revision=revision+1,updated_at=$3 where id=$1",
@@ -396,17 +359,11 @@ export async function runEvaluation(
           deps.clock.now(),
         ],
       );
-    await tx.query(
-      "insert into inbox_items(id,person_id,workflow_version_id,gate,kind,event_id,evaluation_report_id,created_at,updated_at) values($1,$2,$3,'evaluation','evaluation-finished',$4,$4,$5,$5) on conflict do nothing",
-      [
-        deps.ids.next(),
-        job.requesterId,
-        job.workflowVersionId,
-        reportId,
-        deps.clock.now(),
-      ],
-    );
-    await recordAudit(tx, deps, {
+    await tx.notify(job.workflowVersionId, reportId, {
+      kind: "evaluation-finished",
+      personId: job.requesterId,
+    });
+    await tx.audit({
       actor: { personId: null, credential: { kind: "worker", id: workerId } },
       channel: "worker",
       action: `workflow_evaluation.${status}`,
@@ -418,8 +375,18 @@ export async function runEvaluation(
         : "Retained evaluation of a superseded package",
       requestId: job.id,
     });
-    return (await listWorkflowJobs(tx, job.workflowVersionId)).find(
-      (entry) => entry.id === job.id,
-    )!;
+    return finish(
+      status,
+      {
+        status: "evaluated",
+        blockers: report.checks
+          .filter((check) => !check.passed)
+          .slice(0, 32)
+          .map((check) => boundedFailure(check.detail)),
+        reportId,
+        reportHash: canonicalHash(report),
+      },
+      same ? null : "The package changed during evaluation",
+    );
   });
 }

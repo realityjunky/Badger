@@ -14,6 +14,8 @@ export interface InboxFilters {
   createdBefore: string | null;
 }
 export type InboxKind =
+  | "finding-updated"
+  | "package-published"
   | "gate-ready"
   | "gate-invalidated"
   | "question-assigned"
@@ -278,9 +280,9 @@ export async function listInbox(
     gate_count: number;
   }>(
     `select count(*) filter (where i.state = 'unread')::int as unread_count,
-            count(distinct (i.workflow_version_id, i.gate, i.question_id, i.concern_id)) filter (where i.state <> 'done')::int as pending_count,
+            count(distinct (i.workflow_version_id, i.gate, i.question_id, i.concern_id)) filter (where i.state <> 'done' and i.kind not in ('finding-updated','package-published'))::int as pending_count,
             count(distinct i.question_id) filter (where i.state <> 'done')::int as question_count,
-            count(distinct (i.workflow_version_id, i.gate)) filter (where i.state <> 'done' and i.question_id is null and i.concern_id is null and i.kind <> 'script-effect-review')::int as gate_count from ${FROM} where ${VISIBLE}${scopeFilter}`,
+            count(distinct (i.workflow_version_id, i.gate)) filter (where i.state <> 'done' and i.question_id is null and i.concern_id is null and i.kind not in ('script-effect-review','finding-updated','package-published'))::int as gate_count from ${FROM} where ${VISIBLE}${scopeFilter}`,
     params,
   );
   let filtered = scopeFilter;

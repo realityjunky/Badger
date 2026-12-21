@@ -23,10 +23,10 @@ import { gatePreview, type GateState } from "./gates.js";
 import { RequestError } from "./http/errors.js";
 import { toIsoString } from "./util.js";
 import type { ServiceDependencies } from "./dependencies.js";
-import { recordAudit, type WriteContext } from "./audit.js";
+import { type WriteContext } from "./audit.js";
 import type { GateConfirmation } from "./gates.js";
 import { publicKernelMessage } from "./proposals.js";
-import { notifyWorkflowRoles } from "./inbox.js";
+import type { RecordTransaction } from "./records.js";
 import { findingGate } from "./findings.js";
 
 interface ReviewRow {
@@ -279,7 +279,7 @@ export async function reviewGateState(
 
 /** Called in the gate transaction. Kernel transitions affect only cloned state. */
 export async function recordPackageSignOff(
-  tx: Queryable,
+  tx: RecordTransaction,
   config: ServiceConfig,
   deps: ServiceDependencies,
   context: WriteContext,
@@ -317,9 +317,7 @@ export async function recordPackageSignOff(
           JSON.stringify(loaded.state.review),
         ],
       );
-      await notifyWorkflowRoles(
-        tx,
-        deps,
+      await tx.notifyRoles(
         versionId,
         "publication",
         "gate-ready",
@@ -389,7 +387,15 @@ export async function recordPackageSignOff(
       ),
     );
   }
-  await recordAudit(tx, deps, {
+  if (confirmation.gate === "publication")
+    await tx.notifyRoles(
+      versionId,
+      "review-publication",
+      "package-published",
+      confirmation.id,
+      ["Engineer"],
+    );
+  await tx.audit({
     actor: context,
     channel: context.channel,
     action:

@@ -169,6 +169,14 @@ it("lets the same Workflow owner approve and publish, and exposes immutable publ
     },
     owner,
   );
+  expect(
+    (await call("/me/inbox", "GET", undefined, engineer)).items,
+  ).toContainEqual(
+    expect.objectContaining({
+      kind: "package-published",
+      href: `${base}#review-publication`,
+    }),
+  );
   const route = `/workflows/${workflow.id}/publications`;
   const list = await call(route, "GET", undefined, operator);
   expect(list.publications).toHaveLength(1);
@@ -405,7 +413,7 @@ it.each(["Workflow owner", "Administrator"])(
       requestId: "owner-author-review",
     };
     await call(`${base}/review/approve`, "POST", input, owner, 409);
-    service.failNextTransaction("40001");
+    service.failNextTransaction("40001", "outbox");
     await call(`${base}/review/approve`, "POST", input, engineer, 503);
     const before = await call(`${base}/review`);
     expect(before.reviews).toEqual([]);
@@ -440,7 +448,7 @@ it.each(["Workflow owner", "Administrator"])(
       confirmationHash: publication.confirmationHash,
       requestId: "owner-author-publication",
     };
-    service.failNextTransaction("40P01");
+    service.failNextTransaction("40P01", "outbox");
     await call(
       `${base}/review/publish`,
       "POST",

@@ -1,3 +1,12 @@
+import {
+  jobActivity,
+  leaseDeadline,
+  retryAt,
+  runLeased,
+  boundedFailure,
+  liveLease,
+} from "../jobs.js";
+import { deliveryContract, type DeliveryJob } from "./deliveries.js";
 import type { Database } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";
 import type { ServiceConfig } from "../config.js";
@@ -21,16 +30,14 @@ import { notificationMessage, recordedRecipients } from "./messages.js";
 import { personalRoutes } from "./personal-routing.js";
 import type { PersonalRobotRow } from "./robots.js";
 
-interface DeliveryClaim {
-  id: string;
-  robot_key: string;
+interface DeliveryClaim extends DeliveryJob {
+  lease_until: string | Date | null;
   target_ciphertext: string;
   transport: NotificationTarget["transport"];
   bot_key: string | null;
   personal_robot_id: string | null;
   person_id: string | null;
   content: RobotMessage;
-  attempts: number;
   rate_limited_attempts: number;
   claim_id: string;
   item_ids: string[];
@@ -48,21 +55,6 @@ type Claim =
 const PACE_MILLISECONDS = 3100;
 /** A rate-limited robot waits until its one-minute window has surely reset. */
 const RATE_LIMIT_WINDOW_MILLISECONDS = 60_000;
-const FAILED_ATTEMPT_LIMIT = 5;
-/** An hour of rate limiting ends the post, however few its failures. */
-const RATE_LIMITED_ATTEMPT_LIMIT = 60;
-
-/** A failure that is not rate limiting backs off, and the fifth is final. */
-function afterFailure(failures: number, now: Date, retryAfter = 0) {
-  return {
-    status: failures >= FAILED_ATTEMPT_LIMIT ? "failed" : "retry",
-    availableAt: new Date(
-      now.getTime() +
-        Math.max(PACE_MILLISECONDS * 2 ** (failures - 1), retryAfter),
-    ),
-  };
-}
-
 /** Durable claims and webhook-wide reservations are shared by all worker processes. */
 export class NotificationWorker {
   constructor(
@@ -102,16 +94,59 @@ export class NotificationWorker {
         left join notification_robots r on r.robot_key = coalesce(d.bot_key, d.robot_key)
         where ((d.status in ('queued', 'retry') and d.available_at <= $1)
           or (d.status = 'sending' and d.lease_until <= $1))
+          and (d.action_id is null or not exists (
+            select 1 from notification_deliveries prior where prior.robot_key=d.robot_key
+              and prior.action_id is not null and prior.position<d.position
+              and prior.status in ('queued','retry','sending')
+          ))
           and (r.robot_key is null or r.available_at <= $1)
           and (d.transport = 'webhook' or $3::boolean or exists (
             select 1 from notification_bot_leases b where b.bot_key = d.bot_key
               and b.holder = $2 and b.lease_until > $1
           ))
-        order by d.created_at, d.id limit 1 for update of d skip locked`,
+        order by d.position limit 1 for update of d skip locked`,
           [now, this.options.connectionOwner ?? null, missing.length > 0],
         )
       ).rows[0];
       if (pending === undefined) return null;
+      const finishPending = async (
+        status: "cancelled" | "failed" | "retry",
+        error: string | null,
+        retry?: Date,
+      ) => {
+        const row = (
+          await tx.query<DeliveryJob>(
+            `update notification_deliveries set status=$2,error=$3,available_at=coalesce($4,available_at),
+           attempts=attempts+$5,claim_id=null,lease_until=null where id=$1 returning *`,
+            [
+              pending.id,
+              status,
+              error,
+              retry ?? null,
+              retry !== undefined ? 1 : 0,
+            ],
+          )
+        ).rows[0]!;
+        await jobActivity(
+          tx,
+          deps,
+          deliveryContract(row),
+          this.options.connectionOwner ?? null,
+          error,
+        );
+      };
+      if (
+        pending.status === "sending" &&
+        !retryAt(
+          "delivery",
+          pending.attempts - pending.rate_limited_attempts,
+          now,
+        )
+      ) {
+        const error = "Delivery lease expired on the final attempt";
+        await finishPending("failed", error);
+        return { kind: "unusable", id: pending.id, error };
+      }
       if (pending.person_id !== null) {
         const robot = (
           await tx.query<PersonalRobotRow>(
@@ -120,10 +155,7 @@ export class NotificationWorker {
           )
         ).rows[0];
         if (robot === undefined || robot.robot_key !== pending.robot_key) {
-          await tx.query(
-            "update notification_deliveries set status='cancelled',claim_id=null,lease_until=null where id=$1",
-            [pending.id],
-          );
+          await finishPending("cancelled", null);
           return null;
         }
         pending.target_ciphertext = robot.target_ciphertext;
@@ -147,15 +179,12 @@ export class NotificationWorker {
             "Worker cannot decrypt the robot with its BADGER_NOTIFICATION_KEY";
         }
       if (unusable !== null) {
-        const next = afterFailure(
+        const next = retryAt(
+          "delivery",
           pending.attempts + 1 - pending.rate_limited_attempts,
           now,
         );
-        await tx.query(
-          `update notification_deliveries set status = $2, attempts = attempts + 1, error = $3,
-          available_at = $4, lease_until = null, claim_id = null where id = $1`,
-          [pending.id, next.status, unusable, next.availableAt],
-        );
+        await finishPending(next ? "retry" : "failed", unusable, next ?? now);
         return { kind: "unusable", id: pending.id, error: unusable };
       }
       if (pending.item_ids.length > 0) {
@@ -179,10 +208,7 @@ export class NotificationWorker {
             ).get(pending.personal_robot_id!)?.items ?? [];
         const recipients = notificationRecipients(records);
         if (recipients.length === 0) {
-          await tx.query(
-            "update notification_deliveries set status = 'cancelled', lease_until = null, claim_id = null where id = $1",
-            [pending.id],
-          );
+          await finishPending("cancelled", null);
           return null;
         }
         const href = notificationHref(records);
@@ -224,10 +250,16 @@ export class NotificationWorker {
       const delivery = (
         await tx.query<DeliveryClaim>(
           `update notification_deliveries set status = 'sending', attempts = attempts + 1,
-        lease_until = $2, claim_id = $3 where id = $1 returning *`,
-          [pending.id, new Date(now.getTime() + 30_000), claimId],
+        lease_until = $2, claim_id = $3, heartbeat_at=$4 where id = $1 returning *`,
+          [pending.id, leaseDeadline("delivery", now), claimId, now],
         )
       ).rows[0]!;
+      await jobActivity(
+        tx,
+        deps,
+        deliveryContract(delivery),
+        this.options.connectionOwner ?? null,
+      );
       return { kind: "send", delivery, target: target! };
     });
     if (claim === null) return null;
@@ -242,54 +274,96 @@ export class NotificationWorker {
     const { delivery, target } = claim;
     let result;
     try {
-      result = await channel.post(target, delivery.content);
+      result = await runLeased(
+        "delivery",
+        () => {
+          const now = deps.clock.now();
+          return database.query(
+            `update notification_deliveries set heartbeat_at=$3,lease_until=$4
+          where id=$1 and claim_id=$2 and status='sending' and lease_until>$3`,
+            [
+              delivery.id,
+              delivery.claim_id,
+              now,
+              leaseDeadline("delivery", now),
+            ],
+          );
+        },
+        () =>
+          channel.post(
+            target,
+            delivery.content,
+            deliveryContract(delivery).idempotencyKey,
+          ),
+      );
     } catch {
       result = { ok: false as const, error: "Notification channel failed" };
     }
-    const now = deps.clock.now();
-    const rateLimited = !result.ok && result.rateLimited === true;
-    const rateLimitedAttempts =
-      delivery.rate_limited_attempts + (rateLimited ? 1 : 0);
-    const { status, availableAt: nextAttempt } = result.ok
-      ? { status: "sent", availableAt: now }
-      : rateLimited
-        ? {
-            status:
-              rateLimitedAttempts >= RATE_LIMITED_ATTEMPT_LIMIT
-                ? "failed"
-                : "retry",
-            availableAt: new Date(
-              now.getTime() +
-                Math.max(
-                  RATE_LIMIT_WINDOW_MILLISECONDS,
-                  result.retryAfterMilliseconds ?? 0,
-                ),
-            ),
-          }
-        : afterFailure(
-            delivery.attempts - rateLimitedAttempts,
-            now,
-            result.retryAfterMilliseconds,
-          );
     await database.transaction(async (tx) => {
-      if (rateLimited)
+      const current = (
+        await tx.query<DeliveryClaim>(
+          "select * from notification_deliveries where id=$1 for update",
+          [delivery.id],
+        )
+      ).rows[0];
+      const now = deps.clock.now();
+      if (
+        !current ||
+        current.status !== "sending" ||
+        current.claim_id !== delivery.claim_id ||
+        current.input_hash !== delivery.input_hash ||
+        !liveLease(current.lease_until, now)
+      )
+        return;
+      const limited = !result.ok && result.rateLimited === true;
+      const rateAttempts = delivery.rate_limited_attempts + (limited ? 1 : 0);
+      const minimum = result.ok
+        ? 0
+        : Math.max(
+            0,
+            Math.min(86_400_000, Math.ceil(result.retryAfterMilliseconds || 0)),
+          );
+      const next = result.ok
+        ? null
+        : retryAt(
+            limited ? "rateLimit" : "delivery",
+            limited ? rateAttempts : delivery.attempts - rateAttempts,
+            now,
+            minimum,
+          );
+      if (limited)
         await tx.query(
           "update notification_robots set available_at = greatest(available_at, $2) where robot_key = $1",
-          [delivery.bot_key ?? delivery.robot_key, nextAttempt],
+          [
+            delivery.bot_key ?? delivery.robot_key,
+            next ??
+              new Date(
+                now.getTime() +
+                  Math.max(RATE_LIMIT_WINDOW_MILLISECONDS, minimum),
+              ),
+          ],
         );
-      await tx.query(
-        `update notification_deliveries set status = $3, error = $4, available_at = $5,
-      sent_at = $6, rate_limited_attempts = $7, lease_until = null, claim_id = null
-      where id = $1 and claim_id = $2`,
-        [
-          delivery.id,
-          delivery.claim_id,
-          status,
-          result.ok ? null : result.error,
-          nextAttempt,
-          result.ok ? now : null,
-          rateLimitedAttempts,
-        ],
+      const failure = result.ok ? null : boundedFailure(result.error);
+      const updated = (
+        await tx.query<DeliveryJob>(
+          `update notification_deliveries set status=$2,error=$3,available_at=$4,sent_at=$5,
+        rate_limited_attempts=$6,lease_until=null,claim_id=null where id=$1 returning *`,
+          [
+            delivery.id,
+            result.ok ? "sent" : next ? "retry" : "failed",
+            failure,
+            next ?? now,
+            result.ok ? now : null,
+            rateAttempts,
+          ],
+        )
+      ).rows[0]!;
+      await jobActivity(
+        tx,
+        deps,
+        deliveryContract(updated),
+        this.options.connectionOwner ?? null,
+        failure,
       );
     });
     return delivery.id;

@@ -94,7 +94,7 @@ export interface TestService {
    * victim (40P01) or a serialization failure (40001): once its work has run,
    * the database raises that SQLSTATE and the transaction rolls back.
    */
-  failNextTransaction(code: "40P01" | "40001"): void;
+  failNextTransaction(code: "40P01" | "40001", after?: "job" | "outbox"): void;
   /**
    * A worker role on the service's database, clock, IDs, and storage. Each
    * ID is a separate worker, so a test can claim a job with one and leave it,
@@ -233,18 +233,29 @@ export async function startTestService(
   >();
   // The next transaction to begin after failNextTransaction does its work,
   // then the database itself raises the chosen SQLSTATE.
-  let failure: "40P01" | "40001" | null = null;
+  let failure: { code: "40P01" | "40001"; after?: "job" | "outbox" } | null =
+    null;
   const database: Database = {
     ...connection.database,
     transaction: <T>(work: (tx: Queryable) => Promise<T>): Promise<T> => {
-      const code = failure;
-      failure = null;
+      const injection = failure;
+      if (!injection?.after) failure = null;
       return connection.database.transaction(async (tx) => {
         const result = await work(tx);
-        if (code !== null)
-          await tx.exec(
-            `do $$ begin raise exception 'injected transaction failure' using errcode = '${code}'; end $$`,
-          );
+        if (!injection) return result;
+        if (injection.after) {
+          const target =
+            injection.after === "job"
+              ? "select 1 from audit_events where notification_action_id=current_setting('badger.notification_action',true) and action='job.succeeded'"
+              : "select 1 from notification_actions where id=current_setting('badger.notification_action',true)";
+          if (failure !== injection || !(await tx.query(target)).rows.length)
+            return result;
+          failure = null;
+        }
+        const { code } = injection;
+        await tx.exec(
+          `do $$ begin raise exception 'injected transaction failure' using errcode = '${code}'; end $$`,
+        );
         return result;
       });
     },
@@ -359,8 +370,8 @@ export async function startTestService(
     rawRequest,
     closeDatabase: () => connection.database.close().catch(() => undefined),
     interruptDatabase: connection.interrupt,
-    failNextTransaction: (code) => {
-      failure = code;
+    failNextTransaction: (code, after) => {
+      failure = { code, after };
     },
     worker,
     runSourceCheckJobs: async () => {

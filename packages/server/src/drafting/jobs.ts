@@ -1,8 +1,10 @@
+import { records } from "../records.js";
 import {
   isAuthoringJob,
   validateLaneResult,
   acceptLaneResult,
 } from "../authoring.js";
+import { jobContract, leaseDeadline, liveLease } from "../jobs.js";
 import type { ServiceConfig } from "../config.js";
 import { portableAuthoringHistory } from "../authoring-history.js";
 import type { AuthoringLaneId } from "@realityjunky/badger";
@@ -15,7 +17,7 @@ import {
   type PlanRepair,
 } from "@realityjunky/badger";
 import { storePlan } from "../plans.js";
-import { recordAudit, type WriteContext } from "../audit.js";
+import { type WriteContext } from "../audit.js";
 import type { Queryable } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";
 import { RequestError } from "../http/errors.js";
@@ -92,6 +94,10 @@ export interface DraftingJobRow {
     resultHash: string;
   } | null;
   input_hash: string;
+  request_id: string | null;
+  schema_revision: number;
+  attempt: number;
+  heartbeat_at: Date | string | null;
   output_schema: object;
   status:
     "queued" | "claimed" | "submitted" | "accepted" | "rejected" | "cancelled";
@@ -125,6 +131,24 @@ export function publicDraftingJob(row: DraftingJobRow) {
   const repair = row.context_bundle.planRepair;
   return {
     id: row.id,
+    contract: jobContract(
+      "drafting",
+      { ...row, result_hash: row.review_hash ?? row.result_hash },
+      row.kind,
+      row.status === "claimed"
+        ? "running"
+        : row.status === "accepted"
+          ? "succeeded"
+          : row.status === "rejected"
+            ? "failed"
+            : row.status,
+      row.attempt,
+      row.request_id
+        ? [row.workflow_version_id, row.requester_id, row.request_id]
+        : row.id,
+      row.lease_person_id,
+      row.lease_id,
+    ),
     workflowVersionId: row.workflow_version_id,
     kind: row.kind,
     ...(row.context_bundle.findingWork && {
@@ -248,17 +272,16 @@ export async function auditJob(
   before: number | null,
   reason: string | null = null,
 ) {
-  await recordAudit(tx, deps, {
+  await records(tx, deps).audit({
     actor: { personId: actor.personId, credential: actor.credential },
     channel: actor.channel,
     agentHost: actor.agentHost,
     action: `drafting-job.${action}`,
     target: { type: "drafting-job", id: job.id },
-    before:
-      before === null ? null : { revision: before, hash: job.context_hash },
+    before: before === null ? null : { revision: before, hash: job.input_hash },
     after: {
       revision: job.revision,
-      hash: job.review_hash ?? job.result_hash ?? job.context_hash,
+      hash: job.review_hash ?? job.result_hash ?? job.input_hash,
     },
     reason,
     requestId: actor.requestId,
@@ -320,25 +343,17 @@ async function openDraftingInbox(
   deps: ServiceDependencies,
   job: DraftingJobRow,
 ) {
-  await tx.query(
-    `insert into inbox_items (id, person_id, workflow_version_id, gate, kind, event_id, drafting_job_id, created_at, updated_at)
-     values ($1,$2,$3,$6,'job-submitted',$4,$4,$5,$5)
-     on conflict (person_id, workflow_version_id, gate, kind, event_id)
-     do update set state = 'unread', revision = inbox_items.revision + 1, updated_at = excluded.updated_at`,
-    [
-      deps.ids.next(),
-      job.requester_id,
-      job.workflow_version_id,
-      job.id,
-      deps.clock.now(),
+  await records(tx, deps).notify(job.workflow_version_id, job.id, {
+    kind: "job-submitted",
+    personId: job.requester_id,
+    gate:
       isAuthoringJob(job) ||
       (job.context_bundle.findingWork && job.kind !== "draft-plan")
         ? "package"
         : job.kind === "draft-plan"
           ? "plan"
           : "questionnaire",
-    ],
-  );
+  });
 }
 
 /**
@@ -440,8 +455,7 @@ export async function reconcileDraftingJobs(
         !job.context_bundle.findingWork &&
         inputHash !== draftingInputHash(inputs, target));
     const expired =
-      job.status === "claimed" &&
-      new Date(job.lease_until!).getTime() <= deps.clock.now().getTime();
+      job.status === "claimed" && !liveLease(job.lease_until, deps.clock.now());
     if (!changed && !expired) continue;
     const before = job.revision;
     const updated = (
@@ -485,7 +499,27 @@ export async function createDraftingJob(
   current: Awaited<ReturnType<typeof draftingContext>>,
   planRepair?: PlanRepair,
   findingWork?: import("../findings.js").FindingWorkContext,
+  requestId?: string,
 ) {
+  if (requestId) {
+    const previous = (
+      await tx.query<DraftingJobRow & { deleted_at: Date | null }>(
+        "select * from drafting_jobs where workflow_version_id=$1 and requester_id=$2 and request_id=$3",
+        [versionId, actor.personId, requestId],
+      )
+    ).rows[0];
+    if (previous) {
+      if (
+        previous.deleted_at !== null ||
+        canonicalHash(draftingTarget(previous)) !== canonicalHash(input)
+      )
+        throw new RequestError(
+          409,
+          "The drafting request ID is already bound to another request",
+        );
+      return previous;
+    }
+  }
   if (
     input.kind === "draft-plan" &&
     current.bundle.planning?.input.dossier.workingDossier?.content.contract
@@ -546,8 +580,8 @@ export async function createDraftingJob(
   };
   const job = (
     await tx.query<DraftingJobRow>(
-      `insert into drafting_jobs (id, workflow_version_id, kind, round_id, parent_question_id, requester_id, context_bundle, context_hash, output_schema, created_at, updated_at, skill_id, question_id, locale, input_hash)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$12,$13,$14) returning *`,
+      `insert into drafting_jobs (id, workflow_version_id, kind, round_id, parent_question_id, requester_id, context_bundle, context_hash, output_schema, created_at, updated_at, skill_id, question_id, locale, input_hash,request_id)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$12,$13,$14,$15) returning *`,
       [
         deps.ids.next(),
         versionId,
@@ -569,6 +603,7 @@ export async function createDraftingJob(
         input.questionId,
         input.locale,
         draftingInputHash(bundle, input),
+        requestId ?? null,
       ],
     )
   ).rows[0]!;
@@ -587,19 +622,24 @@ export async function claimDraftingJob(
     await tx.query<DraftingJobRow>(
       `update drafting_jobs set status = 'claimed', revision = revision + 1, lease_id = $2, lease_person_id = $3,
      lease_token_id = $4, lease_agent_host = $5, lease_until = $6,
-     lease_kind = $8, lease_activity_at = $7, updated_at = $7 where id = $1 returning *`,
+     lease_kind = $8, lease_activity_at = $7, heartbeat_at = $7, updated_at = $7, attempt = attempt + 1
+     where id = $1 and revision = $9 and status in ('queued','submitted') and input_hash = $10 returning *`,
       [
         job.id,
         deps.ids.next(),
         actor.personId,
         actor.credential.kind === "token" ? actor.credential.id : null,
         actor.agentHost,
-        new Date(deps.clock.now().getTime() + 30 * 60_000),
+        leaseDeadline("drafting", deps.clock.now()),
         deps.clock.now(),
         kind,
+        job.revision,
+        job.input_hash,
       ],
     )
   ).rows[0]!;
+  if (!claimed)
+    throw new RequestError(409, "The drafting job changed before claim");
   await finishInbox(tx, deps, job.id);
   await auditJob(tx, deps, actor, claimed, "claimed", job.revision);
   return claimed;
@@ -680,12 +720,23 @@ export async function renewDraftingJob(
 ) {
   const now = deps.clock.now();
   const activity = active ? now : new Date(job.lease_activity_at!);
-  return (
+  const renewed = (
     await tx.query<DraftingJobRow>(
-      "update drafting_jobs set lease_until = $2, updated_at = $3, lease_activity_at = $4 where id = $1 returning *",
-      [job.id, new Date(activity.getTime() + 30 * 60_000), now, activity],
+      `update drafting_jobs set lease_until = $2, updated_at = $3, heartbeat_at = $3, lease_activity_at = $4
+     where id = $1 and status = 'claimed' and lease_id = $5 and revision = $6 and lease_until > $3 returning *`,
+      [
+        job.id,
+        leaseDeadline("drafting", activity),
+        now,
+        activity,
+        job.lease_id,
+        job.revision,
+      ],
     )
-  ).rows[0]!;
+  ).rows[0];
+  if (!renewed)
+    throw new RequestError(409, "The drafting claim expired or changed");
+  return renewed;
 }
 
 export async function finishDraftingJob(
@@ -705,10 +756,12 @@ export async function finishDraftingJob(
       `update drafting_jobs set status = 'submitted', revision = revision + 1,
        lease_id = null, lease_person_id = null, lease_token_id = null, lease_agent_host = null,
        lease_until = null, lease_kind = null, lease_activity_at = null,
-       updated_at = $2 where id = $1 returning *`,
-      [job.id, deps.clock.now()],
+       updated_at = $2 where id = $1 and status='claimed' and lease_id=$3 and revision=$4 and lease_until>$2 returning *`,
+      [job.id, deps.clock.now(), job.lease_id, job.revision],
     )
-  ).rows[0]!;
+  ).rows[0];
+  if (!submitted)
+    throw new RequestError(409, "The drafting claim expired or changed");
   await openDraftingInbox(tx, deps, submitted);
   await auditJob(tx, deps, actor, submitted, "submitted", job.revision, reason);
   return submitted;

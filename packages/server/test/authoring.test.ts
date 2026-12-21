@@ -621,11 +621,30 @@ it("dispatches a finding about a Node's instructions to Skill Core with the orig
       requestId: crypto.randomUUID(),
       confirmed: true,
     });
-  const { findingId } = await action({
+  const groupInput = {
     action: "group",
     observationIds: [view.observations[0].id],
     disposition,
-  });
+    hash: view.hash,
+    requestId: "group-node-finding",
+    confirmed: true,
+  };
+  const { findingId } = await call(url, "POST", groupInput);
+  expect(await call(url, "POST", groupInput)).toMatchObject({ findingId });
+  const inbox = await call("/me/inbox");
+  expect(
+    inbox.items.filter(
+      (item: { kind: string }) => item.kind === "finding-updated",
+    ),
+  ).toMatchObject([{ href: `${base}#package` }]);
+  const activity = await call(
+    `/audit-events?targetId=${findingId}&action=finding.reviewed`,
+    "GET",
+    undefined,
+    admin,
+  );
+  expect(activity.events).toHaveLength(1);
+  expect(JSON.stringify(activity.events)).not.toContain(disposition.subject);
   const { jobIds } = await action({
     action: "dispatch",
     findingIds: [findingId],

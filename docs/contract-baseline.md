@@ -8,6 +8,9 @@ file, the entry points that expose it and the fields on the main Run records.
 
 This page preserves the Phase 0 adapter matrix. See [Runtime Contract v1](adr/0071-runtime-contract-and-execution-compatibility.md)
 for current wire formats, execution pins and the cross-adapter checks.
+Phase 2 adds [Job Contract v1](adr/0072-durable-collaboration-jobs.md) and
+[transactional records](adr/0073-transactional-records-and-notifications.md)
+in migrations 0062 and 0063. The inventory below describes the original baseline.
 
 **Start with the fact you need to check.** WorkflowRuntime decides whether a Run advanced.
 The server records which signed-in person answered a gate. The MCP can deliver that answer.

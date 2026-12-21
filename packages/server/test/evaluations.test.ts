@@ -42,12 +42,21 @@ it("runs a confirmed Engineer evaluation as a progress-reporting worker job, ret
   const claimed = await worker.claim();
   expect(claimed?.id).toBe(job.id);
   expect((await call(`${base}/evaluations`)).jobs[0].status).toBe("running");
+  service.clock.advance(40_000);
   const processing = worker.process(claimed!);
   await expect
     .poll(
-      async () => (await call(`${base}/evaluations`)).jobs[0].progress?.phase,
+      async () => {
+        const current = (await call(`${base}/evaluations`)).jobs[0];
+        return (
+          current.progress?.phase !== "queued" && current.contract.lease?.until
+        );
+      },
+      { timeout: 10_000 },
     )
-    .toBeTruthy();
+    .toBe(new Date(service.clock.now().getTime() + 60_000).toISOString());
+  service.clock.advance(20_001);
+  expect(await service.worker("other").claim()).toBeNull();
   const finished = await processing;
   expect(finished.status).toBe("succeeded");
   const first = await call(`${base}/evaluations`);

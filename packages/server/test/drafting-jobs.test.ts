@@ -143,6 +143,57 @@ const question = (text = "How is the sample stored?") => ({
   priority: 10,
 });
 
+it("replays concurrent drafting requests and issues a fresh lease for every editing session", async () => {
+  const { base, round, secret } = await setup();
+  const input = {
+    kind: "draft-questions",
+    roundId: round.id,
+    requestId: "draft-once",
+    confirmed: true,
+  };
+  const send = () => request(base, "POST", input, undefined, engineer, 201);
+  const [first, replayed] = await Promise.all([send(), send()]);
+  expect(replayed.job).toEqual(first.job);
+  await request(
+    base,
+    "POST",
+    { ...input, roundId: "different" },
+    undefined,
+    engineer,
+    409,
+  );
+  let job = first.job;
+  const leases = new Set();
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const claimed = await request(
+      `${base}/${job.id}/claim`,
+      "POST",
+      { revision: job.revision },
+      secret,
+    );
+    expect(claimed.job.contract).toMatchObject({
+      state: "running",
+      attempt,
+      idempotencyKey: first.job.contract.idempotencyKey,
+    });
+    leases.add(claimed.job.lease.id);
+    job = (
+      await request(
+        `${base}/${job.id}/release`,
+        "POST",
+        {
+          contextHash: job.contextHash,
+          leaseId: claimed.job.lease.id,
+          revision: claimed.job.revision,
+        },
+        secret,
+      )
+    ).job;
+  }
+  expect(leases.size).toBe(4);
+  expect((await request(base)).jobs).toHaveLength(1);
+});
+
 it("serializes competing browser and Agent claims of the same saved revision", async () => {
   const { base, secret, job } = await submittedQuestions();
   const responses = await Promise.all([

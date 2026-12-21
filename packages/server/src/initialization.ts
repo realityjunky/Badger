@@ -1,3 +1,4 @@
+import { acceptWorkflowJob } from "./workflow-jobs.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createWorkflowKernel } from "@realityjunky/badger";
@@ -10,7 +11,6 @@ import {
   readKernelState,
 } from "./proposals.js";
 import {
-  listWorkflowJobs,
   type SourceCheckWorkerOptions,
   type WorkflowJob,
 } from "./workflow-source.js";
@@ -24,40 +24,13 @@ export async function runInitialization(
   options: SourceCheckWorkerOptions,
   job: WorkflowJob,
 ): Promise<WorkflowJob> {
-  const { database, config, dependencies, workerId } = options;
-  return database.transaction(async (tx) => {
-    await tx.query(
-      "select id from workflow_versions where id = $1 for no key update",
-      [job.workflowVersionId],
-    );
-    await tx.query("select id from workflow_jobs where id = $1 for update", [
-      job.id,
-    ]);
-    const current = (await listWorkflowJobs(tx, job.workflowVersionId)).find(
-      (current) => current.id === job.id,
-    )!;
-    if (
-      current.status !== "running" ||
-      current.workerId !== workerId ||
-      current.revision !== job.revision
-    )
-      return current;
+  const { config, dependencies, workerId } = options;
+  return acceptWorkflowJob(options, job, async (tx, complete) => {
     const finish = async (
       status: "succeeded" | "failed" | "cancelled",
       outcome: WorkflowJob["outcome"],
       error: string | null = null,
     ) => {
-      await tx.query(
-        `update workflow_jobs set status = $2, outcome = $3::jsonb, error = $4, finished_at = $5, lease_until = null, revision = revision + 1 where id = $1`,
-        [
-          job.id,
-          status,
-          outcome === null ? null : JSON.stringify(outcome),
-          error,
-          dependencies.clock.now(),
-        ],
-      );
-      // Success records the state it committed as workflow.initialized.
       if (status !== "succeeded")
         await recordAudit(tx, dependencies, {
           actor: {
@@ -70,14 +43,13 @@ export async function runInitialization(
               ? "workflow_initialization.failed"
               : "workflow_initialization.cancelled",
           target: { type: "workflow_job", id: job.id },
-          before: { revision: current.revision, hash: null },
-          after: { revision: current.revision + 1, hash: null },
+          before: { revision: job.revision, hash: null },
+          after: { revision: job.revision + 1, hash: null },
           reason: error,
           requestId: job.id,
         });
-      return (await listWorkflowJobs(tx, job.workflowVersionId)).find(
-        (current) => current.id === job.id,
-      )!;
+
+      return complete(status, outcome, error);
     };
     let loaded: Awaited<ReturnType<typeof loadProposal>>;
     try {
@@ -124,7 +96,7 @@ export async function runInitialization(
         "The Creator state changed; review its current hash before replacing it",
       );
 
-    const namespace = `.badger/initializations/${job.id}`;
+    const namespace = `.badger/initializations/${job.id}-${job.revision}`;
     const directory = path.join(loaded.root, namespace);
     const file = path.join(directory, "states", `${loaded.proposal.name}.json`);
     let text: string;

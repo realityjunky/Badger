@@ -1,17 +1,48 @@
+import { jobContract } from "../jobs.js";
 import type { Queryable } from "../database/database.js";
 import { toIsoString } from "../util.js";
 import type { ChannelScope } from "./channels.js";
 import type { RecipientMention } from "./messages.js";
 import type { RobotMessage } from "./port.js";
 
-interface DeliveryRow {
+export interface DeliveryJob {
   id: string;
+  schema_revision: number;
+  action_id: string | null;
+  lease_until: string | Date | null;
+  heartbeat_at: string | Date | null;
+  claim_id: string | null;
+  error: string | null;
+  input_hash: string;
+  result_hash: string | null;
+  robot_key: string;
+  status: "queued" | "retry" | "sending" | "sent" | "failed" | "cancelled";
+  attempts: number;
+}
+
+export function deliveryContract(row: DeliveryJob) {
+  return jobContract(
+    "delivery",
+    row,
+    "notification-delivery",
+    row.status === "retry"
+      ? "queued"
+      : row.status === "sent"
+        ? "succeeded"
+        : row.status === "sending"
+          ? "running"
+          : row.status,
+    row.attempts,
+    row.action_id ? [row.action_id, row.robot_key] : row.id,
+    null,
+    row.claim_id,
+  );
+}
+
+interface DeliveryRow extends DeliveryJob {
   robot_label: string;
   recipients: { name: string; count: number; mention: RecipientMention }[];
   content: RobotMessage;
-  status: string;
-  attempts: number;
-  error: string | null;
   created_at: Date | string;
   sent_at: Date | string | null;
 }
@@ -24,13 +55,14 @@ interface DeliveryRow {
  */
 export async function readDeliveryLog(tx: Queryable, scope: ChannelScope) {
   const rows = await tx.query<DeliveryRow>(
-    `select id, robot_label, recipients, content, status, attempts, error, created_at, sent_at
+    `select id, schema_revision, action_id, lease_until, heartbeat_at, claim_id, robot_key, input_hash, result_hash, robot_label, recipients, content, status, attempts, error, created_at, sent_at
     from notification_deliveries where person_id is null and ${scope.type === "group" ? "group_id" : "workflow_id"} = $1
     order by created_at desc, id desc limit 100`,
     [scope.id],
   );
   return rows.rows.map((row) => ({
     id: row.id,
+    contract: deliveryContract(row),
     robotLabel: row.robot_label,
     recipients: row.recipients.map(({ name, count, mention }) => ({
       name,

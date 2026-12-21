@@ -1,3 +1,16 @@
+import { type JobContract, runLeased, boundedFailure } from "./jobs.js";
+import {
+  JOB_COLUMNS,
+  cancelWorkflowJobs,
+  toJob,
+  type JobRow,
+  claimWorkflowJob,
+  loadClaim,
+  renewWorkflowJob,
+  retryWorkflowJob,
+  acceptWorkflowJob,
+} from "./workflow-jobs.js";
+export { listWorkflowJobs } from "./workflow-jobs.js";
 import { invalidateSkillFactEvidence } from "./questionnaire/resolutions.js";
 import { reconcileDossier } from "./dossier.js";
 import { runGeneration } from "./generation.js";
@@ -26,7 +39,6 @@ import { silentLogger, type Logger } from "./log.js";
 import { toIsoString } from "./util.js";
 import type { StageState } from "./workflows.js";
 import { invalidateGate } from "./gates.js";
-import { notifyWorkflowRoles } from "./inbox.js";
 import { invalidateStudyGates } from "./source-study-invalidation.js";
 
 export type SkillPinPurpose = "source" | "upgrade-source";
@@ -94,6 +106,9 @@ export interface JobOutcome {
 }
 
 export interface WorkflowJob {
+  contract: JobContract;
+  retryAt: string | null;
+  heartbeatAt: string | null;
   id: string;
   kind: "source-check" | "init" | "generate" | "evaluate";
   workflowVersionId: string;
@@ -157,48 +172,11 @@ interface SourceCheckRow {
   finished_at: Date | string | null;
 }
 
-interface JobRow {
-  id: string;
-  kind: WorkflowJob["kind"];
-  workflow_version_id: string;
-  requester_id: string;
-  status: JobStatus;
-  requested_at: Date | string;
-  started_at: Date | string | null;
-  finished_at: Date | string | null;
-  lease_until: Date | string | null;
-  worker_id: string | null;
-  pins_hash: string;
-  plan_version_hash: string | null;
-  proposal_hash: string | null;
-  proposal_confirmation_id: string | null;
-  replace_state_hash: string | null;
-  request_id: string | null;
-  generation_confirmation_id: string | null;
-  creator_state_hash: string | null;
-  evaluation_package_id: string | null;
-  evaluation_package_hash: string | null;
-  progress: { phase: string } | null;
-  outcome: JobOutcome | null;
-  error: string | null;
-  revision: number;
-}
-
 const PIN_COLUMNS = `p.workflow_version_id, p.skill_id, s.name as skill_name,
   p.skill_version_hash, sv.label, sv.retired_at, p.purpose, p.revision, p.pinned_by,
   p.created_at, p.updated_at`;
 const PIN_SOURCE = `workflow_skill_pins p join skills s on s.id = p.skill_id
   join skill_versions sv on sv.skill_id = p.skill_id and sv.hash = p.skill_version_hash`;
-const JOB_COLUMNS = `id, kind, workflow_version_id, requester_id, status,
-  requested_at, started_at, finished_at, lease_until, worker_id, pins_hash,
-  outcome - 'sources' as outcome, error, revision, plan_version_hash,
-  proposal_hash, proposal_confirmation_id, replace_state_hash, request_id, generation_confirmation_id, creator_state_hash, evaluation_package_id, evaluation_package_hash, progress`;
-const JOB_CLAIM_COLUMNS = `j.id, j.kind, j.workflow_version_id, j.requester_id,
-  j.status, j.requested_at, j.started_at, j.finished_at, j.lease_until,
-  j.worker_id, j.pins_hash, j.outcome - 'sources' as outcome, j.error,
-  j.revision, j.plan_version_hash, j.proposal_hash, j.proposal_confirmation_id,
-  j.replace_state_hash, j.request_id, j.generation_confirmation_id, j.creator_state_hash, j.evaluation_package_id, j.evaluation_package_hash, j.progress`;
-
 function toPin(row: PinRow): WorkflowSkillPin {
   return {
     workflowVersionId: row.workflow_version_id,
@@ -229,35 +207,6 @@ function toCheck(row: SourceCheckRow): SourceCheck {
     requestedAt: toIsoString(row.requested_at),
     startedAt: row.started_at === null ? null : toIsoString(row.started_at),
     finishedAt: row.finished_at === null ? null : toIsoString(row.finished_at),
-  };
-}
-
-function toJob(row: JobRow): WorkflowJob {
-  return {
-    id: row.id,
-    kind: row.kind,
-    workflowVersionId: row.workflow_version_id,
-    requesterId: row.requester_id,
-    status: row.status,
-    requestedAt: toIsoString(row.requested_at),
-    startedAt: row.started_at === null ? null : toIsoString(row.started_at),
-    finishedAt: row.finished_at === null ? null : toIsoString(row.finished_at),
-    leaseUntil: row.lease_until === null ? null : toIsoString(row.lease_until),
-    workerId: row.worker_id,
-    pinsHash: row.pins_hash,
-    planVersionHash: row.plan_version_hash,
-    proposalHash: row.proposal_hash,
-    proposalConfirmationId: row.proposal_confirmation_id,
-    replaceStateHash: row.replace_state_hash,
-    requestId: row.request_id,
-    generationConfirmationId: row.generation_confirmation_id,
-    creatorStateHash: row.creator_state_hash,
-    evaluationPackageId: row.evaluation_package_id,
-    evaluationPackageHash: row.evaluation_package_hash,
-    progress: row.progress,
-    outcome: row.outcome,
-    error: row.error,
-    revision: row.revision,
   };
 }
 
@@ -296,18 +245,6 @@ export async function readSourceCheck(
     [workflowVersionId],
   );
   return result.rows[0] === undefined ? null : toCheck(result.rows[0]);
-}
-
-export async function listWorkflowJobs(
-  database: Queryable,
-  workflowVersionId: string,
-): Promise<WorkflowJob[]> {
-  const result = await database.query<JobRow>(
-    `select ${JOB_COLUMNS} from workflow_jobs
-      where workflow_version_id = $1 order by requested_at desc, id desc`,
-    [workflowVersionId],
-  );
-  return result.rows.map(toJob);
 }
 
 /** The pin set's identity; rows must be ordered by purpose, then Skill. */
@@ -410,12 +347,13 @@ export async function enqueueSourceCheck(
   // job replaces it. A running one finishes, and its result is not shown.
   // Initialization is withdrawn by proposal invalidation, or by the worker's
   // recheck of its pins, and each records its outcome.
-  await database.query(
-    `update workflow_jobs
-        set status = 'cancelled', finished_at = $2, error = $3,
-            revision = revision + 1
-      where workflow_version_id = $1 and kind = 'source-check' and status = 'queued'`,
-    [workflowVersionId, now, SUPERSEDED],
+  await cancelWorkflowJobs(
+    database,
+    dependencies,
+    context,
+    workflowVersionId,
+    "source-check",
+    SUPERSEDED,
   );
   const job = await database.query<JobRow>(
     `insert into workflow_jobs
@@ -743,18 +681,13 @@ function publicSource(
 }
 
 async function materializeWorkspace(
-  config: ServiceConfig,
+  root: string,
   blobs: BlobStore,
-  versionId: string,
   pins: readonly PinRow[],
 ): Promise<{
   root: string;
-  relative: string;
   declarations: SourceDeclaration[];
 }> {
-  const { root, relative } = workspaceLocation(config, versionId);
-  await fs.rm(path.join(root, "skills"), { recursive: true, force: true });
-  await fs.mkdir(root, { recursive: true });
   const declarations: SourceDeclaration[] = [];
   let upgradeSource: string | undefined;
   for (const pin of pins) {
@@ -799,7 +732,7 @@ async function materializeWorkspace(
       2,
     ) + "\n",
   );
-  return { root, relative, declarations };
+  return { root, declarations };
 }
 
 export interface SourceCheckWorkerOptions {
@@ -853,84 +786,62 @@ export class SourceCheckWorker {
       });
     }
     const job = await this.claim();
-    return job === null ? null : this.process(job);
+    if (!job || job.status !== "running") return job;
+    try {
+      return await this.process(job);
+    } catch {
+      return retryWorkflowJob(this.options, job);
+    }
   }
 
-  /**
-   * Claims the oldest queued job, or one whose lease lapsed, unless its
-   * workflow version already has a running job: one version's kernel
-   * transitions run one at a time.
-   */
   async claim(): Promise<WorkflowJob | null> {
-    const { database, dependencies, workerId, leaseMilliseconds } =
-      this.options;
-    try {
-      const claimed = await database.transaction(async (tx) => {
-        const now = dependencies.clock.now();
-        const lease = new Date(now.getTime() + leaseMilliseconds);
-        const result = await tx.query<JobRow>(
-          `with candidate as (
-             select j.id from workflow_jobs j
-              where (j.status = 'queued' or (j.status = 'running' and j.lease_until <= $1))
-                and not exists (
-                  select 1 from workflow_jobs active
-                   where active.workflow_version_id = j.workflow_version_id
-                     and active.status = 'running' and active.id <> j.id
-                )
-              order by j.requested_at, j.id
-              for update skip locked limit 1
-           )
-           update workflow_jobs j
-              set status = 'running', started_at = coalesce(j.started_at, $1),
-                  lease_until = $2, worker_id = $3, revision = j.revision + 1
-             from candidate where j.id = candidate.id
-           returning ${JOB_CLAIM_COLUMNS}`,
-          [now, lease, workerId],
-        );
-        const row = result.rows[0];
-        if (row === undefined) return null;
-        await tx.query(
-          `update workflow_source_checks set status = 'running', started_at = $2,
-              revision = revision + 1 where job_id = $1`,
-          [row.id, now],
-        );
-        return row;
-      });
-      return claimed === null ? null : toJob(claimed);
-    } catch (error) {
-      // Another worker started a job of the same version in the meantime; the
-      // running-job index refused this claim.
-      if (isUniqueViolation(error)) return null;
-      throw error;
-    }
+    return claimWorkflowJob(this.options);
   }
 
-  /** Runs a claimed job, renewing its lease while it works. */
-  async process(job: WorkflowJob): Promise<WorkflowJob> {
-    const heartbeat = setInterval(
-      () => void this.renew(job).catch(() => undefined),
-      Math.max(1_000, Math.floor(this.options.leaseMilliseconds / 3)),
+  async process(claim: WorkflowJob): Promise<WorkflowJob> {
+    const { current: job, active } = await loadClaim(this.options, claim);
+    if (!active) return job;
+    return runLeased(
+      "workflow",
+      () => renewWorkflowJob(this.options, job),
+      async () => {
+        if (job.kind === "init") return runInitialization(this.options, job);
+        if (job.kind === "evaluate") return runEvaluation(this.options, job);
+        if (job.kind === "generate") return runGeneration(this.options, job);
+        const { root } = workspaceLocation(
+          this.options.config,
+          job.workflowVersionId,
+        );
+        const attempts = path.join(root, ".badger", "checks");
+        await fs.mkdir(attempts, { recursive: true });
+        const directory = await fs.mkdtemp(path.join(attempts, "check-"));
+        try {
+          const outcome = await this.check(job, directory).catch(
+            (error: unknown) => this.publicError(error),
+          );
+          if (typeof outcome === "string")
+            return this.finish(
+              job,
+              "failed",
+              { status: "failed", sources: [], blockers: [] },
+              outcome,
+            );
+          if (!outcome) return this.finish(job, "cancelled", null, SUPERSEDED);
+          return await this.finish(
+            job,
+            "succeeded",
+            outcome,
+            undefined,
+            directory,
+          );
+        } finally {
+          await fs
+            .rm(directory, { recursive: true, force: true })
+            .catch(() => undefined);
+        }
+      },
+      this.options.leaseMilliseconds,
     );
-    heartbeat.unref();
-    try {
-      if (job.kind === "init")
-        return await runInitialization(this.options, job);
-      if (job.kind === "evaluate")
-        return await runEvaluation(this.options, job);
-      if (job.kind === "generate")
-        return await runGeneration(this.options, job);
-      return await this.check(job);
-    } catch (error) {
-      if (job.kind !== "source-check") throw error;
-      return await this.finish(
-        job,
-        "failed",
-        { status: "failed", sources: [], blockers: [] },
-        this.publicError(error),
-      );
-    } finally {
-      clearInterval(heartbeat);
-    }
   }
 
   /** Waits for a new job's notification, or one poll interval at most. */
@@ -964,8 +875,11 @@ export class SourceCheckWorker {
     }
   }
 
-  private async check(job: WorkflowJob): Promise<WorkflowJob> {
-    const { database, config, blobs } = this.options;
+  private async check(
+    job: WorkflowJob,
+    directory: string,
+  ): Promise<FullOutcome | null> {
+    const { database, blobs } = this.options;
     const version = await versionGroup(database, job.workflowVersionId);
     if (version === null) throw new Error("The workflow version is missing");
     const pins = await database.query<PinRow>(
@@ -974,29 +888,16 @@ export class SourceCheckWorker {
         where p.workflow_version_id = $1 order by p.purpose, p.skill_id`,
       [job.workflowVersionId],
     );
-    if (pinSetHash(pins.rows) !== job.pinsHash)
-      return this.finish(job, "cancelled", null, SUPERSEDED);
-    if (pins.rows.length === 0) {
-      await fs.rm(
-        path.join(
-          workspaceLocation(config, job.workflowVersionId).root,
-          "skills",
-        ),
-        {
-          recursive: true,
-          force: true,
-        },
-      );
-      return this.finish(job, "succeeded", {
+    if (pinSetHash(pins.rows) !== job.pinsHash) return null;
+    if (pins.rows.length === 0)
+      return {
         status: "blocked",
         sources: [],
         blockers: ["Pin at least one Skill version before continuing"],
-      });
-    }
+      };
     const materialized = await materializeWorkspace(
-      config,
+      directory,
       blobs,
-      job.workflowVersionId,
       pins.rows,
     );
     const candidates = await checkSkillSources({
@@ -1026,29 +927,7 @@ export class SourceCheckWorker {
       sources.every((source) => source.status === "available")
         ? "passed"
         : "blocked";
-    return this.finish(
-      job,
-      "succeeded",
-      { status, sources, blockers },
-      undefined,
-      materialized.relative,
-    );
-  }
-
-  private async renew(job: WorkflowJob): Promise<void> {
-    const { database, dependencies, workerId, leaseMilliseconds } =
-      this.options;
-    await database.query(
-      `update workflow_jobs set lease_until = $4
-        where id = $1 and worker_id = $2 and revision = $3
-          and status = 'running'`,
-      [
-        job.id,
-        workerId,
-        job.revision,
-        new Date(dependencies.clock.now().getTime() + leaseMilliseconds),
-      ],
-    );
+    return { status, sources, blockers };
   }
 
   private async finish(
@@ -1056,55 +935,43 @@ export class SourceCheckWorker {
     status: FinalStatus,
     outcome: FullOutcome | null,
     error?: string,
-    workspacePath?: string,
+    directory?: string,
   ): Promise<WorkflowJob> {
-    const { database, dependencies, workerId } = this.options;
-    const now = dependencies.clock.now();
-    return database.transaction(async (tx) => {
-      const current = await tx.query<JobRow>(
-        `select ${JOB_COLUMNS} from workflow_jobs where id = $1 for update`,
-        [job.id],
-      );
-      const row = current.rows[0];
-      if (row === undefined) return job;
-      // A worker whose lease lapsed must not overwrite the result of the
-      // worker that took its job over.
-      if (
-        row.status !== "running" ||
-        row.worker_id !== workerId ||
-        row.revision !== job.revision
-      )
-        return toJob(row);
-      // Pin changes lock the version first. Locking it here too keeps the pin
-      // set read below from changing before the stage is written.
-      await tx.query(
-        "select id from workflow_versions where id = $1 for no key update",
-        [job.workflowVersionId],
-      );
-      // The pin content can change away and back while this job runs. Its
-      // hash alone cannot make a superseded check current again.
+    const { dependencies, workerId, config } = this.options;
+    return acceptWorkflowJob(this.options, job, async (tx, finish) => {
+      const now = dependencies.clock.now();
       const latestCheck = await readSourceCheck(tx, job.workflowVersionId);
-      if (latestCheck?.jobId !== job.id) {
-        status = "cancelled";
-        outcome = null;
-        error = SUPERSEDED;
-      }
-      const updated = await tx.query<JobRow>(
-        `update workflow_jobs set status = $2, finished_at = $3, lease_until = null,
-            outcome = $4::jsonb, error = $5, revision = revision + 1
-          where id = $1 returning ${JOB_COLUMNS}`,
-        [
-          job.id,
-          status,
-          now,
-          outcome === null ? null : JSON.stringify(outcome),
-          error ?? null,
-        ],
-      );
       if (
-        outcome !== null &&
-        (await pinsForHash(tx, job.workflowVersionId)) === job.pinsHash
-      ) {
+        latestCheck?.jobId !== job.id ||
+        (await pinsForHash(tx, job.workflowVersionId)) !== job.pinsHash
+      )
+        return finish("cancelled", null, SUPERSEDED);
+      if (outcome !== null) {
+        const { root, relative } = workspaceLocation(
+          config,
+          job.workflowVersionId,
+        );
+        let workspacePath: string | undefined;
+        if (directory) {
+          await fs.rm(path.join(root, "skills"), {
+            recursive: true,
+            force: true,
+          });
+          if (outcome.sources.length) {
+            await fs.rename(
+              path.join(directory, "skills"),
+              path.join(root, "skills"),
+            );
+            await fs.rename(
+              path.join(directory, "source-manifest.json"),
+              path.join(root, "source-manifest.json"),
+            );
+            workspacePath = relative;
+          } else
+            await fs.rm(path.join(root, "source-manifest.json"), {
+              force: true,
+            });
+        }
         await tx.query(
           `update workflow_source_checks set status = $2, sources = $3::jsonb,
               blockers = $4::jsonb, workspace_path = $5, finished_at = $6,
@@ -1135,7 +1002,7 @@ export class SourceCheckWorker {
               now,
             ],
           );
-        await recordAudit(tx, dependencies, {
+        await tx.audit({
           actor: {
             personId: null,
             credential: { kind: "worker", id: workerId },
@@ -1153,9 +1020,7 @@ export class SourceCheckWorker {
           requestId: job.id,
         });
         if (outcome.status === "passed")
-          await notifyWorkflowRoles(
-            tx,
-            dependencies,
+          await tx.notifyRoles(
             job.workflowVersionId,
             "sources",
             "gate-ready",
@@ -1163,7 +1028,7 @@ export class SourceCheckWorker {
             ["Engineer"],
           );
       }
-      return toJob(updated.rows[0]!);
+      return finish(status, outcome, error);
     });
   }
 
@@ -1180,7 +1045,7 @@ export class SourceCheckWorker {
         .replaceAll(path.resolve(directory), name)
         .replaceAll(directory, name);
     }
-    return message;
+    return boundedFailure(message);
   }
 }
 

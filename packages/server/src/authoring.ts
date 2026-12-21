@@ -543,7 +543,7 @@ export async function requestLaneJobs(
       before: null,
       after: {
         revision: job.revision,
-        hash: job.result_hash ?? job.context_hash,
+        hash: job.result_hash ?? job.input_hash,
       },
       reason,
       requestId: actor.requestId,

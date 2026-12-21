@@ -1,3 +1,4 @@
+import { records } from "./records.js";
 import {
   canonicalHash,
   type WorkflowReviewerPolicy,
@@ -16,7 +17,7 @@ import type { Person } from "./people.js";
 import { readPersonById } from "./people.js";
 import { publishedProtocol, readPublishedPackage } from "./publications.js";
 import { RequestError } from "./http/errors.js";
-import { recordAudit, type WriteContext } from "./audit.js";
+import { type WriteContext } from "./audit.js";
 
 export interface RunGateRow {
   id: string;
@@ -230,6 +231,7 @@ export async function syncRunGate(
       new Date(Math.max(deps.clock.now().getTime(), after)),
     ],
   );
+  const transaction = records(tx, deps);
   const people = await tx.query<{ person_id: string }>(
     "select distinct person_id from role_bindings where workflow_id=$1 and person_id is not null",
     [run.workflow_id],
@@ -237,17 +239,10 @@ export async function syncRunGate(
   for (const { person_id } of people.rows) {
     const person = await readPersonById(tx, person_id);
     if (person && (await runGateReviewer(tx, run.workflow_id, person, policy)))
-      await tx.query(
-        "insert into inbox_items(id,person_id,workflow_version_id,gate,kind,event_id,run_gate_id,created_at,updated_at) values($1,$2,$3,$4,'gate-ready',$5,$5,$6,$6) on conflict do nothing",
-        [
-          deps.ids.next(),
-          person.id,
-          published.publication.workflowVersionId,
-          `run:${id}`,
-          id,
-          deps.clock.now(),
-        ],
-      );
+      await transaction.notify(published.publication.workflowVersionId, id, {
+        kind: "gate-ready",
+        reviewer: { personId: person.id },
+      });
   }
   const invitations = await tx.query<{ binding_id: string; roles: string[] }>(
     "select min(id) as binding_id,array_agg(distinct role) as roles from role_bindings where workflow_id=$1 and person_id is null group by lower(email)",
@@ -255,17 +250,10 @@ export async function syncRunGate(
   );
   for (const invitation of invitations.rows) {
     if (attestRoles(invitation.roles, policy) === null) continue;
-    await tx.query(
-      "insert into inbox_items(id,binding_id,workflow_version_id,gate,kind,event_id,run_gate_id,created_at,updated_at) values($1,$2,$3,$4,'gate-ready',$5,$5,$6,$6) on conflict do nothing",
-      [
-        deps.ids.next(),
-        invitation.binding_id,
-        published.publication.workflowVersionId,
-        `run:${id}`,
-        id,
-        deps.clock.now(),
-      ],
-    );
+    await transaction.notify(published.publication.workflowVersionId, id, {
+      kind: "gate-ready",
+      reviewer: { bindingId: invitation.binding_id },
+    });
   }
 }
 
@@ -350,7 +338,7 @@ export async function answerRunGate(
     gate.id,
   ]);
   await closeRunGateInbox(tx, deps, gate.id);
-  await recordAudit(tx, deps, {
+  await records(tx, deps).audit({
     actor: { personId: context.personId, credential: context.credential },
     channel: context.channel,
     action: "run_gate.answered",

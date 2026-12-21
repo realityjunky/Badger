@@ -28,6 +28,8 @@ export interface InboxItem {
   semanticVersion?: string | null;
   gate: string;
   kind:
+    | "finding-updated"
+    | "package-published"
     | "gate-ready"
     | "script-effect-review"
     | "gate-invalidated"

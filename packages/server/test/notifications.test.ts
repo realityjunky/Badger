@@ -60,6 +60,7 @@ async function call<T = Record<string, unknown>>(
 
 async function setup(
   options: {
+    channel?: StubWeComRobot["channel"];
     realChannel?: boolean;
     environment?: Record<string, string | undefined>;
     wecomLongConnectionUrl?: string;
@@ -67,7 +68,8 @@ async function setup(
 ) {
   robot = await startStubWeComRobot();
   service = await startTestService({
-    notificationChannel: options.realChannel ? undefined : robot.channel,
+    notificationChannel:
+      options.channel ?? (options.realChannel ? undefined : robot.channel),
     wecomLongConnectionUrl: options.wecomLongConnectionUrl,
     environment: {
       BADGER_BOOTSTRAP_ADMINISTRATORS: admin.email,
@@ -1789,6 +1791,210 @@ describe("WeCom notification channels", () => {
       409,
     );
   });
+  it("rolls back inbox and audit with the action and retries committed actions in order", async () => {
+    const keys: string[] = [];
+    const { workflowId, versionId } = await setup({
+      channel: {
+        post: async (_target, _message, key) => {
+          keys.push(key);
+          if (keys.length === 2)
+            return {
+              ok: false,
+              error: "Channel failed after commit",
+              retryAfterMilliseconds: 15000,
+            };
+          return { ok: true };
+        },
+      },
+    });
+    const path = `/workflows/${workflowId}/notifications`;
+    await call(
+      "PUT",
+      path + "/channel",
+      {
+        revision: 0,
+        label: "Research",
+        webhookUrl,
+        language: "en",
+        confirmed: true,
+      },
+      owner,
+    );
+    await service.runNotificationJobs();
+    const drafts = `/workflows/${workflowId}/versions/${versionId}/drafting-jobs`;
+    const { round } = await call<{ round: { id: string } }>(
+      "POST",
+      `/workflows/${workflowId}/versions/${versionId}/questionnaire/rounds`,
+      { title: "Drafts" },
+      engineer,
+      201,
+    );
+    const { job } = await call<{ job: { id: string; revision: number } }>(
+      "POST",
+      drafts,
+      { kind: "draft-questions", roundId: round.id, confirmed: true },
+      engineer,
+      201,
+    );
+    const url = drafts + "/" + job.id;
+    const { job: claimed } = await call<{
+      job: { lease: { id: string }; contextHash: string; revision: number };
+    }>("POST", url + "/claim", { revision: job.revision }, engineer);
+    const submission = {
+      leaseId: claimed.lease.id,
+      contextHash: claimed.contextHash,
+      revision: claimed.revision,
+      result: {
+        questions: [
+          {
+            text: "Which format?",
+            topic: "scope",
+            targets: [{ kind: "workflow", id: "workflow" }],
+            rationale: "Select a format",
+            evidence: [],
+            assignees: [{ kind: "role", role: "Field expert" }],
+            priority: 10,
+          },
+        ],
+      },
+    };
+    const audit = async () =>
+      (
+        await call<{ events: unknown[] }>(
+          "GET",
+          `/audit-events?targetId=${job.id}&action=drafting-job.submitted`,
+        )
+      ).events;
+    service.failNextTransaction("40001", "outbox");
+    await call("POST", url + "/submit", submission, engineer, 503);
+    expect(await call("GET", url, undefined, engineer)).toMatchObject({
+      job: { status: "claimed", result: null },
+    });
+    expect(await audit()).toHaveLength(0);
+    expect(await call("GET", "/me/inbox", undefined, engineer)).toMatchObject({
+      items: [],
+    });
+    service.clock.advance(3100);
+    expect(await service.runNotificationJobs()).toBe(0);
+    await call("POST", url + "/submit", submission, engineer);
+    await call("POST", url + "/submit", submission, engineer, 409);
+    const { job: another } = await call<{
+      job: { id: string; revision: number };
+    }>(
+      "POST",
+      drafts,
+      { kind: "draft-questions", roundId: round.id, confirmed: true },
+      engineer,
+      201,
+    );
+    const { job: nextClaim } = await call<{ job: typeof claimed }>(
+      "POST",
+      drafts + "/" + another.id + "/claim",
+      { revision: another.revision },
+      engineer,
+    );
+    await call(
+      "POST",
+      drafts + "/" + another.id + "/submit",
+      {
+        ...submission,
+        leaseId: nextClaim.lease.id,
+        contextHash: nextClaim.contextHash,
+        revision: nextClaim.revision,
+      },
+      engineer,
+    );
+    expect(await service.runNotificationJobs()).toBe(1);
+    expect(await call("GET", url, undefined, engineer)).toMatchObject({
+      job: { status: "submitted" },
+    });
+    const log = async () =>
+      (
+        await call<{
+          deliveries: {
+            status: string;
+            contract: { idempotencyKey: string };
+          }[];
+        }>("GET", path + "/deliveries", undefined, owner)
+      ).deliveries;
+    expect((await log()).map((row) => row.status)).toEqual([
+      "queued",
+      "retry",
+      "sent",
+    ]);
+    service.clock.advance(3100);
+    expect(await service.runNotificationJobs({ workerId: "restart" })).toBe(0);
+    service.clock.advance(11900);
+    expect(await service.runNotificationJobs({ workerId: "restart" })).toBe(1);
+    expect(keys[2]).toBe(keys[1]);
+    service.clock.advance(3100);
+    expect(await service.runNotificationJobs()).toBe(1);
+    expect(await service.runNotificationJobs()).toBe(0);
+    expect(keys[3]).not.toBe(keys[2]);
+    expect(await audit()).toHaveLength(1);
+    expect((await log()).map((row) => row.status)).toEqual([
+      "sent",
+      "sent",
+      "sent",
+    ]);
+  });
+
+  it("rejects a late acknowledgement and retries with the same delivery identity", async () => {
+    const effects = new Set<string>();
+    const attempts: string[] = [];
+    const { workflowId } = await setup({
+      channel: {
+        post: async (_target, _message, key) => {
+          effects.add(key);
+          attempts.push(key);
+          if (attempts.length === 1) service.clock.advance(30_000);
+          return { ok: true };
+        },
+      },
+    });
+    const path = `/workflows/${workflowId}/notifications`;
+    await call(
+      "PUT",
+      path + "/channel",
+      {
+        revision: 0,
+        label: "Research",
+        webhookUrl,
+        language: "en",
+        confirmed: true,
+      },
+      owner,
+    );
+    expect(await service.runNotificationJobs()).toBe(2);
+    expect(await service.runNotificationJobs({ workerId: "replacement" })).toBe(
+      0,
+    );
+    expect(attempts).toHaveLength(2);
+    expect(effects.size).toBe(1);
+    const { deliveries } = await call<{ deliveries: { id: string }[] }>(
+      "GET",
+      path + "/deliveries",
+      undefined,
+      owner,
+    );
+    expect(deliveries).toMatchObject([
+      {
+        status: "sent",
+        attempts: 2,
+        contract: {
+          idempotencyKey: attempts[0],
+          resultHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
+        },
+      },
+    ]);
+    expect(
+      await call(
+        "GET",
+        `/audit-events?targetId=${deliveries[0]!.id}&action=job.succeeded`,
+      ),
+    ).toMatchObject({ events: [{ channel: "worker" }] });
+  });
+
   it("keeps failed delivery out of the questionnaire transaction and retries with backoff", async () => {
     const { workflowId, versionId } = await setup();
     await call(

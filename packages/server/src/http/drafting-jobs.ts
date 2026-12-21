@@ -7,6 +7,7 @@ import {
   reconcileAuthoringJobs,
 } from "../authoring.js";
 import { portableAuthoringHistory } from "../authoring-history.js";
+import { recordTransaction } from "../records.js";
 import { createHash } from "node:crypto";
 import { canonicalHash } from "@realityjunky/badger";
 import {
@@ -113,7 +114,7 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
   // Serialize this person's replay keys before workflow locks, including
   // requests targeting different workflow versions on separate connections.
   const decisionCommit = action === "accept" || action === "reject";
-  const result = await database.transaction(async (tx) => {
+  const result = await recordTransaction(database, deps, async (tx) => {
     if (decisionCommit)
       // FK checks in workflow-first writers take KEY SHARE on this row.
       // NO KEY UPDATE serializes replay keys without blocking those checks.
@@ -230,6 +231,7 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
       fields(body, [
         "kind",
         "confirmed",
+        "requestId",
         ...REQUEST_FIELDS[body.kind as DraftingKind],
       ]);
       const parentQuestionId =
@@ -281,6 +283,11 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
           locale,
         },
         current,
+        undefined,
+        undefined,
+        body.requestId === undefined
+          ? undefined
+          : textInput(body.requestId, "requestId", 200),
       );
       return { status: 201, value: { job: publicDraftingJob(job) } };
     }

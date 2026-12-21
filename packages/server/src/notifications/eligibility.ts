@@ -142,6 +142,8 @@ export async function eligibleNotificationItems(
       case "answer-submitted":
       case "question-reopened":
       case "concern-raised":
+      case "finding-updated":
+      case "package-published":
       case "job-submitted":
         canAct = questionnaire.compose;
         break;

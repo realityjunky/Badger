@@ -111,7 +111,7 @@ export async function routeNotificationAction(
 ): Promise<boolean> {
   const action = (
     await tx.query<{ id: string }>(
-      "select id from notification_actions where processed_at is null order by created_at, id limit 1 for update skip locked",
+      "select id from notification_actions where processed_at is null order by position limit 1 for update",
     )
   ).rows[0];
   if (action === undefined) return false;
