@@ -32,6 +32,7 @@ describe("Badger npm workspace", () => {
       ".",
       "./engine",
       "./workflow-runtime",
+      "./runtime-contract",
       "./skill-runtime",
       "./workflow-names",
       "./prompts",

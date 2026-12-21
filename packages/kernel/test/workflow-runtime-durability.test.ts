@@ -596,6 +596,12 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
       findings: [expect.objectContaining({ code: "recovery-required" })],
     });
 
+    await expect(
+      createWorkflowRuntime(undefined, {
+        compatibilityPolicy: { mode: "refuse" },
+      }).recover(runRoot),
+    ).rejects.toMatchObject({ finding: { code: "runtime-incompatible" } });
+    expect(await readWorkflowTransitionJournal(runRoot)).toStrictEqual(journal);
     const recovered = await runtime.recover(runRoot);
     expect(recovered).toMatchObject({
       disposition: "continue",

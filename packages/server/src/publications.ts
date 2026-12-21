@@ -5,6 +5,9 @@ import {
   approveReview,
   publishState,
   createPackageSnapshot,
+  assertWorkflowRuntimeStart,
+  publishedRuntimePin,
+  workflowExecutionPin,
   verifyPackageSnapshot,
   canonicalHash,
   reviewState,
@@ -219,11 +222,24 @@ export async function reviewGateState(
     );
   if (action === "publication" && readiness.state !== "publishable")
     blockers.push(...readiness.publication.blockers);
+  const evaluated = loaded.state.eval?.runtime?.identity;
+  const runtimeCompatibility = evaluated
+    ? (workflowExecutionPin(evaluated) ?? null)
+    : null;
+  try {
+    assertWorkflowRuntimeStart(runtimeCompatibility ?? undefined);
+  } catch {
+    blockers.push(
+      "Re-evaluate the package on its pinned runtime before publication",
+    );
+  }
   return {
     preview: gatePreview({
       gate: action,
+      runtimeCompatibility,
       workflowVersionId: versionId,
       boundHashes: {
+        runtimeCompatibility: canonicalHash(runtimeCompatibility),
         ...(outstanding.hash && { findings: outstanding.hash }),
         package: loaded.saved.assembled_hash ?? canonicalHash(null),
         generation: loaded.saved.id,
@@ -328,6 +344,15 @@ export async function recordPackageSignOff(
         );
         if (snapshot.packageHash !== loaded.saved.assembled_hash)
           throw new Error("Published bytes differ from the approved package");
+        const pin = publishedRuntimePin(snapshot);
+        assertWorkflowRuntimeStart(pin);
+        if (
+          canonicalHash(pin ?? null) !==
+          confirmation.boundHashes.runtimeCompatibility
+        )
+          throw new Error(
+            "Published runtime differs from the confirmed preview",
+          );
         await tx.query(
           `insert into published_packages(id,workflow_version_id,review_id,package_id,package_hash,publisher_id,publisher_name,published_at,snapshot) values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)`,
           [
@@ -460,7 +485,13 @@ export async function readPublishedPackage(
       "Published package integrity verification failed",
     );
   }
-  return { publication: publishedMetadata(row), snapshot: row.snapshot };
+  return {
+    publication: {
+      ...publishedMetadata(row),
+      runtimeCompatibility: publishedRuntimePin(row.snapshot) ?? null,
+    },
+    snapshot: row.snapshot,
+  };
 }
 
 export function publishedProtocol(snapshot: PackageSnapshot): WorkflowProtocol {

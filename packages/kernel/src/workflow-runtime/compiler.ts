@@ -44,6 +44,7 @@ import {
   validateWorkflowFinalizationDefinition,
 } from "./finalization.js";
 import { approvalRequirementProblems } from "./approval-requirements.js";
+import { workflowRuntimePin } from "./compatibility.js";
 
 interface CompiledWorkflow {
   package: SkillPackage;
@@ -852,6 +853,7 @@ export async function compileWorkflow(
       packageHash,
       snapshotHash: "",
       nodeToStep,
+      ...workflowRuntimePin(executableProtocol.schemaVersion),
       ...(revisioned
         ? {
             capabilityVersion: 3 as const,

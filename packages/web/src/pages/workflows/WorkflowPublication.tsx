@@ -415,6 +415,15 @@ export function WorkflowPublication({
             {preview?.preview.boundHashes.package}
           </code>
         </p>
+        {preview?.preview.runtimeCompatibility && (
+          <p>
+            {t("publication.runtime")}{" "}
+            <code className="publication-hash">
+              {preview.preview.runtimeCompatibility.runtimeBuildId} ·{" "}
+              {preview.preview.runtimeCompatibility.compatibilityPolicy}
+            </code>
+          </p>
+        )}
       </Modal>
       <WorkflowHostInstall
         workflowId={detail.workflow.id}

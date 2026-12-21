@@ -1,4 +1,5 @@
 import type { OrchestrationMode, StepAction } from "../skill-runtime/types.js";
+import type { WorkflowRuntimePin } from "../workflow-runtime/compatibility.js";
 import type {
   DecisionScalar,
   WorkflowArtifactId,
@@ -25,7 +26,7 @@ import type {
 export type RunStatus =
   "running" | "waiting" | "completed" | "failed" | "blocked";
 
-export interface RuntimeIdentity {
+export interface RuntimeIdentity extends Partial<WorkflowRuntimePin> {
   protocolHash: string;
   packageHash: string;
   snapshotHash: string;

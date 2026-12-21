@@ -68,6 +68,22 @@ it("authorizes Run observation and operation, fixes registration identity, and v
     secret = token,
   ) => f.call(url, "POST", value, as, status, secret);
   await post(route, { ...registration, packageHash: "0".repeat(64) }, 409);
+  const legacy = { ...current.execution };
+  delete legacy.runtimeBuildId;
+  await post(route, { ...registration, execution: legacy }, 400);
+  delete legacy.compatibilityPolicy;
+  delete legacy.runtimeContractVersion;
+  delete legacy.packageSchemaVersion;
+  delete legacy.protocolSchemaVersion;
+  await post(route, { ...registration, execution: legacy }, 409);
+  await post(
+    route,
+    {
+      ...registration,
+      execution: { ...current.execution, runtimeBuildId: "unknown-build" },
+    },
+    409,
+  );
   await post(route, { ...registration, testRun: true }, 403);
   await Promise.all([post(route, registration), post(route, registration)]);
   for (const changed of [

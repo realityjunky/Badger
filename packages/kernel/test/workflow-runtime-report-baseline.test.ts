@@ -2,97 +2,23 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
-import { normalizeWorkflow, standaloneRunDir } from "../src/index.js";
+import { standaloneRunDir } from "../src/index.js";
 import {
   createWorkflowRuntime,
   type WorkflowRunReport,
 } from "../src/workflow-runtime/public.js";
 
-const protocol = normalizeWorkflow({
-  kind: "workflow-kernel",
-  name: "report-baseline",
-  goal: "Review a synthetic report.",
-  capabilities: {
-    version: 3,
-    features: ["conditional-routing", "revisioned-attempts"],
-  },
-  customNodes: [
-    {
-      id: "produce",
-      label: "Produce",
-      kind: "action",
-      responsibility: "Write a synthetic report.",
-      implementation: {
-        skill: "producer",
-        operation: "default",
-        scope: "main",
-      },
-      operations: ["require", "augment", "disable"],
-      outputSchemas: ["report.v1"],
-      guardrails: [],
-    },
-    {
-      id: "review",
-      label: "Review",
-      kind: "decision",
-      responsibility: "Decide whether to release the report.",
-      implementation: {
-        skill: "reviewer",
-        operation: "default",
-        scope: "main",
-      },
-      operations: ["require", "augment", "disable"],
-      outputSchemas: [],
-      guardrails: [],
-      decision: {
-        id: "release",
-        question: "Release the report?",
-        choices: [{ id: "yes", label: "Release", to: null }],
-        reviewer: { authorities: ["operator"] },
-        rationale: { required: true },
-      },
-    },
-  ],
-  routing: {
-    transitions: [{ from: "produce", to: "review", condition: "success" }],
-  },
-  outputSchemas: [
-    {
-      id: "report.v1",
-      description: "Synthetic report.",
-      artifacts: [
-        {
-          id: "report",
-          kind: "file",
-          paths: ["report.txt"],
-          required: true,
-          validations: ["artifact-exists"],
-          verification: "receipt",
-        },
-      ],
-      evidence: [{ id: "summary", required: true }],
-    },
-  ],
-}).protocol;
-
+import {
+  baselineProtocol as protocol,
+  frozenReport,
+  type reportNames,
+} from "./fixtures/runtime-contract.js";
 async function checkReport(
-  name: string,
+  name: (typeof reportNames)[number],
   report: WorkflowRunReport | null,
   runRoot: string,
 ) {
-  const fixture = new URL(
-    `./fixtures/run-reports/${name}.json`,
-    import.meta.url,
-  );
-  const expected = JSON.parse(
-    await fs.readFile(fixture, "utf8"),
-    (key, value) => {
-      if (key === "path" && value === "$RUN_ROOT") return runRoot;
-      if (key === "path" && value === "$RUN_ROOT/report.txt")
-        return path.join(runRoot, "report.txt");
-      return value;
-    },
-  );
+  const expected = await frozenReport(name, runRoot);
   expect(JSON.parse(JSON.stringify(report)), name).toStrictEqual(expected);
 }
 

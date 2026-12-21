@@ -14,6 +14,7 @@ import {
 } from "@realityjunky/badger";
 import {
   createWorkflowRuntime,
+  WORKFLOW_RUN_SNAPSHOT_BOUNDS,
   previewPhaseHandoff,
   type PhaseHost,
   requestWorkflowUpstreamReview,
@@ -21,6 +22,14 @@ import {
   validateWorkflowMachineVerification,
   workflowGateBinding,
   workflowContinuationRequiresRecovery as requiresRecovery,
+  parseWorkflowRuntimeRecoveryQueue,
+  parseWorkflowRuntimeReport,
+  workflowMachineSubmissionSchema as submission,
+  parseWorkflowRuntimeStartRequirements,
+  parseWorkflowRuntimeRecoveryNotice,
+  negotiateWorkflowRuntimeContract,
+  workflowRuntimeContractOffer,
+  type WorkflowRuntimeRecoveryQueue as RecoveryQueue,
   type WorkflowContinuation,
   type WorkflowDecisionSubmission,
   type WorkflowRunReport,
@@ -60,12 +69,6 @@ interface Queue {
   lastAcknowledged: number;
   acknowledgedReportHash?: string;
   report: WorkflowRunReport;
-}
-interface RecoveryQueue {
-  required: boolean;
-  requests: { requestId: string; noticeId: string | null }[];
-  noticeId?: string;
-  noticeHash?: string;
 }
 const BINDING = ".badger/mcp-binding.json",
   QUEUE = ".badger/mcp-queue.json",
@@ -134,28 +137,9 @@ function noticeHash(current: WorkflowContinuation) {
   });
 }
 async function recoveryQueue(root: string): Promise<RecoveryQueue> {
-  const value = await read<RecoveryQueue>(root, RECOVERY_QUEUE);
-  if (!value) return { required: false, requests: [] };
-  if (
-    typeof value.required !== "boolean" ||
-    (value.required &&
-      (typeof value.noticeId !== "string" ||
-        !/^[A-Za-z0-9_-]{1,200}$/u.test(value.noticeId))) ||
-    !Array.isArray(value.requests) ||
-    value.requests.length > 64 ||
-    !value.requests.every(
-      (request) =>
-        request &&
-        typeof request === "object" &&
-        typeof request.requestId === "string" &&
-        /^[A-Za-z0-9_-]{1,200}$/u.test(request.requestId) &&
-        (request.noticeId === null ||
-          (typeof request.noticeId === "string" &&
-            /^[A-Za-z0-9_-]{1,200}$/u.test(request.noticeId))),
-    )
-  )
-    throw new Error("Invalid durable Run recovery queue");
-  return value;
+  const value = await read<unknown>(root, RECOVERY_QUEUE);
+  if (value === null) return { required: false, requests: [] };
+  return parseWorkflowRuntimeRecoveryQueue(value);
 }
 async function runRoot(args: { projectRoot: string; runId: string }) {
   if (!path.isAbsolute(args.projectRoot))
@@ -374,8 +358,12 @@ export class LocalRuns {
     )
       throw new Error("The durable Run queue identity changed");
     const lastAcknowledged = previous?.lastAcknowledged ?? 0;
-    const report = await runtime.readReport(target(args), lastAcknowledged);
-    if (!report) throw new Error("This local Run has not started");
+    const rawReport = await runtime.readReport(target(args), lastAcknowledged);
+    if (!rawReport) throw new Error("This local Run has not started");
+    const report = parseWorkflowRuntimeReport(rawReport, {
+      runId: args.runId,
+      afterSequence: lastAcknowledged,
+    });
     if (lastAcknowledged > report.lastSequence)
       throw new Error(
         "The Run event stream moved behind its mirror acknowledgement",
@@ -443,13 +431,13 @@ export class LocalRuns {
         binding,
         `/runs/${binding.registrationId}/recovery`,
         "POST",
-        {
+        parseWorkflowRuntimeRecoveryNotice({
           required: true,
           requestId: recovery.noticeId,
           ...(requiresRecovery(current)
             ? { recoveries: recovery.requests, revision: current.revision }
             : {}),
-        },
+        }),
       );
       this.noticed.set(key, recovery.noticeId!);
       if (requiresRecovery(current) && !current.finalizationPending) {
@@ -512,10 +500,10 @@ export class LocalRuns {
         binding,
         `/runs/${binding.registrationId}/recovery`,
         "POST",
-        {
+        parseWorkflowRuntimeRecoveryNotice({
           required: true,
           requestId: recovery.noticeId,
-        },
+        }),
       );
       this.noticed.set(key, recovery.noticeId!);
     }
@@ -540,7 +528,10 @@ export class LocalRuns {
       if (this.closed) return;
       const batch: typeof events = [];
       let bytes = 0;
-      while (offset < events.length && batch.length < 64) {
+      while (
+        offset < events.length &&
+        batch.length < WORKFLOW_RUN_SNAPSHOT_BOUNDS.maxBatchEvents
+      ) {
         const event = events[offset];
         const size = Buffer.byteLength(JSON.stringify(event));
         if (batch.length && bytes + size > 768 * 1024) break;
@@ -597,7 +588,9 @@ export class LocalRuns {
                 noticeId: latestRecovery.noticeId,
                 noticeHash: latestRecovery.noticeHash,
               }
-            : { required: false };
+            : {
+                required: false,
+              };
           if (settles && latestRecovery.noticeId === recovery.noticeId) {
             // The service settled this notice. An interruption that recurred
             // while the report was in flight needs a new one.
@@ -609,7 +602,9 @@ export class LocalRuns {
                     noticeId: randomUUID(),
                     noticeHash: noticeHash(now),
                   }
-                : { required: false };
+                : {
+                    required: false,
+                  };
           }
           await write(root, RECOVERY_QUEUE, {
             ...notice,
@@ -648,21 +643,29 @@ export class LocalRuns {
       this.registered.get(key) === observedPackageHash
     )
       return;
-    const response = await this.request<{ run: { lastSequence: number } }>(
-      binding,
-      `/runs/${binding.registrationId}`,
-      "POST",
-      {
-        workflowId: binding.workflowId,
-        publicationId: binding.publicationId,
-        packageHash: binding.packageHash,
-        observedPackageHash,
-        localRunId: binding.localRunId,
-        hostLabel: binding.hostLabel,
-        testRun: binding.testRun,
-        execution,
-      },
-    );
+    const response = await this.request<{
+      run: {
+        lastSequence: number;
+        runtimeContract?: typeof workflowRuntimeContractOffer;
+      };
+    }>(binding, `/runs/${binding.registrationId}`, "POST", {
+      workflowId: binding.workflowId,
+      publicationId: binding.publicationId,
+      packageHash: binding.packageHash,
+      observedPackageHash,
+      localRunId: binding.localRunId,
+      hostLabel: binding.hostLabel,
+      testRun: binding.testRun,
+      execution,
+    });
+    if (
+      response.run.runtimeContract !== undefined &&
+      !negotiateWorkflowRuntimeContract(
+        response.run.runtimeContract,
+        workflowRuntimeContractOffer.capabilities,
+      ).compatible
+    )
+      throw new Error("The Run mirror does not support this Runtime Contract");
     await this.withQueue(
       { projectRoot: path.resolve(key, "../../.."), runId: binding.localRunId },
       async () => {
@@ -820,29 +823,6 @@ export class LocalRuns {
   }
 }
 
-const submission = z
-  .object({
-    kind: z.literal("machine").optional(),
-    actionId: id,
-    status: z.enum(["succeeded", "failed"]),
-    summary: z.string().max(50000),
-    runId: id.optional(),
-    revision: z.number().int().min(0).optional(),
-    nodeId: z.string().max(200).nullable().optional(),
-    cycleId: z.string().max(200).nullable().optional(),
-    attemptId: id.optional(),
-    execution: z.record(z.string(), z.unknown()).optional(),
-    artifacts: z.record(z.string(), z.string()).optional(),
-    state: z.record(z.string(), z.string()).optional(),
-    evidence: z.record(z.string(), z.unknown()).optional(),
-    routing: z.record(z.string(), z.string()).optional(),
-    artifactVersions: z.record(z.string(), z.string()).optional(),
-    verification: z.unknown().optional(),
-    verificationReceipts: z.unknown().optional(),
-    verificationReceiptIds: z.array(id).optional(),
-    receiptIds: z.array(id).optional(),
-  })
-  .strict();
 export function operatorTools(
   api: BadgerApi,
   runs: LocalRuns,
@@ -1018,7 +998,18 @@ export function operatorTools(
         const access = await api.request<{
           personId: string;
           agentHost: string;
+          runtimeContract?: typeof workflowRuntimeContractOffer;
         }>(`/workflows/${args.workflowId}/runs/access?testRun=${args.testRun}`);
+        if (
+          access.runtimeContract !== undefined &&
+          !negotiateWorkflowRuntimeContract(
+            access.runtimeContract,
+            workflowRuntimeContractOffer.capabilities,
+          ).compatible
+        )
+          throw new Error(
+            "The Run mirror does not support this Runtime Contract",
+          );
         const binding: Binding = {
           format: "badger-run-binding-v1",
           deploymentUrl: api.url,
@@ -1120,7 +1111,9 @@ export function operatorTools(
             args.projectRoot,
             false,
           );
-          const startRequirements = await runtime.startRequirements(protocol);
+          const startRequirements = parseWorkflowRuntimeStartRequirements(
+            await runtime.startRequirements(protocol),
+          );
           if (!args.handoffSources) return { startRequirements };
           const host = phaseHost(args.projectRoot, {
             workflowId: args.workflowId,

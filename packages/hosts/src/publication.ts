@@ -1,11 +1,19 @@
 import {
   verifyPackageSnapshot,
+  assertWorkflowRuntimeStart,
+  publishedRuntimePin,
+  canonicalHash,
+  type WorkflowRuntimePin,
   type PackageSnapshot,
 } from "@realityjunky/badger";
 import { deploymentUrl } from "./configuration.js";
 import type { PublishedIdentity } from "./index.js";
 export interface PublishedPackageRead {
-  publication: { id: string; packageHash: string };
+  publication: {
+    id: string;
+    packageHash: string;
+    runtimeCompatibility?: WorkflowRuntimePin | null;
+  };
   snapshot: PackageSnapshot;
 }
 export function verifyPublishedPackage(
@@ -20,7 +28,18 @@ export function verifyPublishedPackage(
     throw new Error(
       "Published package identity does not match the selected version",
     );
-  return verifyPackageSnapshot(value.snapshot);
+  const snapshot = verifyPackageSnapshot(value.snapshot);
+  const pin = publishedRuntimePin(snapshot);
+  if (
+    value.publication.runtimeCompatibility !== undefined &&
+    canonicalHash(value.publication.runtimeCompatibility) !==
+      canonicalHash(pin ?? null)
+  )
+    throw new Error(
+      "Published runtime metadata differs from the verified package",
+    );
+  assertWorkflowRuntimeStart(pin);
+  return snapshot;
 }
 export function publishedPackagePath(identity: PublishedIdentity): string {
   return `/workflows/${encodeURIComponent(identity.workflowId)}/publications/${encodeURIComponent(identity.publicationId)}/package?packageHash=${encodeURIComponent(identity.packageHash)}`;

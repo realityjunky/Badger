@@ -14,6 +14,9 @@ import {
   canonicalHash,
   createPackageSnapshot,
   verifyPackageSnapshot,
+  publishedRuntimePin,
+  assertWorkflowRuntimeStart,
+  type WorkflowRuntimePin,
   type PackageSnapshot,
 } from "@realityjunky/badger";
 import {
@@ -69,6 +72,7 @@ export interface HostPreview {
   publication: PublishedIdentity;
   packageDirectory: string;
   configuration: string;
+  runtimeCompatibility?: WorkflowRuntimePin | null;
   reusesExistingMcp?: true;
   operations: HostOperation[];
   digest: string;
@@ -81,6 +85,7 @@ export type HostPlan = {
   preview: HostPreview;
 };
 interface InstalledPackage extends PublishedIdentity {
+  runtimeCompatibility?: WorkflowRuntimePin;
   inventory: PackageSnapshot["inventory"];
 }
 interface ManagedConfiguration {
@@ -395,11 +400,14 @@ async function compile(
     });
   }
   let publication: PublishedIdentity;
+  let runtimeCompatibility = installed?.runtimeCompatibility;
   let configuration = "";
   let nextConfig = original;
   if (input.action === "install") {
     identifier(input.publication.publicationId);
     verifyPackageSnapshot(input.snapshot);
+    runtimeCompatibility = publishedRuntimePin(input.snapshot);
+    assertWorkflowRuntimeStart(runtimeCompatibility);
     if (input.publication.packageHash !== input.snapshot.packageHash)
       throw new Error("Published package identity does not match its bytes");
     if (!input.snapshot.files.some((f) => f.path === "SKILL.md"))
@@ -457,6 +465,7 @@ async function compile(
     registry.configuration = ownership;
     registry.packages[workflowId] = {
       ...publication,
+      ...(runtimeCompatibility ? { runtimeCompatibility } : {}),
       inventory: structuredClone(input.snapshot.inventory),
     };
     const incoming = new Set(input.snapshot.files.map((f) => f.path));
@@ -588,6 +597,7 @@ async function compile(
     publication,
     packageDirectory,
     configuration,
+    runtimeCompatibility: runtimeCompatibility ?? null,
     ...(reused ? { reusesExistingMcp: true as const } : {}),
     operations: all.map((c) => c.operation),
     digest: "",

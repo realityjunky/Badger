@@ -19,10 +19,10 @@ import {
 import {
   commitExistingRevisionClaim,
   committedRevisionClaimText,
-  parseExecutionIdentity,
   revisionClaimPath,
   type RevisionClaimInput,
 } from "./revision-claim.js";
+import { parseExecutionIdentity } from "./execution.js";
 
 export const WORKFLOW_TRANSITION_JOURNAL_PATH =
   ".badger/transition-journal.json";

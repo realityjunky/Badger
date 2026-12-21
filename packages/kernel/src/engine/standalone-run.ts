@@ -144,7 +144,11 @@ async function checkedStandaloneRunDir(
   try {
     state = await readRunState(runDir);
   } catch (error) {
-    if (!options.allowMalformedState) throw error;
+    if (
+      !options.allowMalformedState ||
+      (error instanceof Error && "finding" in error)
+    )
+      throw error;
     state = null;
   }
   if (state && state.runId !== runId) {
@@ -164,7 +168,11 @@ export async function readStandaloneRunState(
   try {
     return await readRunState(runDir);
   } catch (error) {
-    if (!options.allowMalformedState) throw error;
+    if (
+      !options.allowMalformedState ||
+      (error instanceof Error && "finding" in error)
+    )
+      throw error;
     return null;
   }
 }

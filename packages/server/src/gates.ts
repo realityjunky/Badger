@@ -12,6 +12,8 @@ import { closeGateInbox, notifyWorkflowRoles } from "./inbox.js";
 import type { WorkflowRole } from "./workflow-access.js";
 
 export interface GatePreview {
+  runtimeCompatibility?:
+    import("@realityjunky/badger").WorkflowRuntimePin | null;
   gate: string;
   workflowVersionId: string;
   boundHashes: Record<string, string>;

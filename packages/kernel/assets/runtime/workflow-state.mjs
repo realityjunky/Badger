@@ -9,6 +9,8 @@ import {
   requestWorkflowUpstreamReview,
   previewWorkflowFinalization,
   projectWorkflowState,
+  readWorkflowRunReport,
+  workflowRuntimeReportEnvelope,
   writeWorkflowStateProjection,
 } from "./workflow-runtime.mjs";
 
@@ -321,6 +323,15 @@ async function main() {
       status: "not-started",
       startRequirements: await createWorkflowRuntime().startRequirements(protocol),
     });
+    return;
+  }
+
+  if (command === "report") {
+    const report = await readWorkflowRunReport(target);
+    if (!report) throw new Error("Missing workflow Run.");
+    if (evidenceRaw || (nodeArgument && nodeArgument !== "v1"))
+      throw new Error("Use report or report v1.");
+    printJson(nodeArgument === "v1" ? workflowRuntimeReportEnvelope(report) : report);
     return;
   }
 

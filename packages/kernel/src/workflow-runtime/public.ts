@@ -36,6 +36,7 @@ export type {
   ResumeWorkflowRunOptions,
   StandaloneWorkflowRunLocation,
   StartWorkflowRunOptions,
+  WorkflowRuntimeOptions,
   WorkflowDecisionSubmission,
   WorkflowGateAnswer,
   WorkflowMachineSubmission,
@@ -57,6 +58,31 @@ export type {
   WorkflowCompletionPlan,
   WorkflowRunReport,
 } from "./types.js";
+
+export * from "./contract.js";
+export * from "./wire.js";
+export * from "./versions.js";
+export {
+  workflowRuntimeJsonSchema,
+  workflowRuntimeSchemas,
+  workflowMachineSubmissionSchema,
+} from "./schema.js";
+export { parseWorkflowRuntimeExecutionIdentity } from "./execution.js";
+export {
+  parseWorkflowFinding,
+  parseWorkflowFindingSummary,
+} from "./findings.js";
+export {
+  assertWorkflowRuntimeStart,
+  workflowExecutionPin,
+  workflowRuntimeExecutionMatches,
+  evaluateWorkflowRuntimeCompatibility,
+  workflowRuntimeMigrationHash,
+  workflowRuntimePin,
+  type WorkflowRuntimeCompatibilityPolicy,
+  type WorkflowRuntimeCompatibilityMode,
+  type WorkflowRuntimePin,
+} from "./compatibility.js";
 
 export type { TrajectoryEvent as WorkflowRunEvent } from "../engine/types.js";
 

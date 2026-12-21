@@ -138,6 +138,14 @@ import {
   type WorkflowFindingSummary,
 } from "./findings.js";
 import {
+  assertRuntimeCompatibility,
+  assertRuntimeStartIdentity,
+  assertWorkflowRuntimeStart,
+  workflowRuntimePin,
+  workflowRuntimeExecutionMatches,
+  type WorkflowRuntimeCompatibilityPolicy,
+} from "./compatibility.js";
+import {
   acquireRevisionClaim,
   clearAbandonedLegacyRevisionClaims,
   type RevisionClaimInput,
@@ -169,7 +177,7 @@ import {
   inspectWorkflowCheckpointCandidates,
   WORKFLOW_CHECKPOINT_INDEX_PATH,
   readWorkflowCheckpointIndex,
-  readWorkflowCheckpointProfile,
+  readWorkflowCheckpointIdentity,
   readWorkflowCheckpointRecoveryJournal,
   recoverWorkflowCheckpoint,
   restoreWorkflowCheckpoint,
@@ -259,29 +267,42 @@ function usesWorkflowFinalization(
 
 async function durabilityProfileForLocation(
   location: ResolvedWorkflowRunLocation,
-  options: { allowMalformedState?: boolean } = {},
+  options: {
+    allowMalformedState?: boolean;
+    policy?: WorkflowRuntimeCompatibilityPolicy;
+    mutation?: boolean;
+  } = {},
 ): Promise<WorkflowDurabilityProfile | undefined> {
+  let state, readError;
   try {
-    const state = await location.readState(options);
-    if (state) {
-      if (state.runtimeIdentity?.durabilityProfile) {
-        return state.runtimeIdentity.durabilityProfile;
-      }
-      const journal = await readWorkflowTransitionJournal(location.runRoot);
-      return journal?.execution.durabilityProfile;
-    }
+    state = await location.readState(options);
   } catch (error) {
-    const checkpointProfile = await readWorkflowCheckpointProfile(
-      location.runRoot,
-    );
-    if (checkpointProfile) return checkpointProfile;
-    throw error;
+    if (error instanceof Error && "finding" in error) throw error;
+    readError = error;
   }
+  const check = (record: {
+    runId: string;
+    execution: WorkflowExecutionIdentity;
+  }) => {
+    if (options.mutation)
+      assertRuntimeCompatibility(
+        record.execution,
+        record.runId,
+        options.policy,
+      );
+    return record.execution.durabilityProfile;
+  };
+  const stored =
+    state?.runtimeIdentity &&
+    check({ runId: state.runId, execution: state.runtimeIdentity });
+  if (stored && !options.allowMalformedState) return stored;
   const journal = await readWorkflowTransitionJournal(location.runRoot);
-  if (journal?.execution.durabilityProfile) {
-    return journal.execution.durabilityProfile;
-  }
-  return readWorkflowCheckpointProfile(location.runRoot);
+  if (journal) return check(journal);
+  if (state) return stored;
+  const checkpoint = await readWorkflowCheckpointIdentity(location.runRoot);
+  if (checkpoint) return check(checkpoint);
+  if (readError) throw readError;
+  return undefined;
 }
 
 async function withWorkflowRunLock<T>(
@@ -353,6 +374,7 @@ import type {
   WorkflowRunRegistryEntry,
   WorkflowRunTarget,
   WorkflowRunReport,
+  WorkflowRuntimeOptions,
   WorkflowStateProjection,
   WorkflowStateProjectionStatus,
   WorkflowDecisionSubmission,
@@ -420,29 +442,7 @@ function identityFromState(state: RunState): WorkflowExecutionIdentity {
   if (!state.runtimeIdentity) {
     throw new Error("Run is not a WorkflowRuntime Run");
   }
-  return {
-    protocolHash: state.runtimeIdentity.protocolHash,
-    packageHash: state.runtimeIdentity.packageHash,
-    snapshotHash: state.runtimeIdentity.snapshotHash,
-    nodeToStep: { ...state.runtimeIdentity.nodeToStep },
-    ...(state.runtimeIdentity.capabilityVersion === 3
-      ? { capabilityVersion: 3 as const }
-      : {}),
-    ...(state.runtimeIdentity.resolverHash
-      ? { resolverHash: state.runtimeIdentity.resolverHash }
-      : {}),
-    ...(state.runtimeIdentity.findingCatalogVersion ===
-    WORKFLOW_FINDING_CATALOG_VERSION
-      ? { findingCatalogVersion: WORKFLOW_FINDING_CATALOG_VERSION }
-      : {}),
-    ...(state.runtimeIdentity.durabilityProfile
-      ? {
-          durabilityProfile: structuredClone(
-            state.runtimeIdentity.durabilityProfile,
-          ),
-        }
-      : {}),
-  };
+  return structuredClone(state.runtimeIdentity);
 }
 
 function currentNode(
@@ -482,18 +482,7 @@ function sameExecutionIdentity(
   left: WorkflowExecutionIdentity,
   right: WorkflowExecutionIdentity,
 ): boolean {
-  return (
-    left.protocolHash === right.protocolHash &&
-    left.packageHash === right.packageHash &&
-    left.snapshotHash === right.snapshotHash &&
-    sameStringRecord(left.nodeToStep, right.nodeToStep) &&
-    left.capabilityVersion === right.capabilityVersion &&
-    left.resolverHash === right.resolverHash &&
-    (left.findingCatalogVersion === undefined ||
-      right.findingCatalogVersion === undefined ||
-      left.findingCatalogVersion === right.findingCatalogVersion) &&
-    sameDurabilityProfile(left.durabilityProfile, right.durabilityProfile)
-  );
+  return sameStableValue(left, right);
 }
 
 function samePhase4ExecutionIdentity(
@@ -2766,6 +2755,13 @@ async function verifyStoredPackage(
   if (!pkg.runtime) {
     throw new Error("WorkflowRuntime Skill snapshot has no compiled protocol");
   }
+  if (
+    identity.protocolSchemaVersion !== undefined &&
+    identity.protocolSchemaVersion !== pkg.runtime.protocol.schemaVersion
+  )
+    throw new Error(
+      "WorkflowRuntime protocol schema does not match Skill snapshot",
+    );
   if (pkg.runtime.protocolHash !== identity.protocolHash) {
     throw new Error(
       "WorkflowRuntime protocol identity does not match Skill snapshot",
@@ -2856,6 +2852,15 @@ async function verifyStoredPackage(
       "WorkflowRuntime package identity does not match Skill snapshot",
     );
   }
+  const [started] = await readTrajectory(
+    runRoot,
+    state.trajectoryRef,
+    durabilityReadOptions(state, "trajectoryBytes"),
+  );
+  assertRuntimeStartIdentity(
+    identity,
+    started?.type === "run_started" ? started.data.runtimeIdentity : undefined,
+  );
   if (pkg.runtime.capabilityVersion === 3 && !state.workflowRuntime) {
     throw new Error(
       "WorkflowRuntime revisioned state is missing from Run state",
@@ -4004,6 +4009,23 @@ async function prepareWorkflowSubmission(
   const location = resolveWorkflowRunLocation(target);
   const verified = await verifyStoredRun(location);
   throwOnPhase4SubmissionConflict(verified, submission);
+  if (
+    submission.runId !== undefined &&
+    submission.runId !== verified.state.runId
+  )
+    throw new Error("Submission runId does not match Run");
+  if (
+    !isDecisionSubmission(submission) &&
+    submission.revision !== undefined &&
+    submission.revision !== (verified.state.workflowRuntime?.revision ?? 0)
+  )
+    throw new Error("Submission revision does not match Run revision");
+  if (
+    !isDecisionSubmission(submission) &&
+    submission.execution !== undefined &&
+    !sameExecutionIdentity(submission.execution, verified.identity)
+  )
+    throw new Error("Submission execution identity does not match Run");
   const pending = verified.pending;
   if (
     !pending ||
@@ -5951,6 +5973,7 @@ export async function verifyLocalCheckerResult(
 ) {
   const location = resolveWorkflowRunLocation(target);
   const verified = await verifyStoredRun(location);
+  assertRuntimeCompatibility(verified.identity, verified.state.runId);
   const current = await continuationFromVerifiedRun(verified, location.runRoot);
   if (current.currentNode)
     await assertReturnBudget(
@@ -6041,6 +6064,7 @@ export async function requestWorkflowUpstreamReview(
 ) {
   const location = resolveWorkflowRunLocation(target);
   const before = await verifyStoredRun(location);
+  assertRuntimeCompatibility(before.identity, before.state.runId);
   const submission = await withWorkflowRunLock(
     location,
     "workflow.submit",
@@ -6130,6 +6154,7 @@ export async function reopenWorkflowStage(
 ) {
   const location = resolveWorkflowRunLocation(target);
   const before = await verifyStoredRun(location);
+  assertRuntimeCompatibility(before.identity, before.state.runId);
   return withWorkflowRunLock(
     location,
     "workflow.submit",
@@ -6177,6 +6202,7 @@ export async function withLocalReturnBudget<T>(
 ) {
   const location = resolveWorkflowRunLocation(target);
   const before = await verifyStoredRun(location);
+  assertRuntimeCompatibility(before.identity, before.state.runId);
   const node = before.package.runtime!.protocol.nodes.find(
     (item) => item.id === expected.currentNode,
   );
@@ -6222,12 +6248,10 @@ export async function projectWorkflowHandoff(
   protocol: WorkflowProtocol,
   current: WorkflowContinuation | null,
 ): Promise<WorkflowHandoff> {
-  const execution = await verifyWorkflowProtocol(protocol);
+  const compiled = await verifyWorkflowProtocol(protocol);
   const projectedCurrent = current ? boundedContinuation(current) : null;
-  if (
-    projectedCurrent &&
-    !sameExecutionIdentity(projectedCurrent.execution, execution)
-  ) {
+  const execution = projectedCurrent?.execution ?? compiled;
+  if (!workflowRuntimeExecutionMatches(execution, compiled, true)) {
     throw new Error(
       "WorkflowRuntime handoff identity does not match generated protocol",
     );
@@ -6998,10 +7022,14 @@ async function recoverCheckpointAwareRun(
   location: ResolvedWorkflowRunLocation,
   options: ResumeWorkflowRunOptions & {
     finalizationRecovery?: FinalizationRecovery;
+    compatibilityPolicy?: WorkflowRuntimeCompatibilityPolicy;
   },
   forceCheckpoint: boolean,
 ): Promise<WorkflowContinuation> {
-  const profile = await durabilityProfileForLocation(location);
+  const profile = await durabilityProfileForLocation(location, {
+    mutation: true,
+    policy: options.compatibilityPolicy,
+  });
   if (!profile || !usesWorkflowCheckpoints(profile)) {
     return resumeStoredRun(location, options, forceCheckpoint);
   }
@@ -7161,6 +7189,11 @@ async function recoverCheckpointAwareRun(
     ]);
   }
   const selected = candidates[0].verification;
+  assertRuntimeCompatibility(
+    selected.identity,
+    selected.state.runId,
+    options.compatibilityPolicy,
+  );
   try {
     const restored = await restoreWorkflowCheckpoint(
       location.runRoot,
@@ -7233,7 +7266,20 @@ export async function previewPhaseHandoff(
   return (await phaseInputs(request, host, true)).preview;
 }
 
-export function createWorkflowRuntime(phaseHost?: PhaseHost): WorkflowRuntime {
+export function createWorkflowRuntime(
+  phaseHost?: PhaseHost,
+  deployment: WorkflowRuntimeOptions = {},
+): WorkflowRuntime {
+  const policy = structuredClone(deployment.compatibilityPolicy);
+  const mutationProfile = (
+    location: ResolvedWorkflowRunLocation,
+    recovery = false,
+  ) =>
+    durabilityProfileForLocation(location, {
+      mutation: true,
+      policy,
+      allowMalformedState: recovery,
+    });
   return {
     async startRequirements(protocol) {
       return withStructuredRuntimeErrors(async () => {
@@ -7253,6 +7299,10 @@ export function createWorkflowRuntime(phaseHost?: PhaseHost): WorkflowRuntime {
       return withStructuredRuntimeErrors(async () => {
         const resolved = resolveWorkflowStartLocation(options);
         const compiled = await compileWorkflow(options.protocol);
+        assertWorkflowRuntimeStart(
+          workflowRuntimePin(options.protocol.schemaVersion),
+          policy,
+        );
         const revisioned = compiled.package.runtime?.capabilityVersion === 3;
         // The compiler admits external roots only with revisioned Attempts,
         // so the binding always has WorkflowRuntime state to live in.
@@ -7417,12 +7467,13 @@ export function createWorkflowRuntime(phaseHost?: PhaseHost): WorkflowRuntime {
     ): Promise<WorkflowContinuation> {
       return withStructuredRuntimeErrors(async () => {
         const location = resolveWorkflowRunLocation(target);
-        const profile = await durabilityProfileForLocation(location);
+        const profile = await mutationProfile(location);
         return withWorkflowRunLock(
           location,
           "workflow.resume",
           profile,
           async () => {
+            if (usesWorkflowRunLock(profile)) await mutationProfile(location);
             const journal = await readWorkflowTransitionJournal(
               location.runRoot,
             );
@@ -7465,12 +7516,13 @@ export function createWorkflowRuntime(phaseHost?: PhaseHost): WorkflowRuntime {
     ): Promise<WorkflowContinuation> {
       return withStructuredRuntimeErrors(async () => {
         const location = resolveWorkflowRunLocation(target);
-        const profile = await durabilityProfileForLocation(location);
+        const profile = await mutationProfile(location);
         return withWorkflowRunLock(
           location,
           "workflow.submit",
           profile,
           async () => {
+            if (usesWorkflowRunLock(profile)) await mutationProfile(location);
             const journal = await readWorkflowTransitionJournal(
               location.runRoot,
             );
@@ -7499,6 +7551,11 @@ export function createWorkflowRuntime(phaseHost?: PhaseHost): WorkflowRuntime {
             let prepared: PreparedWorkflowSubmission;
             try {
               prepared = await prepareWorkflowSubmission(target, submission);
+              assertRuntimeCompatibility(
+                prepared.verified.identity,
+                prepared.verified.state.runId,
+                policy,
+              );
             } catch (error) {
               if (error instanceof WorkflowRevisionConflictError) {
                 return conflictContinuation(error.verified, error.finding);
@@ -7805,14 +7862,36 @@ export function createWorkflowRuntime(phaseHost?: PhaseHost): WorkflowRuntime {
     ): Promise<WorkflowContinuation> {
       return withStructuredRuntimeErrors(async () => {
         const location = resolveWorkflowRunLocation(target);
-        const profile = await durabilityProfileForLocation(location, {
-          allowMalformedState: true,
-        });
+        const profile = await mutationProfile(location, true);
         return withWorkflowRunLock(
           location,
           "workflow.recover",
           profile,
           async (lock) => {
+            if (lock) await mutationProfile(location, true);
+            if (usesWorkflowCheckpoints(profile)) {
+              const checkpoint = await readWorkflowCheckpointRecoveryJournal(
+                location.runRoot,
+              );
+              if (checkpoint)
+                assertRuntimeCompatibility(
+                  checkpoint.execution,
+                  checkpoint.runId,
+                  policy,
+                );
+            }
+            if (usesWorkflowFinalization(profile)) {
+              const pending = await readWorkflowFinalizationTransaction(
+                location.runRoot,
+                profile!,
+              );
+              if (pending)
+                assertRuntimeCompatibility(
+                  pending.execution,
+                  pending.runId,
+                  policy,
+                );
+            }
             if (!profile)
               await clearAbandonedLegacyRevisionClaims(location.runRoot);
             if (lock?.takeover && profile?.bounds.runLockBytes) {
@@ -7827,6 +7906,11 @@ export function createWorkflowRuntime(phaseHost?: PhaseHost): WorkflowRuntime {
             );
             let transitionRecovered = false;
             if (journal) {
+              assertRuntimeCompatibility(
+                journal.execution,
+                journal.runId,
+                policy,
+              );
               if (!journal.execution.durabilityProfile) {
                 throw new Error(
                   "Workflow transition journal has no durability profile",
@@ -7948,6 +8032,7 @@ export function createWorkflowRuntime(phaseHost?: PhaseHost): WorkflowRuntime {
                 location,
                 {
                   ...options,
+                  compatibilityPolicy: policy,
                   ...(finalizationRecovery ? { finalizationRecovery } : {}),
                 },
                 transitionRecovered,
@@ -7994,3 +8079,9 @@ export const startWorkflowRun = defaultRuntime.start;
 export const resumeWorkflowRun = defaultRuntime.resume;
 export const submitWorkflowRun = defaultRuntime.submit;
 export const recoverWorkflowRun = defaultRuntime.recover;
+
+export { workflowRuntimeExecutionMatches } from "./compatibility.js";
+export {
+  workflowRuntimeReportEnvelope,
+  workflowRuntimeContractOffer,
+} from "./wire.js";

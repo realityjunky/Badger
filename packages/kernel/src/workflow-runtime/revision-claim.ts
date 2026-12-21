@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { parseExecutionIdentity } from "./execution.js";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import { inspectProtectedProjectPath } from "../engine/protected-project-path.js";
@@ -100,99 +101,6 @@ function nonNegativeInteger(
     throw new Error(`Invalid ${label}: ${key} must be a non-negative integer`);
   }
   return value;
-}
-
-function hash(value: unknown, key: string, label: string): string {
-  const result = requiredText(value, key, label);
-  if (!/^[a-f0-9]{64}$/u.test(result)) {
-    throw new Error(`Invalid ${label}: ${key} must be a SHA-256 hash`);
-  }
-  return result;
-}
-
-export function parseExecutionIdentity(
-  value: unknown,
-  allowLegacy = false,
-): RuntimeIdentity {
-  const label = "Workflow revision claim execution";
-  if (!isRecord(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields(
-    value,
-    new Set([
-      "protocolHash",
-      "packageHash",
-      "snapshotHash",
-      "nodeToStep",
-      "capabilityVersion",
-      "resolverHash",
-      "findingCatalogVersion",
-      "durabilityProfile",
-    ]),
-    label,
-  );
-  if (!isRecord(value.nodeToStep)) {
-    throw new Error(`Invalid ${label}: nodeToStep must be an object`);
-  }
-  const nodeToStep: Record<string, string> = {};
-  for (const [nodeId, stepId] of Object.entries(value.nodeToStep)) {
-    nodeToStep[requiredText(nodeId, "nodeId", label)] = requiredText(
-      stepId,
-      `nodeToStep.${nodeId}`,
-      label,
-    );
-  }
-  if (allowLegacy && value.durabilityProfile === undefined) {
-    if (value.capabilityVersion !== undefined && value.capabilityVersion !== 3)
-      throw new Error(`Invalid ${label}: capabilityVersion`);
-    if (
-      value.findingCatalogVersion !== undefined &&
-      value.findingCatalogVersion !== 1
-    )
-      throw new Error(`Invalid ${label}: findingCatalogVersion`);
-    return {
-      protocolHash: hash(value.protocolHash, "protocolHash", label),
-      packageHash: hash(value.packageHash, "packageHash", label),
-      snapshotHash: hash(value.snapshotHash, "snapshotHash", label),
-      nodeToStep,
-      ...(value.capabilityVersion === 3
-        ? { capabilityVersion: 3 as const }
-        : {}),
-      ...(value.resolverHash === undefined
-        ? {}
-        : { resolverHash: hash(value.resolverHash, "resolverHash", label) }),
-      ...(value.findingCatalogVersion === 1
-        ? { findingCatalogVersion: 1 as const }
-        : {}),
-    };
-  }
-  if (value.capabilityVersion !== 3) {
-    throw new Error(`Invalid ${label}: capabilityVersion is required`);
-  }
-  if (
-    typeof value.resolverHash !== "string" ||
-    !/^[a-f0-9]{64}$/u.test(value.resolverHash)
-  ) {
-    throw new Error(`Invalid ${label}: resolverHash is required`);
-  }
-  if (value.findingCatalogVersion !== 1) {
-    throw new Error(`Invalid ${label}: findingCatalogVersion is required`);
-  }
-  if (value.durabilityProfile === undefined) {
-    throw new Error(`Invalid ${label}: durabilityProfile is required`);
-  }
-  const durabilityProfile = parseWorkflowDurabilityProfile(
-    value.durabilityProfile,
-  );
-  return {
-    protocolHash: hash(value.protocolHash, "protocolHash", label),
-    packageHash: hash(value.packageHash, "packageHash", label),
-    snapshotHash: hash(value.snapshotHash, "snapshotHash", label),
-    nodeToStep,
-    ...(value.capabilityVersion === 3 ? { capabilityVersion: 3 as const } : {}),
-    resolverHash: hash(value.resolverHash, "resolverHash", label),
-    findingCatalogVersion: 1 as const,
-    durabilityProfile,
-  };
 }
 
 function parseClaim(value: unknown): WorkflowRevisionClaim {

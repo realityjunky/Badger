@@ -1,7 +1,7 @@
 import { Alert, Empty, Select, Space, Spin, Table, Tag } from "antd";
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import type { Run } from "../api/runs.js";
+import { parseRun, type Run } from "../api/runs.js";
 import {
   QuestionnaireError,
   questionnaireRequest,
@@ -63,8 +63,15 @@ export function RunsPage() {
           controller.signal,
         );
         if (!controller.signal.aborted) {
-          setReport(result.run ? { run: result.run, afterSequence } : null);
-          setRuns(result.runs ?? null);
+          setReport(
+            result.run
+              ? {
+                  run: parseRun(result.run, Number(afterSequence)),
+                  afterSequence,
+                }
+              : null,
+          );
+          setRuns(result.runs?.map((item) => parseRun(item)) ?? null);
           setFailure(null);
         }
       } catch (error) {

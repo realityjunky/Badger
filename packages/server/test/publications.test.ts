@@ -184,6 +184,15 @@ it("lets the same Workflow owner approve and publish, and exposes immutable publ
     operator,
   );
   expect(bytes.snapshot.packageHash).toBe(assembled.packageHash);
+  expect(bytes.publication.runtimeCompatibility).toMatchObject({
+    runtimeContractVersion: 1,
+    packageSchemaVersion: 1,
+    protocolSchemaVersion: 1,
+    compatibilityPolicy: "pinned-v1",
+  });
+  expect(publication.runtimeCompatibility).toEqual(
+    bytes.publication.runtimeCompatibility,
+  );
   expect(bytes.snapshot.inventory).toEqual(
     (await call(`${base}/package`)).package.files,
   );

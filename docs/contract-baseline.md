@@ -6,6 +6,9 @@ Use the [public data type inventory](public-dtos.md) to find an exported name, i
 file, the entry points that expose it and the fields on the main Run records.
 [ADR 0070](adr/0070-run-report-baseline.md) records what the comparison protects.
 
+This page preserves the Phase 0 adapter matrix. See [Runtime Contract v1](adr/0071-runtime-contract-and-execution-compatibility.md)
+for current wire formats, execution pins and the cross-adapter checks.
+
 **Start with the fact you need to check.** WorkflowRuntime decides whether a Run advanced.
 The server records which signed-in person answered a gate. The MCP can deliver that answer.
 A local Decision Receipt alone cannot prove a dashboard answer, and an answer awaiting

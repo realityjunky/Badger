@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
+import { workflowRuntimePin } from "../workflow-runtime/compatibility.js";
 import { nodeSkillName, packageNodeSkillProblems } from "../workflow/name.js";
 import { checkPackageImplementation } from "./package-implementation.js";
 import {
@@ -386,6 +387,7 @@ ${nodes}
 The commands in this section apply only to script adapter mode on hosts without MCP Run tools.
 
 - Check the authoritative run: \`node scripts/workflow-state.mjs status\`.
+- Read a versioned committed report with \`node scripts/workflow-state.mjs report v1 --json\`.
 - Start a run only when status is \`not-started\`: \`node scripts/workflow-state.mjs init\`.
 - Resume a persisted Run: \`node scripts/workflow-state.mjs resume\`.
 - Recover an interrupted Run or finalization: \`node scripts/workflow-state.mjs recover\`.
@@ -689,6 +691,7 @@ function evalManifest(proposal: FactoryProposal): Record<string, unknown> {
   return {
     apiVersion: "badger.eval/v1alpha1",
     kind: "SkillEvalManifest",
+    runtimeCompatibility: workflowRuntimePin(proposal.workflow.schemaVersion),
     metadata: { name: proposal.name },
     skill: { name: proposal.name, source: "." },
     evaluation: {

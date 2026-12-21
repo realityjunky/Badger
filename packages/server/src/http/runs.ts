@@ -1,7 +1,10 @@
 import { canonicalHash, type WorkflowRunReport } from "@realityjunky/badger";
 import {
   createWorkflowRuntime,
+  parseWorkflowRuntimeExecutionIdentity,
   transitionsFrom,
+  workflowRuntimeExecutionMatches,
+  workflowRuntimeContractOffer,
   workflowContinuationRequiresRecovery,
   workflowRunSnapshotBoundViolation,
   WORKFLOW_RUN_SNAPSHOT_BOUNDS,
@@ -20,7 +23,7 @@ import { readJsonBody } from "./body.js";
 import { fields } from "../questionnaire/model.js";
 import { recordAudit } from "../audit.js";
 import { toIsoString } from "../util.js";
-import { validateRunReadModels } from "../run-report.js";
+import { runEvent, runReport, recoveryNotice } from "../run-report.js";
 import { syncRunGate } from "../run-gates.js";
 import { handleRunGates, readRunGateAnswer } from "./run-gates.js";
 import {
@@ -64,7 +67,7 @@ interface Row extends RunIntegrityRow {
   host_label: string;
   agent_host: string;
   test_run: boolean;
-  execution: Record<string, unknown>;
+  execution: WorkflowRunReport["continuation"]["execution"];
   created_at: Date | string;
   updated_at: Date | string;
   last_sequence: number;
@@ -83,6 +86,7 @@ const view = (r: Row) => ({
   agentHost: r.agent_host,
   testRun: r.test_run,
   execution: r.execution,
+  runtimeContract: workflowRuntimeContractOffer,
   createdAt: toIsoString(r.created_at),
   updatedAt: toIsoString(r.updated_at),
   lastSequence: r.last_sequence,
@@ -162,6 +166,7 @@ export async function handleRuns(input: AuthorizedRequest) {
     return input.reply.json(200, {
       personId: input.person.id,
       agentHost: input.context.credential.agentHost ?? "Badger dashboard",
+      runtimeContract: workflowRuntimeContractOffer,
     });
   }
   const list = LIST.exec(input.path);
@@ -245,27 +250,34 @@ export async function handleRuns(input: AuthorizedRequest) {
         throw new RequestError(400, "Invalid observed package hash");
       if (!/^[a-f0-9]{64}$/u.test(reportedPackageHash))
         throw new RequestError(400, "Invalid published package hash");
-      const execution = objectInput(body.execution);
-      if (
-        ![
-          execution.protocolHash,
-          execution.packageHash,
-          execution.snapshotHash,
-        ].every((v) => typeof v === "string" && /^[a-f0-9]{64}$/u.test(v))
-      )
+      let execution;
+      try {
+        execution = parseWorkflowRuntimeExecutionIdentity(body.execution);
+        if (canonicalHash(execution) !== canonicalHash(body.execution))
+          throw new Error("Noncanonical execution");
+      } catch {
         throw new RequestError(400, "Invalid runtime execution identity");
+      }
       const expectedExecution = await createWorkflowRuntime().executionIdentity(
         publishedProtocol(snapshot),
       );
+      const publishedExecution = publication.runtimeCompatibility
+        ? { ...expectedExecution, ...publication.runtimeCompatibility }
+        : expectedExecution;
       if (
         reportedPackageHash !== publication.packageHash ||
-        canonicalHash(execution) !== canonicalHash(expectedExecution) ||
+        !workflowRuntimeExecutionMatches(
+          execution,
+          publishedExecution,
+          publication.runtimeCompatibility === null,
+        ) ||
+        (row && canonicalHash(row.execution) !== canonicalHash(execution)) ||
         (row && row.package_hash !== reportedPackageHash)
       ) {
         const error = new RunIntegrityError("package-hash-mismatch", {
           expectedPackageHash: row?.package_hash ?? publication.packageHash,
           reportedPackageHash,
-          expectedExecutionHash: canonicalHash(expectedExecution),
+          expectedExecutionHash: canonicalHash(publishedExecution),
           reportedExecutionHash: canonicalHash(execution),
         });
         if (
@@ -439,25 +451,11 @@ export async function handleRuns(input: AuthorizedRequest) {
       );
     if (match[2] === "gate-answer") return readRunGateAnswer(tx, row);
     if (match[2] === "recovery") {
-      fields(body, ["required", "requestId", "recoveries", "revision"]);
-      if (body.required !== true)
-        throw new RequestError(
-          400,
-          "Only a complete report can settle recovery",
-        );
-      const requestId = text(body.requestId, "Recovery notice request ID");
-      if (!ID.test(requestId))
-        throw new RequestError(400, "Invalid recovery notice request ID");
+      const { requestId, recoveries: requests = [] } = recoveryNotice(body);
       const notice = await tx.query(
         "insert into run_recovery_notices(run_id,request_id) values($1,$2) on conflict do nothing",
         [id, requestId],
       );
-      const requests = runRecoveryRequests(body.recoveries);
-      if (
-        requests.length > 0 &&
-        (!Number.isSafeInteger(body.revision) || Number(body.revision) < 0)
-      )
-        throw new RequestError(400, "Invalid blocked recovery outcomes");
       if (notice.rowCount > 0) {
         row.recovery_required = true;
         row.recovery_notice_id = requestId;
@@ -534,34 +532,15 @@ export async function handleRuns(input: AuthorizedRequest) {
         )
           throw new RequestError(400, "Invalid settled recovery notice ID");
         const recoveryRequests = runRecoveryRequests(body.recoveries);
-        if (!Array.isArray(body.events) || body.events.length > 64)
+        if (
+          !Array.isArray(body.events) ||
+          body.events.length > WORKFLOW_RUN_SNAPSHOT_BOUNDS.maxBatchEvents
+        )
           throw new RequestError(400, "Send at most 64 ordered Run events");
         let sequence = row.last_sequence;
         for (const value of body.events) {
-          const event = objectInput(value);
+          const event = runEvent(value, row.local_run_id);
           const seq = event.sequence;
-          if (
-            !Number.isSafeInteger(seq) ||
-            Number(seq) < 1 ||
-            event.runId !== row.local_run_id ||
-            ![
-              "run_started",
-              "action_proposed",
-              "action_completed",
-              "eval_completed",
-              "checkpoint",
-              "state_migrated",
-              "state_transitioned",
-              "command_check_recorded",
-              "recovery_reconciled",
-            ].includes(String(event.type)) ||
-            typeof event.timestamp !== "string" ||
-            !Number.isFinite(Date.parse(event.timestamp)) ||
-            !event.data ||
-            typeof event.data !== "object" ||
-            Buffer.byteLength(JSON.stringify(event)) > 256 * 1024
-          )
-            throw new RequestError(400, "Invalid bounded Run event");
           const digest = canonicalHash(event);
           if (Number(seq) <= sequence) {
             const saved = (
@@ -582,15 +561,17 @@ export async function handleRuns(input: AuthorizedRequest) {
               expected: sequence + 1,
               received: seq,
             });
-          const data = event.data as Record<string, unknown>;
+          const data = event.data;
           if (
-            data.runtimeIdentity &&
-            canonicalHash(data.runtimeIdentity) !== canonicalHash(row.execution)
+            (Object.hasOwn(data, "runtimeIdentity") ||
+              (row.execution.runtimeBuildId && event.type === "run_started")) &&
+            canonicalHash(data.runtimeIdentity ?? null) !==
+              canonicalHash(row.execution)
           )
             throw new RunIntegrityError("package-hash-mismatch", {
               sequence: seq,
               expected: canonicalHash(row.execution),
-              received: canonicalHash(data.runtimeIdentity),
+              received: canonicalHash(data.runtimeIdentity ?? null),
             });
           if (!(await hasMatchingRunGateAnswer(tx, id, event)))
             await flagRunIntegrity(
@@ -634,8 +615,12 @@ export async function handleRuns(input: AuthorizedRequest) {
               WORKFLOW_RUN_SNAPSHOT_BOUNDS.maxFinalizationPreviewBytes
           )
             snapshotRejected = `Run finalization preview exceeds maxFinalizationPreviewBytes (${WORKFLOW_RUN_SNAPSHOT_BOUNDS.maxFinalizationPreviewBytes})`;
-          if (!snapshotRejected)
-            validateRunReadModels(projection, continuation, row.local_run_id);
+          if (
+            !snapshotRejected &&
+            (projection.execution === undefined ||
+              continuation.execution === undefined)
+          )
+            throw new RequestError(400, "Missing runtime execution");
           if (snapshotRejected) {
             projection = null;
             continuation = null;
@@ -665,11 +650,7 @@ export async function handleRuns(input: AuthorizedRequest) {
             body.lastSequence !== sequence ||
             projection.runId !== row.local_run_id ||
             continuation.runId !== row.local_run_id ||
-            projection.revision !== continuation.revision ||
-            !Number.isSafeInteger(projection.revision) ||
-            !["running", "waiting", "blocked", "completed"].includes(
-              String(projection.status),
-            )
+            projection.revision !== continuation.revision
           )
             throw new RequestError(
               409,
@@ -683,6 +664,7 @@ export async function handleRuns(input: AuthorizedRequest) {
               409,
               "Run snapshot revision moved backwards",
             );
+          const report = runReport(body, row.local_run_id, row.execution);
           await reconcileRunIntegrity(
             tx,
             input.dependencies,
@@ -702,9 +684,7 @@ export async function handleRuns(input: AuthorizedRequest) {
           );
           const runtimeRecovery =
             body.recoveryRequired === true ||
-            workflowContinuationRequiresRecovery(
-              continuation as unknown as WorkflowRunReport["continuation"],
-            );
+            workflowContinuationRequiresRecovery(report.continuation);
           // A recovery request bound to the current notice settles it with an
           // outcome. Without one, a report of a runtime that no longer needs
           // recovery settles that exact notice, never a newer one.
@@ -747,8 +727,7 @@ export async function handleRuns(input: AuthorizedRequest) {
             newRecoveries,
             {
               lastSequence: sequence,
-              continuation:
-                continuation as unknown as WorkflowRunReport["continuation"],
+              continuation: report.continuation,
             },
           );
         } else if (

@@ -1,0 +1,15 @@
+export const WORKFLOW_RUN_SNAPSHOT_BOUNDS = Object.freeze({
+  maxBytes: 1024 * 1024,
+  maxListEntries: 256,
+  maxEventBytes: 256 * 1024,
+  maxBatchEvents: 64,
+  maxPageEvents: 500,
+  maxRecoveryRequests: 64,
+  maxTextLength: 4096,
+  maxIdentifierLength: 256,
+  maxActionTypeLength: 100,
+  maxFindingMessageLength: 16384,
+  maxOutcomeSummaryLength: 50000,
+  maxFinalizationPreviewBytes: 16 * 1024 * 1024,
+  maxReportRequestBytes: 18 * 1024 * 1024,
+});

@@ -478,6 +478,18 @@ entrypoint:
 
 ## WorkflowRuntime
 
+The `@realityjunky/badger/workflow-runtime` entry exports Runtime Contract v1,
+including `parseWorkflowRuntimeReport`, `workflowRuntimeReportEnvelope`,
+`redactWorkflowRuntimeContract` and `workflowRuntimeJsonSchema`. Browser
+consumers can import structural schemas and negotiation from
+`@realityjunky/badger/runtime-contract`. New Runs record the runtime build
+and schema versions alongside the existing execution hashes. By default a
+deployment resumes that build and supported pre-contract Runs. Configure
+`createWorkflowRuntime(undefined, { compatibilityPolicy: { mode: "drain" } })`
+to finish existing work while refusing new starts. See
+[ADR 0071](../../docs/adr/0071-runtime-contract-and-execution-compatibility.md)
+for the upgrade rules and compatibility checks.
+
 `createWorkflowRuntime()` accepts a normalized `WorkflowProtocol` and exposes
 `start`, `resume`, `submit`, and `recover` operations. A Run location is either
 `{ kind: "manual", runRoot }` or

@@ -119,6 +119,10 @@ export type WorkflowRunLocation =
 
 export type WorkflowRunTarget = WorkflowRunLocation | string;
 
+export interface WorkflowRuntimeOptions {
+  compatibilityPolicy?: import("./compatibility.js").WorkflowRuntimeCompatibilityPolicy;
+}
+
 export interface WorkflowReceiptRequirement {
   nodeId: string;
   artifactId: WorkflowArtifactId;

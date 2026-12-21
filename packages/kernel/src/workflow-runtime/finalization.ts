@@ -36,7 +36,7 @@ import type {
   WorkflowFinalizationState,
 } from "../types.js";
 import { sha256, stableValue } from "../util.js";
-import { parseExecutionIdentity } from "./revision-claim.js";
+import { parseExecutionIdentity } from "./execution.js";
 
 export const WORKFLOW_FINALIZATION_SCHEMA_VERSION = 1 as const;
 export const WORKFLOW_FINALIZATION_TRANSACTION_PATH =

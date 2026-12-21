@@ -1,17 +1,7 @@
 import type { WorkflowContinuation, WorkflowStateProjection } from "./types.js";
 
-/** Shared wire limits for observer snapshots. Original evidence stays in events. */
-export const WORKFLOW_RUN_SNAPSHOT_BOUNDS = Object.freeze({
-  maxBytes: 1024 * 1024,
-  maxListEntries: 256,
-  maxTextLength: 4096,
-  maxIdentifierLength: 256,
-  maxActionTypeLength: 100,
-  maxFindingMessageLength: 16384,
-  maxOutcomeSummaryLength: 50000,
-  maxFinalizationPreviewBytes: 16 * 1024 * 1024,
-  maxReportRequestBytes: 18 * 1024 * 1024,
-});
+import { WORKFLOW_RUN_SNAPSHOT_BOUNDS } from "./limits.js";
+export { WORKFLOW_RUN_SNAPSHOT_BOUNDS } from "./limits.js";
 
 const ledgerKeys = [
   "visits",
@@ -58,8 +48,8 @@ export function workflowRunSnapshotBoundViolation(
 ): string | null {
   const bounds = WORKFLOW_RUN_SNAPSHOT_BOUNDS;
   if (
-    Buffer.byteLength(JSON.stringify({ projection, continuation })) >
-    bounds.maxBytes
+    new TextEncoder().encode(JSON.stringify({ projection, continuation }))
+      .byteLength > bounds.maxBytes
   )
     return `Run snapshot exceeds maxBytes (${bounds.maxBytes})`;
   for (const [name, model] of Object.entries({ projection, continuation })) {
@@ -161,7 +151,9 @@ export function boundWorkflowRunSnapshot(
   let finalizationPreview;
   if (
     result.continuation.finalizationPreview &&
-    Buffer.byteLength(JSON.stringify(result.continuation.finalizationPreview)) >
+    new TextEncoder().encode(
+      JSON.stringify(result.continuation.finalizationPreview),
+    ).byteLength >
       bounds.maxBytes / 4
   ) {
     finalizationPreview = result.continuation.finalizationPreview;

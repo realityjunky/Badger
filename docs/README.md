@@ -23,6 +23,8 @@ overview is in [`README.md`](../README.md), the domain language is in
   guide. Current code, schemas, and generated packages remain authoritative.
 - [Phase 0 contract baseline](contract-baseline.md) maps adapters to their
   authorities and records schema versions, Run reports and verification steps.
+- [Runtime Contract v1](adr/0071-runtime-contract-and-execution-compatibility.md)
+  describes report negotiation, deployment policies and adapter conformance.
 - [Public data types](public-dtos.md) lists exported names, declaration sources
   and fields for the main Run records.
 - [WorkflowRuntime certification](workflow-runtime-certification.md) defines

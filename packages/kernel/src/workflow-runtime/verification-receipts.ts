@@ -19,7 +19,7 @@ import type {
 } from "../types.js";
 import { sha256, stableValue } from "../util.js";
 import { parseWorkflowDurabilityProfile } from "./durability.js";
-import { parseExecutionIdentity } from "./revision-claim.js";
+import { parseExecutionIdentity } from "./execution.js";
 
 export const WORKFLOW_VERIFICATION_RECEIPT_DIRECTORY =
   ".badger/verification-receipts";

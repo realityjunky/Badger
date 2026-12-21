@@ -1,4 +1,5 @@
 import path from "path";
+import { parseExecutionIdentity } from "../workflow-runtime/execution.js";
 import {
   ENGINE_RUN_RECORD_READ_ATTEMPTS,
   readOptionalEngineRunText,
@@ -1731,87 +1732,14 @@ function parseRunStateJson(value: unknown): RunStateJson {
     }
   }
 
-  let runtimeIdentity: RuntimeIdentity | undefined;
-  if (json.runtimeIdentity !== undefined) {
-    if (
-      !json.runtimeIdentity ||
-      typeof json.runtimeIdentity !== "object" ||
-      Array.isArray(json.runtimeIdentity)
-    ) {
-      throw new Error("Invalid Run state: runtimeIdentity must be an object");
-    }
-    const identity = json.runtimeIdentity as Record<string, unknown>;
-    const identityKeys = new Set([
-      "protocolHash",
-      "packageHash",
-      "snapshotHash",
-      "nodeToStep",
-      "capabilityVersion",
-      "resolverHash",
-      "findingCatalogVersion",
-      "durabilityProfile",
-    ]);
-    const unknownIdentityKey = Object.keys(identity).find(
-      (key) => !identityKeys.has(key),
-    );
-    if (unknownIdentityKey) {
-      throw new Error(
-        `Invalid Run state: runtimeIdentity unknown field ${unknownIdentityKey}`,
-      );
-    }
-    if (
-      typeof identity.protocolHash !== "string" ||
-      !/^[a-f0-9]{64}$/u.test(identity.protocolHash) ||
-      typeof identity.packageHash !== "string" ||
-      !/^[a-f0-9]{64}$/u.test(identity.packageHash) ||
-      typeof identity.snapshotHash !== "string" ||
-      !/^[a-f0-9]{64}$/u.test(identity.snapshotHash) ||
-      !identity.nodeToStep ||
-      typeof identity.nodeToStep !== "object" ||
-      Array.isArray(identity.nodeToStep) ||
-      (identity.capabilityVersion !== undefined &&
-        identity.capabilityVersion !== 3) ||
-      (identity.resolverHash !== undefined &&
-        (typeof identity.resolverHash !== "string" ||
-          !/^[a-f0-9]{64}$/u.test(identity.resolverHash))) ||
-      (identity.findingCatalogVersion !== undefined &&
-        identity.findingCatalogVersion !== 1)
-    ) {
-      throw new Error("Invalid Run state: runtimeIdentity is invalid");
-    }
-    for (const [nodeId, stepId] of Object.entries(identity.nodeToStep)) {
-      if (!nodeId || typeof stepId !== "string" || !stepId) {
-        throw new Error(
-          "Invalid Run state: runtimeIdentity mapping is invalid",
+  const runtimeIdentity =
+    json.runtimeIdentity === undefined
+      ? undefined
+      : parseExecutionIdentity(
+          json.runtimeIdentity,
+          true,
+          "Run state: runtimeIdentity",
         );
-      }
-    }
-    const durabilityProfile =
-      identity.durabilityProfile === undefined
-        ? undefined
-        : parseWorkflowDurabilityProfile(identity.durabilityProfile);
-    runtimeIdentity = {
-      protocolHash: identity.protocolHash,
-      packageHash: identity.packageHash,
-      snapshotHash: identity.snapshotHash,
-      nodeToStep: Object.fromEntries(
-        Object.entries(identity.nodeToStep).map(([nodeId, stepId]) => [
-          nodeId,
-          stepId as string,
-        ]),
-      ),
-      ...(identity.capabilityVersion === 3
-        ? { capabilityVersion: 3 as const }
-        : {}),
-      ...(typeof identity.resolverHash === "string"
-        ? { resolverHash: identity.resolverHash }
-        : {}),
-      ...(identity.findingCatalogVersion === 1
-        ? { findingCatalogVersion: 1 as const }
-        : {}),
-      ...(durabilityProfile ? { durabilityProfile } : {}),
-    };
-  }
 
   const workflowRuntime = parseWorkflowRuntime(
     json.workflowRuntime,

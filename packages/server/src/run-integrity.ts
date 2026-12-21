@@ -28,32 +28,20 @@ export interface RunIntegrityRow {
   recovery: RunRecovery | null;
   recovery_notice_id: string | null;
 }
-export interface RunRecoveryRequest {
-  requestId: string;
-  noticeId: string | null;
-}
-export function runRecoveryRequests(value: unknown): RunRecoveryRequest[] {
+import {
+  workflowRuntimeSchemas,
+  type WorkflowRuntimeRecoveryQueue,
+} from "@realityjunky/badger/workflow-runtime";
+type RunRecoveryRequest = WorkflowRuntimeRecoveryQueue["requests"][number];
+export function runRecoveryRequests(value: unknown) {
   if (value === undefined) return [];
-  const id = (value: unknown) =>
-    typeof value === "string" && /^[A-Za-z0-9_-]{1,200}$/u.test(value);
-  if (
-    !Array.isArray(value) ||
-    value.length > 64 ||
-    !value.every(
-      (r) =>
-        r &&
-        typeof r === "object" &&
-        !Array.isArray(r) &&
-        id(r.requestId) &&
-        (r.noticeId === null || id(r.noticeId)) &&
-        Object.keys(r).every((key) => ["requestId", "noticeId"].includes(key)),
-    )
-  )
+  const result = workflowRuntimeSchemas.requests.safeParse(value);
+  if (!result.success)
     throw new RequestError(
       400,
       "Send at most 64 bounded recovery requests bound to their notice",
     );
-  return value as RunRecoveryRequest[];
+  return result.data;
 }
 const messages: Record<RunIntegrityCode, string> = {
   "unattested-decision":

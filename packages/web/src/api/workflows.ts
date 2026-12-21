@@ -167,6 +167,8 @@ export interface WorkflowVersionDetail {
   sourceStudy: SourceStudy;
 }
 export interface GatePreview {
+  runtimeCompatibility?:
+    import("@realityjunky/badger/workflow-runtime").WorkflowRuntimePin | null;
   gate: string;
   workflowVersionId: string;
   boundHashes: Record<string, string>;

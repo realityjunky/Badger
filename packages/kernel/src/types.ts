@@ -1459,15 +1459,7 @@ export interface WorkflowMcpCertificationEvidence {
   exhaustedCycleRefused: boolean;
 }
 
-export interface WorkflowRuntimeIdentityEvidence {
-  protocolHash: string;
-  packageHash: string;
-  snapshotHash: string;
-  nodeToStep: Record<string, string>;
-  resolverHash?: string;
-  findingCatalogVersion?: 1;
-  durabilityProfile?: WorkflowDurabilityProfile;
-}
+export type WorkflowRuntimeIdentityEvidence = RuntimeIdentity;
 
 export interface WorkflowRuntimeCertificationEvidence {
   authority: "WorkflowRuntime";

@@ -12,6 +12,7 @@ import {
   writeEngineRunText,
 } from "../engine/protected-run-file.js";
 import { parsePendingActionValue } from "../engine/run-store.js";
+import { parseExecutionIdentity as parseExecution } from "./execution.js";
 import { parseRunStateValue } from "../engine/state.js";
 import type {
   EngineAction,
@@ -418,67 +419,8 @@ function maxBytesForPath(
   return Math.max(profile.bounds.runStateBytes, profile.bounds.artifactsBytes);
 }
 
-function parseExecutionIdentity(
-  value: unknown,
-  label: string,
-): RuntimeIdentity {
-  if (!isRecord(value)) throw new Error(`Invalid ${label}: must be an object`);
-  assertKnownFields(
-    value,
-    new Set([
-      "protocolHash",
-      "packageHash",
-      "snapshotHash",
-      "nodeToStep",
-      "capabilityVersion",
-      "resolverHash",
-      "findingCatalogVersion",
-      "durabilityProfile",
-    ]),
-    label,
-  );
-  if (
-    !value.nodeToStep ||
-    typeof value.nodeToStep !== "object" ||
-    Array.isArray(value.nodeToStep)
-  ) {
-    throw new Error(`Invalid ${label}: nodeToStep is invalid`);
-  }
-  const nodeToStep: Record<string, string> = {};
-  for (const [nodeId, stepId] of Object.entries(value.nodeToStep)) {
-    if (!nodeId || typeof stepId !== "string" || stepId.length === 0) {
-      throw new Error(`Invalid ${label}: nodeToStep is invalid`);
-    }
-    nodeToStep[nodeId] = stepId;
-  }
-  if (value.capabilityVersion !== undefined && value.capabilityVersion !== 3) {
-    throw new Error(`Invalid ${label}: capabilityVersion is invalid`);
-  }
-  if (
-    value.findingCatalogVersion !== undefined &&
-    value.findingCatalogVersion !== 1
-  ) {
-    throw new Error(`Invalid ${label}: findingCatalogVersion is invalid`);
-  }
-  const identity: RuntimeIdentity = {
-    protocolHash: hash(value.protocolHash, "protocolHash", label),
-    packageHash: hash(value.packageHash, "packageHash", label),
-    snapshotHash: hash(value.snapshotHash, "snapshotHash", label),
-    nodeToStep,
-    ...(value.capabilityVersion === 3 ? { capabilityVersion: 3 as const } : {}),
-    ...(value.resolverHash !== undefined
-      ? { resolverHash: hash(value.resolverHash, "resolverHash", label) }
-      : {}),
-    ...(value.findingCatalogVersion === 1
-      ? { findingCatalogVersion: 1 as const }
-      : {}),
-  };
-  if (value.durabilityProfile !== undefined) {
-    identity.durabilityProfile = parseWorkflowDurabilityProfile(
-      value.durabilityProfile,
-    );
-  }
-  return identity;
+function parseExecutionIdentity(value: unknown, label: string) {
+  return parseExecution(value, false, label);
 }
 
 function parseMaterialIdentity(
@@ -1663,9 +1605,9 @@ export async function readWorkflowCheckpointManifest(
   return (await readRecordAndManifest(runRoot, profile, entry)).manifest;
 }
 
-export async function readWorkflowCheckpointProfile(
+export async function readWorkflowCheckpointIdentity(
   runRoot: string,
-): Promise<WorkflowDurabilityProfile | undefined> {
+): Promise<{ runId: string; execution: RuntimeIdentity } | undefined> {
   const index = await readIndexWithBounds(runRoot);
   if (!index || index.records.length === 0) return undefined;
   for (const entry of index.records) {
@@ -1682,8 +1624,9 @@ export async function readWorkflowCheckpointProfile(
         value.execution,
         "Workflow checkpoint manifest execution",
       );
-      if (execution.durabilityProfile) return execution.durabilityProfile;
-    } catch {
+      if (execution.durabilityProfile) return { runId: index.runId, execution };
+    } catch (error) {
+      if (error instanceof Error && "finding" in error) throw error;
       continue;
     }
   }

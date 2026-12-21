@@ -8,6 +8,7 @@ import {
   inspectWorkflowRun,
   validateWorkflowSubmission,
   verifyWorkflowProtocol,
+  workflowRuntimeExecutionMatches,
 } from "./workflow-runtime.mjs";
 
 const packageRoot = path.resolve(
@@ -104,26 +105,8 @@ async function readProtocol() {
   return JSON.parse(await fs.readFile(protocolPath, "utf8"));
 }
 
-function sameRecord(left, right) {
-  const normalize = (value) =>
-    Object.entries(value).sort(([leftKey], [rightKey]) =>
-      leftKey.localeCompare(rightKey),
-    );
-  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
-}
-
 function assertCurrentContract(continuation, verification) {
-  const execution = continuation.execution;
-  if (
-    execution.protocolHash !== verification.protocolHash ||
-    execution.packageHash !== verification.packageHash ||
-    execution.snapshotHash !== verification.snapshotHash ||
-    !sameRecord(execution.nodeToStep, verification.nodeToStep) ||
-    JSON.stringify(execution.durabilityProfile) !==
-      JSON.stringify(verification.durabilityProfile) ||
-    (execution.findingCatalogVersion !== undefined &&
-      execution.findingCatalogVersion !== verification.findingCatalogVersion)
-  ) {
+  if (!workflowRuntimeExecutionMatches(continuation.execution, verification, true)) {
     throw new Error(
       "WorkflowRuntime generated protocol does not match persisted Run identity",
     );

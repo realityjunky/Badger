@@ -280,6 +280,14 @@ export function createBadgerMcp(
                   : error.message.slice(0, 1000)
                 : "Badger request failed",
           },
+          ...(error instanceof Error && "finding" in error
+            ? [
+                {
+                  type: "text" as const,
+                  text: JSON.stringify({ finding: error.finding }),
+                },
+              ]
+            : []),
           ...(error instanceof BadgerApiError && error.assessment
             ? [
                 {

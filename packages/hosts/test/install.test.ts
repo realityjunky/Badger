@@ -5,7 +5,13 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { createPackageSnapshot, hashDirectory } from "@realityjunky/badger";
+import {
+  createPackageSnapshot,
+  hashDirectory,
+  workflowRuntimePin,
+  type WorkflowRuntimePin,
+} from "@realityjunky/badger";
+import { verifyPublishedPackage } from "../src/publication.js";
 import {
   previewInstall,
   previewUninstall,
@@ -30,7 +36,7 @@ afterEach(async () => {
   for (const folder of folders.splice(0))
     await fs.rm(folder, { recursive: true, force: true });
 });
-async function fixture() {
+async function fixture(runtimeCompatibility?: WorkflowRuntimePin) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "badger-hosts-test-"));
   folders.push(root);
   const projectRoot = path.join(root, "project");
@@ -39,15 +45,29 @@ async function fixture() {
   await Promise.all([projectRoot, homeRoot, published].map((p) => fs.mkdir(p)));
   const text =
     "---\nname: example\ndescription: A published example.\n---\n\n# Example\n";
-  await fs.writeFile(path.join(published, "SKILL.md"), text);
-  const snapshot = await createPackageSnapshot(published, [
-    {
-      path: "SKILL.md",
-      bytes: Buffer.byteLength(text),
-      sha256: createHash("sha256").update(text).digest("hex"),
-      owner: "auto",
-    },
-  ]);
+  const files = new Map([["SKILL.md", text]]);
+  if (runtimeCompatibility) {
+    await fs.mkdir(path.join(published, "reference"));
+    files.set(
+      "reference/eval-manifest.json",
+      JSON.stringify({ runtimeCompatibility }),
+    );
+    files.set(
+      "reference/workflow-protocol.json",
+      JSON.stringify({ schemaVersion: 2 }),
+    );
+  }
+  const inventory = [];
+  for (const [name, content] of files) {
+    await fs.writeFile(path.join(published, name), content);
+    inventory.push({
+      path: name,
+      bytes: Buffer.byteLength(content),
+      sha256: createHash("sha256").update(content).digest("hex"),
+      owner: "auto" as const,
+    });
+  }
+  const snapshot = await createPackageSnapshot(published, inventory);
   return {
     projectRoot,
     homeRoot,
@@ -59,6 +79,46 @@ async function fixture() {
     },
   };
 }
+
+it("shows the verified runtime pin and refuses incompatible installations before writing", async () => {
+  const pin = workflowRuntimePin(2);
+  const incompatible = { ...pin, runtimeBuildId: "prior-build" };
+  const preview = (sample: Awaited<ReturnType<typeof fixture>>) =>
+    previewInstall({
+      target: {
+        host: "claude",
+        scope: "project",
+        projectRoot: sample.projectRoot,
+        homeRoot: sample.homeRoot,
+      },
+      publication: sample.publication,
+      snapshot: sample.snapshot,
+      deploymentUrl: "https://badger.example/team",
+    });
+  const sample = await fixture(pin);
+  expect((await preview(sample)).preview.runtimeCompatibility).toEqual(pin);
+  expect(
+    (await preview(await fixture())).preview.runtimeCompatibility,
+  ).toBeNull();
+  expect(() =>
+    verifyPublishedPackage(
+      {
+        publication: {
+          id: sample.publication.publicationId,
+          packageHash: sample.snapshot.packageHash,
+          runtimeCompatibility: incompatible,
+        },
+        snapshot: sample.snapshot,
+      },
+      sample.publication,
+    ),
+  ).toThrow(/metadata differs/);
+  const other = await fixture(incompatible);
+  await expect(preview(other)).rejects.toMatchObject({
+    finding: { code: "runtime-incompatible" },
+  });
+  expect(await fs.readdir(other.projectRoot)).toEqual([]);
+});
 
 it.each([false, true])(
   "installs the selected publication after private same-origin token submission (reuse existing MCP: %s)",

@@ -235,6 +235,10 @@ describe("generated WorkflowRuntime state adapter", () => {
       evidence: { prepare: { summary: "Prepared." } },
       findings: [],
     });
+    const runtime = createWorkflowRuntime();
+    expect(JSON.parse((await run(["report"])).stdout)).toStrictEqual(
+      await runtime.readReport(projectRoot),
+    );
     const legacyProjection = JSON.parse(
       await fs.readFile(legacyPath, "utf8"),
     ) as { status: string };

@@ -2,6 +2,10 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { GeneratedPackageFile } from "../types.js";
 import { sha256 } from "../util.js";
+import {
+  parsePin,
+  type WorkflowRuntimePin,
+} from "../workflow-runtime/compatibility.js";
 import { hashDirectory, hashPackageFiles } from "../workflow-kernel/hash.js";
 
 export interface PackageSnapshot {
@@ -9,6 +13,33 @@ export interface PackageSnapshot {
   inventory: GeneratedPackageFile[];
   /** Binary-safe, portable bytes. No absolute paths or mutable file pointers. */
   files: { path: string; content: string }[];
+}
+
+export function publishedRuntimePin(
+  snapshot: PackageSnapshot,
+): WorkflowRuntimePin | undefined {
+  const file = (name: string) =>
+    snapshot.files.find(
+      (entry) => entry.path === "reference/" + name + ".json",
+    );
+  const manifest = file("eval-manifest");
+  if (!manifest) return undefined;
+  const metadata = JSON.parse(
+    Buffer.from(manifest.content, "base64").toString("utf8"),
+  );
+  if (!Object.hasOwn(metadata, "runtimeCompatibility")) return undefined;
+  const pin = parsePin(metadata.runtimeCompatibility);
+  const protocol = file("workflow-protocol");
+  if (
+    !pin ||
+    !protocol ||
+    JSON.parse(Buffer.from(protocol.content, "base64").toString("utf8"))
+      .schemaVersion !== pin.protocolSchemaVersion ||
+    Object.keys(metadata.runtimeCompatibility).length !==
+      Object.keys(pin).length
+  )
+    throw new Error("Invalid published runtime compatibility metadata");
+  return pin;
 }
 
 /** Verify inventory and exact bytes with the kernel's directory hash algorithm. */
