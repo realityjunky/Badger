@@ -1,3 +1,4 @@
+import { httpMethods } from "@realityjunky/badger/operations";
 import { authoringLaneIds, type AuthoringLaneId } from "@realityjunky/badger";
 import { publicDraftingJob } from "../drafting/jobs.js";
 import { readFindings, findingCommand } from "../findings.js";
@@ -23,17 +24,7 @@ import { fields } from "../questionnaire/model.js";
 
 const PATH =
   /^\/api\/v1\/workflows\/([^/]+)\/versions\/([^/]+)\/package(?:\/(generate|file|authoring|authoring-jobs|findings|assemble-preview|assemble))?$/u;
-export function packageMethods(path: string): string | null {
-  const match = PATH.exec(path);
-  if (match?.[3] === "findings") return "GET, HEAD, POST";
-  return match
-    ? ["generate", "authoring-jobs", "assemble-preview", "assemble"].includes(
-        match[3] ?? "",
-      )
-      ? "POST"
-      : "GET, HEAD"
-    : null;
-}
+export const packageMethods = (path: string) => httpMethods(path, "package");
 export async function handlePackage(input: AuthorizedRequest) {
   const { database, person, access, config } = input;
   const methods = packageMethods(input.path)!;

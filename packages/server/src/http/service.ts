@@ -1,3 +1,4 @@
+import { auditProvenance } from "../provenance.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -395,13 +396,16 @@ export function createService(options: ServiceOptions, port: number): Service {
     if (!parsed.ok) {
       return reply.error(400, "invalid", parsed.message);
     }
+    const page = await listAuditEvents(database, {
+      limit,
+      after,
+      filters: parsed.filters,
+    });
     reply.json(
       200,
-      await listAuditEvents(database, {
-        limit,
-        after,
-        filters: parsed.filters,
-      }),
+      url.searchParams.get("provenance") === "1"
+        ? { ...page, provenance: auditProvenance(page.events) }
+        : page,
     );
   }
 

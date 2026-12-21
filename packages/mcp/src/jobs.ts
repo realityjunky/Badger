@@ -1,3 +1,4 @@
+import { operationPath, workflowRoutes } from "@realityjunky/badger/operations";
 import type { AuthoringCommandTarget } from "@realityjunky/badger";
 import { createHash } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
@@ -116,7 +117,7 @@ function writerTemplate(authoring?: AuthoringContext) {
 }
 
 export function jobsPath(input: { workflowId: string; versionId: string }) {
-  return `/workflows/${encodeURIComponent(input.workflowId)}/versions/${encodeURIComponent(input.versionId)}/drafting-jobs`;
+  return operationPath(workflowRoutes.jobs, input);
 }
 
 export function safePath(value: string) {

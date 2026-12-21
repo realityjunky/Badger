@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { hostConfirmationSchema } from "@realityjunky/badger/operations";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import {
@@ -645,6 +646,7 @@ export async function commitHostPlan(
   if (confirmation.confirmed !== true)
     throw new Error("Confirm the local host preview before committing");
   if (
+    !hostConfirmationSchema.safeParse(confirmation).success ||
     plan.format !== "badger-host-plan-v1" ||
     confirmation.digest !== plan.preview.digest
   )

@@ -1,3 +1,4 @@
+import { httpMethods } from "@realityjunky/badger/operations";
 import { workflowCapabilities } from "../workflow-access.js";
 import { listWorkflowVersions, readWorkflow } from "../workflows.js";
 import { withVersionLabels } from "../workflow-version-labels.js";
@@ -18,12 +19,8 @@ import { RequestError } from "./errors.js";
 const PATH =
   /^\/api\/v1\/workflows\/([^/]+)\/versions\/([^/]+)\/working-dossier(?:\/(job|files|evidence))?$/u;
 
-export function workingDossierMethods(path: string) {
-  const match = PATH.exec(path);
-  if (!match) return null;
-  if (match[3] === "files") return "POST";
-  return match[3] === undefined ? "GET, HEAD, PATCH" : "GET, HEAD";
-}
+export const workingDossierMethods = (path: string) =>
+  httpMethods(path, "working-dossier");
 
 export async function handleWorkingDossier(input: AuthorizedRequest) {
   const {

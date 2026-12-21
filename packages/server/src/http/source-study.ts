@@ -1,3 +1,4 @@
+import { studyProvenance } from "../provenance.js";
 import { workflowCapabilities } from "../workflow-access.js";
 import { listWorkflowVersions, readWorkflow } from "../workflows.js";
 import {
@@ -104,7 +105,12 @@ export async function handleSourceStudy(
       200,
       match[3] === undefined
         ? study
-        : { records: match[3] === "facts" ? study.facts : study.interfaces },
+        : {
+            records: match[3] === "facts" ? study.facts : study.interfaces,
+            provenance: studyProvenance(
+              match[3] === "facts" ? study.facts : study.interfaces,
+            ),
+          },
     );
   }
   const record = (await studyRecords(database, versionId)).find(

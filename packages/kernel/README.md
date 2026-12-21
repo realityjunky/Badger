@@ -8,6 +8,10 @@ In the Badger repository, this is the kernel package of the npm workspace, in
 `packages/kernel/`. Paths below, such as `assets/`, are relative to it; `docs/`
 and `GLOSSARY.md` are at the repository root.
 
+## Evidence and operations
+
+Use `runProvenance` on a committed projection to explain recorded dependencies. Use `@realityjunky/badger/operations` for adapter contracts and normalized script schemas. See [evidence compatibility](../../docs/evidence-provenance.md) and the [operation inventory](../../docs/operation-inventory.md). WorkflowRuntime and the Authoring Session retain their original validation responsibilities.
+
 ## Scope
 
 The kernel package includes:

@@ -82,6 +82,10 @@ refused. The service validates the content and returns an immutable
 `{attachment: {id, name, mediaType, size, hash}}`. Attachments are examples
 only and must never contain real data.
 
+## Tool contracts
+
+[The operation registry](../../docs/operation-registry.md) supplies the strict input schema, description, read-only hint and eligible profiles for each tool. The server checks current capabilities and per-target access. A tool list never grants permission. A personal token can deliver an existing decision to the local runtime through `status` or `next`. It cannot answer a Run gate.
+
 ## Engineer drafting
 
 Use a token with the `engineer` scope and a workflow's Engineer role (or an

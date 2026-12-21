@@ -82,6 +82,28 @@ async function me(
 }
 
 describe("the audit trail", () => {
+  it("projects only the authorized audit page and omits raw identities", async () => {
+    service = await startTestService(withAdministrator);
+    await me(alice);
+    const denied = await service.request("/api/v1/audit-events?provenance=1", {
+      as: bob,
+    });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).not.toHaveProperty("provenance");
+    const response = await service.request(
+      "/api/v1/audit-events?provenance=1&limit=1",
+      { as: administrator },
+    );
+    expect(response.status).toBe(200);
+    const page = (await response.json()) as {
+      provenance: { schemaRevision: number; records: unknown[] };
+    };
+    expect(page.provenance.schemaRevision).toBe(1);
+    expect(page.provenance.records).toHaveLength(1);
+    expect(JSON.stringify(page.provenance)).not.toMatch(
+      /example.com|test-session|credentialId|actorDisplayName/u,
+    );
+  });
   it("records a first sign-in with the actor, credential, channel, target, revisions, reason, and request", async () => {
     service = await startTestService(withAdministrator);
     const alicePerson = await me(alice, { "x-request-id": "request-1" });

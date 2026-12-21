@@ -1,3 +1,4 @@
+import { httpMethods } from "@realityjunky/badger/operations";
 import { canonicalHash, type WorkflowRunReport } from "@realityjunky/badger";
 import {
   createWorkflowRuntime,
@@ -25,6 +26,7 @@ import { recordAudit } from "../audit.js";
 import { toIsoString } from "../util.js";
 import { runEvent, runReport, recoveryNotice } from "../run-report.js";
 import { syncRunGate } from "../run-gates.js";
+import { mirroredProvenance } from "../provenance.js";
 import { handleRunGates, readRunGateAnswer } from "./run-gates.js";
 import {
   flagRunIntegrity,
@@ -43,19 +45,7 @@ const RUN =
   /^\/api\/v1\/runs\/([^/]+)(?:\/(flow|events|access|gate-answer|gates|recovery)(?:\/([^/]+)\/(preview|answer))?)?$/u;
 const LIST = /^\/api\/v1\/workflows\/([^/]+)\/runs$/u;
 const ACCESS = /^\/api\/v1\/workflows\/([^/]+)\/runs\/access$/u;
-export function runMethods(path: string) {
-  const run = RUN.exec(path);
-  if (run?.[3] !== undefined && run[2] !== "gates") return null;
-  return path === "/api/v1/me/runs" || LIST.test(path) || ACCESS.test(path)
-    ? "GET, HEAD"
-    : run
-      ? run[4] !== undefined || ["events", "recovery"].includes(run[2])
-        ? "POST"
-        : ["flow", "access", "gates", "gate-answer"].includes(run[2])
-          ? "GET, HEAD"
-          : "GET, HEAD, POST"
-      : null;
-}
+export const runMethods = (path: string) => httpMethods(path, "runs");
 interface Row extends RunIntegrityRow {
   id: string;
   workflow_id: string;
@@ -797,6 +787,11 @@ export async function handleRuns(input: AuthorizedRequest) {
     return {
       run: {
         ...view(row),
+        provenance: await mirroredProvenance(
+          tx,
+          row,
+          needsRunRecovery(row) || row.integrity_findings.length > 0,
+        ),
         events: events.rows.map((e) => e.payload),
         eventsTruncated:
           (events.rows.at(-1)?.payload.sequence ?? Number(after)) <

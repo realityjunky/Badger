@@ -235,6 +235,15 @@ it("authorizes Run observation and operation, fixes registration identity, and v
     409,
   );
   const detail = (await get(route, operator)).run;
+  expect(detail.provenance).toMatchObject({
+    schemaRevision: 1,
+    records: expect.any(Array),
+  });
+  expect((await get(route, observer)).run.provenance).toEqual(
+    detail.provenance,
+  );
+  expect(JSON.stringify(detail.provenance)).not.toContain(root);
+  await get(route, operator, expert, 403);
   expect(detail.events).toEqual(report.events);
   expect(detail.projection).toEqual(report.projection);
   expect(detail.lastSequence).toBe(report.lastSequence);

@@ -1,3 +1,4 @@
+import { Provenance } from "../components/Provenance.js";
 import {
   ApartmentOutlined,
   AuditOutlined,
@@ -168,12 +169,15 @@ export function RunDetails({
       label: t("run.gateScope"),
       icon: <FileSearchOutlined aria-hidden />,
       children: (
-        <RunBoundEvidence
-          scope={scope}
-          finalization={finalization}
-          loading={loading}
-          failure={failure}
-        />
+        <>
+          <Provenance index={run.provenance} />
+          <RunBoundEvidence
+            scope={scope}
+            finalization={finalization}
+            loading={loading}
+            failure={failure}
+          />
+        </>
       ),
     },
     {

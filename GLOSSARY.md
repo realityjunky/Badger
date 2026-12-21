@@ -276,6 +276,17 @@ The contract for producing and checking package authoring evidence: lanes, depen
 **Runtime authority**:
 The part of the workflow system that owns state, validates submissions, selects legal transitions, and records durable execution evidence.
 
+## Evidence and operations
+
+**Evidence envelope**:
+A redacted view of a native record, with an identity scoped to its producer's domain, observed bindings, dependencies and reasons for staleness. The original receipt or report remains authoritative.
+
+**Provenance index**:
+A bounded, read-only view of authorized Evidence envelopes. It links earlier evidence to its dependents and explains freshness at the time of observation.
+
+**Operation registry**:
+The kernel's description of supported operations, their input and output contracts, authority, permissions, confirmation, replay and adapter compatibility.
+
 ## Runs and evaluation
 
 **Run**:

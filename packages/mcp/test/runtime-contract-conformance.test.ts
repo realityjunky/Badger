@@ -274,6 +274,23 @@ it.each(["receipt", "decision"])(
           },
           operator,
         );
+        const retry = {
+          ...answer,
+          confirmed: true,
+          confirmationHash: preview.confirmationHash,
+          requestId: "sign-off",
+        };
+        expect(
+          (await fixture.call(gateUrl + "/answer", "POST", retry, operator))
+            .answer,
+        ).toStrictEqual(committed);
+        await fixture.call(
+          gateUrl + "/answer",
+          "POST",
+          { ...retry, confirmationHash: "0".repeat(64) },
+          operator,
+          409,
+        );
         const localPreview = previewRunDecision(
           before,
           gate.id,

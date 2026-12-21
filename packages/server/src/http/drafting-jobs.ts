@@ -1,3 +1,4 @@
+import { httpMethods } from "@realityjunky/badger/operations";
 import { authoringTarget, checkAuthoringClaim } from "../authoring-session.js";
 import { assessDraft } from "../drafting/assessment.js";
 import { updateDraftingSession } from "../drafting/handoff.js";
@@ -67,13 +68,8 @@ const REQUEST_FIELDS: Record<DraftingKind, string[]> = {
   "authoring-lane": [],
   "review-vote": [],
 };
-export function draftingJobMethods(path: string): string | null {
-  const match = PATH.exec(path);
-  if (!match) return null;
-  if (!match[3]) return "GET, HEAD, POST";
-  if (!match[4]) return "GET, HEAD, DELETE";
-  return ["prompt", "assessment"].includes(match[4]) ? "GET, HEAD" : "POST";
-}
+export const draftingJobMethods = (path: string) =>
+  httpMethods(path, "drafting-jobs");
 
 export async function handleDraftingJobs(input: AuthorizedRequest) {
   const {

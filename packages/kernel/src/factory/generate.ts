@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
+import { scriptUsage } from "../operations.js";
 import { workflowRuntimePin } from "../workflow-runtime/compatibility.js";
 import { nodeSkillName, packageNodeSkillProblems } from "../workflow/name.js";
 import { checkPackageImplementation } from "./package-implementation.js";
@@ -386,27 +387,27 @@ ${nodes}
 
 The commands in this section apply only to script adapter mode on hosts without MCP Run tools.
 
-- Check the authoritative run: \`node scripts/workflow-state.mjs status\`.
-- Read a versioned committed report with \`node scripts/workflow-state.mjs report v1 --json\`.
-- Start a run only when status is \`not-started\`: \`node scripts/workflow-state.mjs init\`.
-- Resume a persisted Run: \`node scripts/workflow-state.mjs resume\`.
-- Recover an interrupted Run or finalization: \`node scripts/workflow-state.mjs recover\`.
-- Explicitly roll back a recoverable finalization: \`node scripts/workflow-state.mjs recover --rollback-finalization\`.
-- Read the persisted action and Node: \`node scripts/workflow-state.mjs next\`.
-- Preview declared local finalization: \`node scripts/workflow-state.mjs preview --json\`.
+- Check the authoritative run: \`${scriptUsage("status")}\`.
+- Read a versioned committed report with \`${scriptUsage("report")} v1 --json\`.
+- Start a run only when status is \`not-started\`: \`${scriptUsage("init")}\`.
+- Resume a persisted Run: \`${scriptUsage("resume")}\`.
+- Recover an interrupted Run or finalization: \`${scriptUsage("recover")}\`.
+- Explicitly roll back a recoverable finalization: \`${scriptUsage("recover")} --rollback-finalization\`.
+- Read the persisted action and Node: \`${scriptUsage("next")}\`.
+- Preview declared local finalization: \`${scriptUsage("preview")} --json\`.
 - Inspect machine-readable findings with \`--json\`; use each finding's registered operation and argument array rather than constructing a shell command.
-- Submit characterized Node evidence: \`node scripts/workflow-state.mjs record <node> '<json evidence>'\`.
+- Submit characterized Node evidence: \`${scriptUsage("record")} <node> '<json evidence>'\`.
 - Supply physical updates under \`artifacts\` and explicit accepted version ids under \`artifactVersions\` in the record JSON.
 - Supply a bounded verification proposal under \`verification\`, or exact receipt ids under \`verificationReceiptIds\`; the runtime owns receipt identity and issue time.
-- Submit a declared human decision only after the person confirms: \`node scripts/workflow-state.mjs decide <node> '<json response>'\`.
+- Submit a declared human decision only after the person confirms: \`${scriptUsage("decide")} <node> '<json response>'\`.
 - For branched workflows, include declared route values in the submission's top-level \`routing\` object; summaries and evidence do not select edges.
-- Verify the generated protocol and runtime: \`node scripts/workflow-guard.mjs verify\`.
-- Verify the current Node before entry: \`node scripts/workflow-guard.mjs entry <node>\`.
-- Validate Node completion without advancing: \`node scripts/workflow-guard.mjs exit <node> '<json evidence>'\`.
-- Apply validated completion explicitly: \`node scripts/workflow-guard.mjs exit <node> '<json evidence>' --apply\`.
-- Validate and apply a decision through the runtime: \`node scripts/workflow-guard.mjs decision <node> '<json response>' --apply\`.
-- Produce a read-only workflow handoff: \`node scripts/workflow-handoff.mjs --json\`.
-- Rebuild a deleted or stale compatibility projection explicitly: \`node scripts/workflow-state.mjs status --rebuild --confirm legacy-state\`.
+- Verify the generated protocol and runtime: \`${scriptUsage("verify")}\`.
+- Verify the current Node before entry: \`${scriptUsage("entry")} <node>\`.
+- Validate Node completion without advancing: \`${scriptUsage("exit")} <node> '<json evidence>'\`.
+- Apply validated completion explicitly: \`${scriptUsage("exit")} <node> '<json evidence>' --apply\`.
+- Validate and apply a decision through the runtime: \`${scriptUsage("guardDecision")} <node> '<json response>' --apply\`.
+- Produce a read-only workflow handoff: \`${scriptUsage("handoff")} --json\`.
+- Rebuild a deleted or stale compatibility projection explicitly: \`${scriptUsage("status")} --rebuild --confirm legacy-state\`.
 - Use \`BADGER_RUN_ROOT\` or \`--run-root\` for a change-bound Run; use \`--project <dir> --run-id <id>\` for a standalone Run.
 
 The state document at \`${proposal.workflow.state.statePath}\` is a derived compatibility projection. It is never used for routing or recovery and may be rebuilt from the authoritative Run.

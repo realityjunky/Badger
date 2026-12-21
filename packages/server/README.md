@@ -19,6 +19,10 @@ identity headers from configured proxy peers. See
 [identity adapter configuration](../../docs/identity-adapters.md) for OIDC
 registration, Strict browser sessions, proxy trust, and email binding checks.
 
+## Evidence and protocol views
+
+Run details and workflow review include a bounded [provenance index](../../docs/evidence-provenance.md) after the route's usual access check. No new migration or database role is required. The [operation registry](../../docs/operation-registry.md) supplies method lists for migrated routes. Authentication, scope, transactions and response errors remain here.
+
 ## Invitation emails
 
 **Invite by email** records the role binding, then asks the deployment's email

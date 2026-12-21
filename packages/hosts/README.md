@@ -36,6 +36,8 @@ package installation. The installer does not download or execute an MCP binary.
 
 ## Local preview and confirmation
 
+[The operation registry](../../docs/operation-registry.md) supplies the CLI target choices and confirmation shape. The installer compares the saved digest and rechecks the target under lock. Preview again after a change.
+
 Set `BADGER_TOKEN` outside configuration files, in the shell used by the CLI and
 the environment that starts the Agent host. Use an Operator-scoped token whose
 person holds Operator, Engineer, or Administrator access to the workflow.

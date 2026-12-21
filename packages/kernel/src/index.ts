@@ -55,3 +55,6 @@ export {
   createWorkflowVerificationReceipt,
   workflowVerifierSigningPayload,
 } from "./workflow-runtime/verification-receipts.js";
+export * from "./provenance.js";
+export * from "./run-provenance.js";
+export * from "./operations.js";

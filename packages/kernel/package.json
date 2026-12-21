@@ -28,6 +28,10 @@
       "types": "./dist/src/workflow-runtime/public.d.ts",
       "import": "./dist/src/workflow-runtime/public.js"
     },
+    "./operations": {
+      "types": "./dist/src/operations.d.ts",
+      "import": "./dist/src/operations.js"
+    },
     "./runtime-contract": {
       "types": "./dist/src/workflow-runtime/schema.d.ts",
       "import": "./dist/src/workflow-runtime/schema.js"

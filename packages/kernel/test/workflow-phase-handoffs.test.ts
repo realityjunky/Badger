@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { runProvenance } from "../src/run-provenance.js";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -490,6 +491,20 @@ it("admits two completed Runs in stable order without transferring permission", 
   expect(current.currentNode, JSON.stringify(current.blockers)).toBe("combine");
   expect(current.decisionReceipts).toEqual([]);
   expect(current.artifactVersions[0].producer.runId).toBe("target");
+  const lineage = runProvenance(
+    (await runtime.projectState(request.location))!,
+  );
+  const imported = lineage.records.find(
+    (record) => record.kind === "admission",
+  );
+  expect(imported?.parents.length).toBeGreaterThan(0);
+  expect(
+    lineage.records.some(
+      (record) =>
+        record.kind === "artifact" && record.parents.includes(imported!.id),
+    ),
+  ).toBe(true);
+  expect(JSON.stringify(lineage)).not.toContain('"example"');
   expect(JSON.stringify(current)).not.toContain('"example"');
   for (const expected of [
     "combine",

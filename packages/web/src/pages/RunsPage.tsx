@@ -1,3 +1,4 @@
+import { operationPath, runRoutes } from "@realityjunky/badger/operations";
 import { Alert, Empty, Select, Space, Spin, Table, Tag } from "antd";
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -54,10 +55,10 @@ export function RunsPage() {
         const result = await questionnaireRequest<{ run?: Run; runs?: Run[] }>(
           basePath,
           runId
-            ? `/runs/${encodeURIComponent(runId)}${afterSequence === null ? "" : `?afterSequence=${encodeURIComponent(afterSequence)}`}`
+            ? `${operationPath(runRoutes.detail, { runId })}${afterSequence === null ? "" : `?afterSequence=${encodeURIComponent(afterSequence)}`}`
             : workflow
-              ? `/workflows/${encodeURIComponent(workflow)}/runs`
-              : "/me/runs",
+              ? operationPath(runRoutes.workflow, { workflowId: workflow })
+              : runRoutes.mine.path,
           "GET",
           undefined,
           controller.signal,

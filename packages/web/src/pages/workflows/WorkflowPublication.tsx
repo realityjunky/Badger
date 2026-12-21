@@ -1,3 +1,5 @@
+import { Provenance } from "../../components/Provenance.js";
+import { operationPath, workflowRoutes } from "@realityjunky/badger/operations";
 import { Alert, Button, Collapse, Modal, Space, Spin, Table, Tag } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -38,7 +40,10 @@ export function WorkflowPublication({
   } | null>(null);
   const [published, setPublished] = useState<PublishedPackageRead | null>(null);
   const [installing, setInstalling] = useState<PublishedPackage | null>(null);
-  const path = `/workflows/${encodeURIComponent(detail.workflow.id)}/versions/${encodeURIComponent(detail.version.id)}/review`;
+  const path = operationPath(workflowRoutes.review, {
+    workflowId: detail.workflow.id,
+    versionId: detail.version.id,
+  });
   useEffect(() => {
     const controller = new AbortController();
     void questionnaireRequest<ReviewView>(
@@ -135,6 +140,7 @@ export function WorkflowPublication({
         <Spin />
       ) : (
         <>
+          <Provenance index={view.provenance} />
           {view.behavior && (
             <section>
               <h3>{t("mapping.mapChanges")}</h3>

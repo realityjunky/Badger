@@ -8,6 +8,8 @@ them into `dist/`, so the server image carries the build and none of them.
 
 ## Layout
 
+The Run evidence tab and workflow review panel show [evidence lineage](../../docs/evidence-provenance.md) when the server supplies it. Parent and downstream links stay within the authorized response. Sign-off remains in the existing preview and confirmation flow.
+
 | Path                    | Holds                                                                                                                                                                   |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/theme/tokens.ts`   | The one token source: colors, layout sizes, type scale, radii, and the Ant Design theme.                                                                                |

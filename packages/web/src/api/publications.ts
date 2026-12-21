@@ -14,6 +14,7 @@ export interface PublishedPackage {
   fileCount: number;
 }
 export interface ReviewView {
+  provenance?: import("@realityjunky/badger").ProvenanceIndex;
   behavior?: {
     planVersion: string;
     planHash: string;

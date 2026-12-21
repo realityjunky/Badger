@@ -19,6 +19,8 @@ The server records which signed-in person answered a gate. The MCP can deliver t
 A local Decision Receipt alone cannot prove a dashboard answer, and an answer awaiting
 delivery cannot prove a local transition.
 
+Phase 4 adds the [Evidence envelope and provenance index](evidence-provenance.md) and the [operation registry](operation-registry.md). See the [operation inventory](operation-inventory.md) for current permissions, replay rules and confirmation requirements. The original reports and release bytes retain their identities.
+
 ## Frozen reports
 
 The [baseline test](../packages/kernel/test/workflow-runtime-report-baseline.test.ts)

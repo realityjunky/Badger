@@ -9,7 +9,7 @@ import type {
 
 const MAX_INLINE_BYTES = 128 * 1024;
 const MIN_INLINE_BYTES = 1024;
-const MAX_STORED_BYTES = 16 * 1024 * 1024;
+import { mcpResultBytes as MAX_STORED_BYTES } from "@realityjunky/badger/operations";
 const MAX_RESOURCES = 32;
 
 /** Bounded, connection-local results; each read checks current service access. */

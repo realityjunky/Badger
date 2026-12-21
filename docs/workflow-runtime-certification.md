@@ -397,6 +397,10 @@ process contention, negative cases, and source-integrity boundaries. Phase 4
 certification does not publish or install generated Skills or authorize
 domain execution.
 
+## Phase 4 conformance
+
+Run `npm test -w packages/kernel -- test/operations.test.ts test/provenance.test.ts test/workflow-phase-handoffs.test.ts` to check the public methods, script inventory, recorded digests, historical reports, admission and dependency handling. Run `npm test -w packages/mcp -- test/operations.test.ts test/runtime-contract-conformance.test.ts` for tool discovery and a real mirrored Run with gate delivery, identical replay and conflicting request ID. See [the operation guide](operation-registry.md) for the normalization step. The [provenance index](evidence-provenance.md) reports observations only. Certification still checks the original verifier results, package and execution pin.
+
 ## Compatibility
 
 Generated `workflow-state.mjs`, `workflow-guard.mjs`, and

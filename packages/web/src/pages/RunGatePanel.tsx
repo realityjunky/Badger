@@ -1,3 +1,4 @@
+import { operationPath, runRoutes } from "@realityjunky/badger/operations";
 import { canonicalHumanDecision } from "@realityjunky/badger/runtime-contract";
 import type { RunDecisionPreview } from "@realityjunky/badger/workflow-runtime";
 import {
@@ -33,7 +34,7 @@ export function useRunGate(basePath: string, runId: string) {
       try {
         const result = await questionnaireRequest<{ gates: RunGate[] }>(
           basePath,
-          `/runs/${encodeURIComponent(runId)}/gates`,
+          operationPath(runRoutes.gates, { runId }),
           "GET",
           undefined,
           controller.signal,
@@ -96,7 +97,7 @@ export function RunGatePanel({
   const choice = action.choices?.find((choice) => choice.id === choiceId);
   const fields =
     choice?.requiredInputs?.fields ?? action.requiredInputs?.fields ?? [];
-  const path = `/runs/${encodeURIComponent(runId)}/gates/${encodeURIComponent(gate.id)}`;
+  const route = { runId, gateId: gate.id };
   const requestReview = async () => {
     if (!choiceId || busy) return;
     setBusy(true);
@@ -109,7 +110,7 @@ export function RunGatePanel({
     try {
       const { preview } = await questionnaireRequest<{
         preview: RunDecisionPreview;
-      }>(basePath, `${path}/preview`, "POST", answer);
+      }>(basePath, operationPath(runRoutes.preview, route), "POST", answer);
       setReview({
         decision: preview.decision,
         answer,
@@ -127,12 +128,17 @@ export function RunGatePanel({
     setBusy(true);
     setFailure(null);
     try {
-      await questionnaireRequest(basePath, `${path}/answer`, "POST", {
-        ...review.answer,
-        confirmed: true,
-        confirmationHash: review.confirmationHash,
-        requestId: review.requestId,
-      });
+      await questionnaireRequest(
+        basePath,
+        operationPath(runRoutes.answer, route),
+        "POST",
+        {
+          ...review.answer,
+          confirmed: true,
+          confirmationHash: review.confirmationHash,
+          requestId: review.requestId,
+        },
+      );
       setReview(null);
       onChanged();
       await inbox.refresh();

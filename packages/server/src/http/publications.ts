@@ -1,3 +1,5 @@
+import { packageProvenance } from "../provenance.js";
+import { httpMethods } from "@realityjunky/badger/operations";
 import { workflowDecisionPreview } from "../gates.js";
 import {
   reviewView,
@@ -25,14 +27,9 @@ const PUBLISHED =
   /^\/api\/v1\/workflows\/([^/]+)\/publications(?:\/([^/]+)\/package)?$/u;
 export const publicationMethods = (path: string) => {
   if (path === "/api/v1/publications") return "GET, HEAD";
-  const match = REVIEW.exec(path);
-  return match
-    ? match[3]
-      ? "POST"
-      : "GET, HEAD"
-    : PUBLISHED.test(path)
-      ? "GET, HEAD"
-      : null;
+  return (
+    httpMethods(path, "review") ?? (PUBLISHED.test(path) ? "GET, HEAD" : null)
+  );
 };
 export async function handlePublications(input: AuthorizedRequest) {
   const methods = publicationMethods(input.path)!;
@@ -237,6 +234,7 @@ export async function handlePublications(input: AuthorizedRequest) {
     const caps = await authorize(tx);
     return {
       ...(await reviewView(tx, input.config, versionId)),
+      provenance: await packageProvenance(tx, versionId),
       publications: await listPublishedPackages(tx, workflowId),
       canPublish: caps.publish,
     };

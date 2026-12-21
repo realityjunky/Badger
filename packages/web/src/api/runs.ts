@@ -27,6 +27,7 @@ export interface RunGate {
   } | null;
 }
 export interface Run {
+  provenance?: import("@realityjunky/badger").ProvenanceIndex;
   runtimeContract?: {
     contractVersion: number;
     capabilities: readonly string[];

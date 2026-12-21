@@ -1,3 +1,4 @@
+import { httpMethods } from "@realityjunky/badger/operations";
 import { evaluationView, enqueueEvaluation } from "../evaluations.js";
 import { workflowCapabilities } from "../workflow-access.js";
 import { listWorkflowVersions, readWorkflow } from "../workflows.js";
@@ -7,7 +8,7 @@ import { readJsonBody } from "./body.js";
 import { fields } from "../questionnaire/model.js";
 const PATH = /^\/api\/v1\/workflows\/([^/]+)\/versions\/([^/]+)\/evaluations$/u;
 export const evaluationMethods = (path: string) =>
-  PATH.test(path) ? "GET, HEAD, POST" : null;
+  httpMethods(path, "evaluations");
 export async function handleEvaluations(input: AuthorizedRequest) {
   if (!["GET", "HEAD", "POST"].includes(input.method))
     return input.reply.error(405, "invalid", "Method not allowed", {

@@ -83,10 +83,7 @@ export function createBadgerMcp(
   const resources = new ResultResources(options.maxInlineBytes);
   const profile = options.profile ?? "auto";
   const profiles = parseMcpProfiles(profile);
-  const engineer = profiles.includes("auto") || profiles.includes("engineer");
-  const expertProfile =
-    profiles.includes("auto") || profiles.includes("expert");
-  const operator = profiles.includes("auto") || profiles.includes("operator");
+
   const hostPreviews = new LocalHostPreviews();
   const runs = new LocalRuns(api, options.agentHost);
   const drafting = new LocalDraftingSessions(api);
@@ -99,29 +96,17 @@ export function createBadgerMcp(
     dossiers,
     profile,
   );
-  const expert = expertTools(api, server);
-  const common = new Set(["whoami", "inbox", "open_dashboard"]);
-  const answerTools = new Set([
-    "answer_context",
-    "save_answer",
-    "submit_answer",
-    "upload_attachment",
-    "my_questions",
-  ]);
   const tools = [
-    ...expert.filter(
-      (t) =>
-        expertProfile ||
-        common.has(t.definition.name) ||
-        (engineer && answerTools.has(t.definition.name)),
-    ),
-    ...(engineer ? engineerTools(api, drafting, dossiers) : []),
-    ...(engineer ? skillEffectTools(api, server) : []),
-    ...(engineer || operator
-      ? operatorTools(api, runs, options.agentHost)
-      : []),
-    ...(operator ? hostTools(api, hostPreviews) : []),
-  ];
+    ...expertTools(api, server),
+    ...engineerTools(api, drafting, dossiers),
+    ...skillEffectTools(api, server),
+    ...operatorTools(api, runs, options.agentHost),
+    ...hostTools(api, hostPreviews),
+  ].filter(
+    (tool) =>
+      profiles.includes("auto") ||
+      tool.profiles.some((profile) => profiles.includes(profile)),
+  );
   // Each capability read is a token request, and tokens are rate limited, so
   // calls reuse a recent read. The service still checks every request.
   let recent: { at: number; tools: typeof tools } | undefined;

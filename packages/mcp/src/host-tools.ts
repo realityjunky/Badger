@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { z } from "zod";
 import {
   previewInstall,
   previewUninstall,
@@ -15,7 +14,7 @@ import {
   type PublishedPackageRead,
 } from "@realityjunky/badger-hosts";
 import type { BadgerApi } from "./api.js";
-import { tool, id } from "./tools.js";
+import { tool } from "./tools.js";
 
 /** The MCP only commits a preview made by this connection. */
 export class LocalHostPreviews {
@@ -57,15 +56,6 @@ export class LocalHostPreviews {
     await Promise.all([...this.entries.keys()].map((id) => this.discard(id)));
   }
 }
-const target = z
-  .object({
-    host: z.enum(["claude", "codex", "workbuddy", "antigravity"]),
-    scope: z.enum(["project", "user"]),
-    projectRoot: z.string().min(1).max(4096),
-    homeRoot: z.string().min(1).max(4096),
-  })
-  .strict();
-const hash = z.string().regex(/^[a-f0-9]{64}$/u);
 export function hostTools(api: BadgerApi, previews: LocalHostPreviews) {
   async function published(identity: PublishedIdentity) {
     const value = await api.request<PublishedPackageRead>(
@@ -96,120 +86,78 @@ export function hostTools(api: BadgerApi, previews: LocalHostPreviews) {
     return result;
   }
   return [
-    tool(
-      "list_published_workflows",
-      "Show workflows with published packages you can install locally. Never approves or publishes a package.",
-      { workflowId: id.optional() },
-      async (args) => {
-        if (args.workflowId)
-          return {
-            workflowId: args.workflowId,
-            ...((await api.request(
-              `/workflows/${encodeURIComponent(args.workflowId)}/publications`,
-            )) as object),
-          };
-        return api.request("/publications");
-      },
-      "installPublished",
-      true,
-    ),
-    tool(
-      "install_workflow",
-      "Preview a published package installation and any required Badger MCP setup on this computer. Show every operation and digest to the person. Only after they confirm, repeat with previewId, digest, and confirmed:true. Never signs off service gates.",
-      {
-        workflowId: id,
-        publicationId: id.optional(),
-        packageHash: hash.optional(),
-        target: target.optional(),
-        command: z.string().min(1).max(4096).optional(),
-        args: z.array(z.string().max(4096)).max(64).optional(),
-        confirmed: z.boolean().optional(),
-        previewId: id.optional(),
-        digest: hash.optional(),
-      },
-      async (args) => {
-        if (args.confirmed) {
-          if (!args.previewId)
-            throw new Error("Preview the local installation first");
-          return commit(
-            args.previewId,
-            args.digest,
-            args.workflowId,
-            "install",
-          );
-        }
-        if (!args.target || !args.publicationId || !args.packageHash)
-          throw new Error(
-            "Choose the exact publication hash, local host, scope, project root, and home root",
-          );
-        const publication = {
-          workflowId: args.workflowId,
-          publicationId: args.publicationId,
-          packageHash: args.packageHash,
-        };
-        const snapshot = await published(publication);
-        const plan = await previewInstall({
-          target: args.target,
-          publication,
-          snapshot,
-          deploymentUrl: api.url,
-          command:
-            args.command ??
-            (process.platform === "win32" ? process.execPath : undefined),
-          args:
-            args.args ??
-            (process.platform === "win32" && args.command === undefined
-              ? [fileURLToPath(new URL("./cli.js", import.meta.url))]
-              : undefined),
-        });
-        const credentialInstructions = plan.preview.reusesExistingMcp
-          ? "Your existing Badger MCP credentials determine Run access."
-          : "Set BADGER_TOKEN in the environment that starts the Agent host.";
+    tool("list_published_workflows", async (args) => {
+      if (args.workflowId)
         return {
-          ...(await previews.save(plan)),
-          requiresLocalConfirmation: true,
-          message: `Review every operation and digest. Confirm only after the person asks to install this exact preview. ${credentialInstructions}`,
-        };
-      },
-      "installPublished",
-      false,
-    ),
-    tool(
-      "uninstall_workflow",
-      "Preview removal of an owned local workflow package. Protect changed files and other MCP settings. Commit only after the person confirms the returned previewId and digest.",
-      {
-        workflowId: id,
-        target: target.optional(),
-        confirmed: z.boolean().optional(),
-        previewId: id.optional(),
-        digest: hash.optional(),
-      },
-      async (args) => {
-        if (args.confirmed) {
-          if (!args.previewId) throw new Error("Preview local removal first");
-          return commit(
-            args.previewId,
-            args.digest,
-            args.workflowId,
-            "uninstall",
-          );
-        }
-        if (!args.target)
-          throw new Error(
-            "Choose the local host, scope, project root, and home root",
-          );
-        const plan = await previewUninstall({
-          target: args.target,
           workflowId: args.workflowId,
-        });
-        await published(plan.preview.publication);
-        return {
-          ...(await previews.save(plan)),
-          requiresLocalConfirmation: true,
+          ...((await api.request(
+            `/workflows/${encodeURIComponent(args.workflowId)}/publications`,
+          )) as object),
         };
-      },
-      "installPublished",
-      false,
-    ),
+      return api.request("/publications");
+    }),
+    tool("install_workflow", async (args) => {
+      if (args.confirmed) {
+        if (!args.previewId)
+          throw new Error("Preview the local installation first");
+        return commit(args.previewId, args.digest, args.workflowId, "install");
+      }
+      if (!args.target || !args.publicationId || !args.packageHash)
+        throw new Error(
+          "Choose the exact publication hash, local host, scope, project root, and home root",
+        );
+      const publication = {
+        workflowId: args.workflowId,
+        publicationId: args.publicationId,
+        packageHash: args.packageHash,
+      };
+      const snapshot = await published(publication);
+      const plan = await previewInstall({
+        target: args.target,
+        publication,
+        snapshot,
+        deploymentUrl: api.url,
+        command:
+          args.command ??
+          (process.platform === "win32" ? process.execPath : undefined),
+        args:
+          args.args ??
+          (process.platform === "win32" && args.command === undefined
+            ? [fileURLToPath(new URL("./cli.js", import.meta.url))]
+            : undefined),
+      });
+      const credentialInstructions = plan.preview.reusesExistingMcp
+        ? "Your existing Badger MCP credentials determine Run access."
+        : "Set BADGER_TOKEN in the environment that starts the Agent host.";
+      return {
+        ...(await previews.save(plan)),
+        requiresLocalConfirmation: true,
+        message: `Review every operation and digest. Confirm only after the person asks to install this exact preview. ${credentialInstructions}`,
+      };
+    }),
+    tool("uninstall_workflow", async (args) => {
+      if (args.confirmed) {
+        if (!args.previewId) throw new Error("Preview local removal first");
+        return commit(
+          args.previewId,
+          args.digest,
+          args.workflowId,
+          "uninstall",
+        );
+      }
+      if (!args.target)
+        throw new Error(
+          "Choose the local host, scope, project root, and home root",
+        );
+      const plan = await previewUninstall({
+        target: args.target,
+        workflowId: args.workflowId,
+      });
+      await published(plan.preview.publication);
+      return {
+        ...(await previews.save(plan)),
+        requiresLocalConfirmation: true,
+      };
+    }),
   ];
 }

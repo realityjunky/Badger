@@ -1,4 +1,9 @@
-import { z } from "zod";
+import {
+  agentOperations,
+  operationPath,
+  runRoutes,
+  requireOperationCompatibility,
+} from "@realityjunky/badger/operations";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -24,10 +29,8 @@ import {
   workflowContinuationRequiresRecovery as requiresRecovery,
   parseWorkflowRuntimeRecoveryQueue,
   parseWorkflowRuntimeReport,
-  workflowMachineSubmissionSchema as submission,
   parseWorkflowRuntimeStartRequirements,
   parseWorkflowRuntimeRecoveryNotice,
-  negotiateWorkflowRuntimeContract,
   workflowRuntimeContractOffer,
   type WorkflowRuntimeRecoveryQueue as RecoveryQueue,
   type WorkflowContinuation,
@@ -49,10 +52,7 @@ import {
   isRateLimitedBadgerFailure,
   isRetryableBadgerFailure,
 } from "./api.js";
-import { id, tool } from "./tools.js";
-const hash = z.string().regex(/^[a-f0-9]{64}$/u);
-const local = { projectRoot: z.string().min(1).max(4096), runId: id };
-const publication = { workflowId: id, publicationId: id, packageHash: hash };
+import { tool } from "./tools.js";
 interface Binding extends PublishedIdentity {
   format: "badger-run-binding-v1";
   deploymentUrl: string;
@@ -243,11 +243,14 @@ export class LocalRuns {
       return;
     try {
       const access = await this.request<{
+        runtimeContract?: typeof workflowRuntimeContractOffer;
         personId: string;
         agentHost: string;
       }>(
         binding,
-        `/workflows/${encodeURIComponent(binding.workflowId)}/runs/access?testRun=${binding.testRun}`,
+        operationPath(runRoutes.access, { workflowId: binding.workflowId }) +
+          "?testRun=" +
+          binding.testRun,
       );
       if (
         access.personId !== binding.personId ||
@@ -256,6 +259,10 @@ export class LocalRuns {
         throw new Error(
           "This Run belongs to another signed-in person or Agent host",
         );
+      requireOperationCompatibility(
+        agentOperations.submit,
+        access.runtimeContract,
+      );
       this.authorized.set(key, Date.now());
     } catch (error) {
       // Outages and rate limits are not denials; they keep a successful check.
@@ -430,7 +437,7 @@ export class LocalRuns {
       await this.register(key, binding, current.execution);
       await this.request(
         binding,
-        `/runs/${binding.registrationId}/recovery`,
+        operationPath(runRoutes.recovery, { runId: binding.registrationId }),
         "POST",
         parseWorkflowRuntimeRecoveryNotice({
           required: true,
@@ -499,7 +506,7 @@ export class LocalRuns {
       recovery = await this.withQueue(args, () => recoveryQueue(root));
       await this.request(
         binding,
-        `/runs/${binding.registrationId}/recovery`,
+        operationPath(runRoutes.recovery, { runId: binding.registrationId }),
         "POST",
         parseWorkflowRuntimeRecoveryNotice({
           required: true,
@@ -544,22 +551,27 @@ export class LocalRuns {
       const response = await this.request<{
         lastSequence: number;
         snapshotRejected?: string;
-      }>(binding, `/runs/${binding.registrationId}/events`, "POST", {
-        events: batch,
-        ...(last
-          ? {
-              projection: sending.projection,
-              continuation: sending.continuation,
-              ...(sending.finalizationPreview
-                ? { finalizationPreview: sending.finalizationPreview }
-                : {}),
-              lastSequence: sending.lastSequence,
-              recoveryRequired: requiresRecovery(sending.continuation),
-              recoveries: recovery.requests,
-              ...(settledNoticeId ? { settledNoticeId } : {}),
-            }
-          : {}),
-      });
+      }>(
+        binding,
+        operationPath(runRoutes.events, { runId: binding.registrationId }),
+        "POST",
+        {
+          events: batch,
+          ...(last
+            ? {
+                projection: sending.projection,
+                continuation: sending.continuation,
+                ...(sending.finalizationPreview
+                  ? { finalizationPreview: sending.finalizationPreview }
+                  : {}),
+                lastSequence: sending.lastSequence,
+                recoveryRequired: requiresRecovery(sending.continuation),
+                recoveries: recovery.requests,
+                ...(settledNoticeId ? { settledNoticeId } : {}),
+              }
+            : {}),
+        },
+      );
       // Re-read after the HTTP request so a concurrently committed local transition
       // stays in the queue. Reconciliation can always recreate it after a crash.
       if (this.closed) return;
@@ -649,24 +661,25 @@ export class LocalRuns {
         lastSequence: number;
         runtimeContract?: typeof workflowRuntimeContractOffer;
       };
-    }>(binding, `/runs/${binding.registrationId}`, "POST", {
-      workflowId: binding.workflowId,
-      publicationId: binding.publicationId,
-      packageHash: binding.packageHash,
-      observedPackageHash,
-      localRunId: binding.localRunId,
-      hostLabel: binding.hostLabel,
-      testRun: binding.testRun,
-      execution,
-    });
-    if (
-      response.run.runtimeContract !== undefined &&
-      !negotiateWorkflowRuntimeContract(
-        response.run.runtimeContract,
-        workflowRuntimeContractOffer.capabilities,
-      ).compatible
-    )
-      throw new Error("The Run mirror does not support this Runtime Contract");
+    }>(
+      binding,
+      operationPath(runRoutes.register, { runId: binding.registrationId }),
+      "POST",
+      {
+        workflowId: binding.workflowId,
+        publicationId: binding.publicationId,
+        packageHash: binding.packageHash,
+        observedPackageHash,
+        localRunId: binding.localRunId,
+        hostLabel: binding.hostLabel,
+        testRun: binding.testRun,
+        execution,
+      },
+    );
+    requireOperationCompatibility(
+      agentOperations.start,
+      response.run.runtimeContract,
+    );
     await this.withQueue(
       { projectRoot: path.resolve(key, "../../.."), runId: binding.localRunId },
       async () => {
@@ -788,7 +801,7 @@ export class LocalRuns {
     try {
       delivery = await this.request(
         binding,
-        `/runs/${binding.registrationId}/gate-answer`,
+        operationPath(runRoutes.delivery, { runId: binding.registrationId }),
       );
     } catch (error) {
       // A Run the service has not registered yet has no answer yet.
@@ -881,7 +894,7 @@ export function operatorTools(
             integrityFindings: unknown[];
             continuation: WorkflowContinuation;
           };
-        }>(`/runs/${source.registrationId}/access`);
+        }>(operationPath(runRoutes.binding, { runId: source.registrationId }));
         if (
           run.id !== source.registrationId ||
           run.personId !== source.personId ||
@@ -988,304 +1001,226 @@ export function operatorTools(
     };
   }
   return [
-    tool(
-      "start",
-      "Start the published workflow after the person confirms. Ask them for every external directory shown by status, then pass externalRoots unchanged.",
-      {
-        ...local,
-        ...publication,
-        hostLabel: z.string().min(1).max(200),
-        // WorkflowRuntime alone refuses root bindings, in its own words.
-        externalRoots: z.unknown().optional(),
-        handoff: z
-          .object({ sources: z.array(id).min(1).max(32), previewHash: hash })
-          .strict()
-          .optional(),
-        testRun: z.boolean().default(false),
-        confirmed: z.literal(true),
-      },
-      async (args) => {
-        // The service refuses a blank label, so such a Run could never register.
-        if (!args.hostLabel.trim())
-          throw new Error("Host label must contain 1 to 200 characters");
-        const { protocol, packageDirectory } = await published(
-          args,
-          args.projectRoot,
+    tool("start", async (args) => {
+      // The service refuses a blank label, so such a Run could never register.
+      if (!args.hostLabel.trim())
+        throw new Error("Host label must contain 1 to 200 characters");
+      const access = await api.request<{
+        personId: string;
+        agentHost: string;
+        runtimeContract?: typeof workflowRuntimeContractOffer;
+      }>(
+        operationPath(runRoutes.access, { workflowId: args.workflowId }) +
+          "?testRun=" +
+          args.testRun,
+      );
+      requireOperationCompatibility(
+        agentOperations.start,
+        access.runtimeContract,
+      );
+      const { protocol, packageDirectory } = await published(
+        args,
+        args.projectRoot,
+      );
+      const binding: Binding = {
+        format: "badger-run-binding-v1",
+        deploymentUrl: api.url,
+        personId: access.personId,
+        agentHost,
+        hostLabel: args.hostLabel,
+        testRun: args.testRun,
+        registrationId: randomUUID(),
+        localRunId: args.runId,
+        workflowId: args.workflowId,
+        publicationId: args.publicationId,
+        packageHash: args.packageHash,
+        packageDirectory,
+      };
+      // Persist identity before the runtime commit; recovery can bind an accepted
+      // Run even if the process dies before its queue is first written.
+      const existing = await read<Binding>(
+        args.projectRoot,
+        intent(args.runId),
+      );
+      if (existing)
+        throw new Error(
+          "This Run already has a start intent; use status or choose a new Run ID",
         );
-        const access = await api.request<{
-          personId: string;
-          agentHost: string;
-          runtimeContract?: typeof workflowRuntimeContractOffer;
-        }>(`/workflows/${args.workflowId}/runs/access?testRun=${args.testRun}`);
-        if (
-          access.runtimeContract !== undefined &&
-          !negotiateWorkflowRuntimeContract(
-            access.runtimeContract,
-            workflowRuntimeContractOffer.capabilities,
-          ).compatible
-        )
-          throw new Error(
-            "The Run mirror does not support this Runtime Contract",
-          );
-        const binding: Binding = {
-          format: "badger-run-binding-v1",
-          deploymentUrl: api.url,
-          personId: access.personId,
-          agentHost,
-          hostLabel: args.hostLabel,
-          testRun: args.testRun,
-          registrationId: randomUUID(),
-          localRunId: args.runId,
-          workflowId: args.workflowId,
-          publicationId: args.publicationId,
-          packageHash: args.packageHash,
-          packageDirectory,
-        };
-        // Persist identity before the runtime commit; recovery can bind an accepted
-        // Run even if the process dies before its queue is first written.
-        const existing = await read<Binding>(
-          args.projectRoot,
-          intent(args.runId),
-        );
-        if (existing)
-          throw new Error(
-            "This Run already has a start intent; use status or choose a new Run ID",
-          );
-        await write(args.projectRoot, intent(args.runId), binding, true);
-        runs.remember(binding);
-        let continuation;
-        try {
-          continuation = await createWorkflowRuntime(
-            phaseHost(args.projectRoot, binding),
-          ).start({
-            protocol,
-            location: target(args),
-            ...(args.handoff ? { handoff: args.handoff } : {}),
-            ...(args.externalRoots === undefined
-              ? {}
-              : {
-                  externalRoots: args.externalRoots as Record<string, string>,
-                }),
-          });
-        } catch (error) {
-          // WorkflowRuntime can commit the Run before a later step fails, such as
-          // a checkpoint write. Keep that Run's intent so a later call binds it.
-          if (await runtime.inspect(target(args)).then(Boolean, () => true))
-            throw error;
-          // A refused start must permit corrected roots on the same name. No service
-          // registration has occurred; the empty intent is safe to remove.
-          const { removeContainedFile } = await import("@realityjunky/badger");
-          await removeContainedFile(
-            path.join(args.projectRoot, intent(args.runId)),
-            { containedRoot: args.projectRoot },
-          );
+      await write(args.projectRoot, intent(args.runId), binding, true);
+      runs.remember(binding);
+      let continuation;
+      try {
+        continuation = await createWorkflowRuntime(
+          phaseHost(args.projectRoot, binding),
+        ).start({
+          protocol,
+          location: target(args),
+          ...(args.handoff ? { handoff: args.handoff } : {}),
+          ...(args.externalRoots === undefined
+            ? {}
+            : {
+                externalRoots: args.externalRoots as Record<string, string>,
+              }),
+        });
+      } catch (error) {
+        // WorkflowRuntime can commit the Run before a later step fails, such as
+        // a checkpoint write. Keep that Run's intent so a later call binds it.
+        if (await runtime.inspect(target(args)).then(Boolean, () => true))
           throw error;
-        }
-        const root = await runRoot(args);
-        await write(root, BINDING, binding, true);
-        await runs.binding(args);
-        await runs.capture(args);
-        return result(binding, continuation, args);
-      },
-      "operateRuns",
-      false,
-    ),
-    tool(
-      "status",
-      "Read this Run or its published entry points. Before starting from results, preview handoffSources with testRun and externalRoots. Show the source set and preview hash and obtain confirmation for start.",
-      {
-        ...local,
-        workflowId: id.optional(),
-        publicationId: id.optional(),
-        packageHash: hash.optional(),
-        handoffSources: z.array(id).min(1).max(32).optional(),
-        externalRoots: z.record(z.string(), z.string()).optional(),
-        testRun: z.boolean().optional(),
-      },
-      async (args) => {
-        let current = await runtime.inspect(target(args));
-        if (
-          args.handoffSources ||
-          args.externalRoots !== undefined ||
-          args.testRun !== undefined
-        ) {
-          if (current || !args.handoffSources)
-            throw new Error(
-              "Handoff parameters are only valid when previewing sources for a new Run",
-            );
-        }
-        if (!current) {
-          if (!args.workflowId || !args.publicationId || !args.packageHash)
-            throw new Error(
-              "Choose a published workflow before asking for its start requirements",
-            );
-          const { protocol } = await published(
-            {
-              workflowId: args.workflowId,
-              publicationId: args.publicationId,
-              packageHash: args.packageHash,
-            },
-            args.projectRoot,
-            false,
+        // A refused start must permit corrected roots on the same name. No service
+        // registration has occurred; the empty intent is safe to remove.
+        const { removeContainedFile } = await import("@realityjunky/badger");
+        await removeContainedFile(
+          path.join(args.projectRoot, intent(args.runId)),
+          { containedRoot: args.projectRoot },
+        );
+        throw error;
+      }
+      const root = await runRoot(args);
+      await write(root, BINDING, binding, true);
+      await runs.binding(args);
+      await runs.capture(args);
+      return result(binding, continuation, args);
+    }),
+    tool("status", async (args) => {
+      let current = await runtime.inspect(target(args));
+      if (
+        args.handoffSources ||
+        args.externalRoots !== undefined ||
+        args.testRun !== undefined
+      ) {
+        if (current || !args.handoffSources)
+          throw new Error(
+            "Handoff parameters are only valid when previewing sources for a new Run",
           );
-          const startRequirements = parseWorkflowRuntimeStartRequirements(
-            await runtime.startRequirements(protocol),
+      }
+      if (!current) {
+        if (!args.workflowId || !args.publicationId || !args.packageHash)
+          throw new Error(
+            "Choose a published workflow before asking for its start requirements",
           );
-          if (!args.handoffSources) return { startRequirements };
-          const host = phaseHost(args.projectRoot, {
+        const { protocol } = await published(
+          {
             workflowId: args.workflowId,
             publicationId: args.publicationId,
             packageHash: args.packageHash,
-            testRun: args.testRun ?? false,
-          });
-          const preview = await previewPhaseHandoff(
-            {
-              protocol,
-              location: target(args),
-              sources: args.handoffSources,
-              externalRoots: args.externalRoots,
-            },
-            host,
-          );
-          return { startRequirements, preview };
-        }
-        const { binding } = await runs.binding(args);
-        try {
-          if (current.pendingAction?.type === "ask_user") {
-            current = await runtime.resume(target(args));
-            current = await runs.deliverGateAnswer(args, binding, current);
-          }
-        } finally {
-          await runs.capture(args);
-        }
-        return {
-          ...result(binding, current, args),
-          reporting: runs.reporting(args),
-        };
-      },
-      "operateRuns",
-      false,
-    ),
-    tool(
-      "next",
-      "Read the current Node, its Skill path, required Completion evidence, and pending action.",
-      local,
-      async (args) => {
-        const { binding } = await runs.binding(args);
-        let continuation;
-        try {
-          continuation = await runs.deliverGateAnswer(
-            args,
-            binding,
-            await runtime.resume(target(args)),
-          );
-        } finally {
-          await runs.capture(args);
-        }
-        return result(binding, continuation, args);
-      },
-      "operateRuns",
-      false,
-    ),
-    tool(
-      "submit",
-      "Send this Node's machine evidence and routing to WorkflowRuntime. People answer gates and confirmations in Badger.",
-      { ...local, submission },
-      async (args) => {
-        const { binding } = await runs.binding(args);
-        const current = await runtime.inspect(target(args));
-        if (
-          current?.pendingAction?.type === "ask_user" ||
-          current?.requiresUserDecision
-        )
-          return result(binding, current, args);
-        validateWorkflowMachineVerification(
-          args.submission as WorkflowMachineSubmission,
-        );
-        let continuation;
-        try {
-          continuation = await createWorkflowRuntime(
-            phaseHost(args.projectRoot, binding),
-          ).submit(target(args), args.submission as WorkflowMachineSubmission);
-        } finally {
-          await runs.capture(args);
-        }
-        return result(binding, continuation, args);
-      },
-      "operateRuns",
-      false,
-    ),
-    tool(
-      "request_upstream_review",
-      "Present the current native finding for an upstream return decision. Supply its episode-relative report path. The operator chooses the destination and new scope in Badger.",
-      { ...local, reportPath: z.string().min(1).max(1024) },
-      async (args) => {
-        const { binding } = await runs.binding(args);
-        let continuation;
-        try {
-          continuation = await requestWorkflowUpstreamReview(target(args), {
-            reportPath: args.reportPath,
-          });
-        } finally {
-          await runs.capture(args);
-        }
-        return result(binding, continuation, args);
-      },
-      "operateRuns",
-      false,
-    ),
-    tool(
-      "reopen_stage",
-      "Apply the pinned native reopen for the current operator-approved upstream return using the host's Python interpreter. A retry reuses the saved receipt.",
-      local,
-      async (args) => {
-        const { binding } = await runs.binding(args);
-        const interpreter =
-          process.env.BADGER_REOPEN_PYTHON ||
-          (process.platform === "win32" ? "python" : "python3");
-        const packageDirectory = path.join(
+          },
           args.projectRoot,
-          ".badger",
-          "packages",
-          binding.packageHash,
+          false,
         );
-        const receipt = await reopenWorkflowStage(
-          target(args),
-          packageDirectory,
-          interpreter,
+        const startRequirements = parseWorkflowRuntimeStartRequirements(
+          await runtime.startRequirements(protocol),
         );
-        await runs.capture(args);
-        const current = await runtime.inspect(target(args));
-        if (!current) throw new Error("The local Run is missing");
-        return { receipt, ...result(binding, current, args) };
-      },
-      "operateRuns",
-      false,
-    ),
-    tool(
-      "recover",
-      "Recover this local Run with WorkflowRuntime. Ask the person to review any pending decision in Badger.",
-      local,
-      async (args) => {
-        const { binding } = await runs.binding(args);
-        let continuation;
-        try {
-          continuation = await runs.recover(args);
-        } finally {
-          await runs.capture(args);
+        if (!args.handoffSources) return { startRequirements };
+        const host = phaseHost(args.projectRoot, {
+          workflowId: args.workflowId,
+          publicationId: args.publicationId,
+          packageHash: args.packageHash,
+          testRun: args.testRun ?? false,
+        });
+        const preview = await previewPhaseHandoff(
+          {
+            protocol,
+            location: target(args),
+            sources: args.handoffSources,
+            externalRoots: args.externalRoots,
+          },
+          host,
+        );
+        return { startRequirements, preview };
+      }
+      const { binding } = await runs.binding(args);
+      try {
+        if (current.pendingAction?.type === "ask_user") {
+          current = await runtime.resume(target(args));
+          current = await runs.deliverGateAnswer(args, binding, current);
         }
-        return result(binding, continuation, args);
-      },
-      "operateRuns",
-      false,
-    ),
-    tool(
-      "my_runs",
-      "List your Runs reported to Badger, with their status and dashboard links.",
-      {},
-      () => api.request("/me/runs"),
-      "operateRuns",
-      true,
-    ),
+      } finally {
+        await runs.capture(args);
+      }
+      return {
+        ...result(binding, current, args),
+        reporting: runs.reporting(args),
+      };
+    }),
+    tool("next", async (args) => {
+      const { binding } = await runs.binding(args);
+      let continuation;
+      try {
+        continuation = await runs.deliverGateAnswer(
+          args,
+          binding,
+          await runtime.resume(target(args)),
+        );
+      } finally {
+        await runs.capture(args);
+      }
+      return result(binding, continuation, args);
+    }),
+    tool("submit", async (args) => {
+      const { binding } = await runs.binding(args);
+      const current = await runtime.inspect(target(args));
+      if (
+        current?.pendingAction?.type === "ask_user" ||
+        current?.requiresUserDecision
+      )
+        return result(binding, current, args);
+      validateWorkflowMachineVerification(
+        args.submission as WorkflowMachineSubmission,
+      );
+      let continuation;
+      try {
+        continuation = await createWorkflowRuntime(
+          phaseHost(args.projectRoot, binding),
+        ).submit(target(args), args.submission as WorkflowMachineSubmission);
+      } finally {
+        await runs.capture(args);
+      }
+      return result(binding, continuation, args);
+    }),
+    tool("request_upstream_review", async (args) => {
+      const { binding } = await runs.binding(args);
+      let continuation;
+      try {
+        continuation = await requestWorkflowUpstreamReview(target(args), {
+          reportPath: args.reportPath,
+        });
+      } finally {
+        await runs.capture(args);
+      }
+      return result(binding, continuation, args);
+    }),
+    tool("reopen_stage", async (args) => {
+      const { binding } = await runs.binding(args);
+      const interpreter =
+        process.env.BADGER_REOPEN_PYTHON ||
+        (process.platform === "win32" ? "python" : "python3");
+      const packageDirectory = path.join(
+        args.projectRoot,
+        ".badger",
+        "packages",
+        binding.packageHash,
+      );
+      const receipt = await reopenWorkflowStage(
+        target(args),
+        packageDirectory,
+        interpreter,
+      );
+      await runs.capture(args);
+      const current = await runtime.inspect(target(args));
+      if (!current) throw new Error("The local Run is missing");
+      return { receipt, ...result(binding, current, args) };
+    }),
+    tool("recover", async (args) => {
+      const { binding } = await runs.binding(args);
+      let continuation;
+      try {
+        continuation = await runs.recover(args);
+      } finally {
+        await runs.capture(args);
+      }
+      return result(binding, continuation, args);
+    }),
+    tool("my_runs", () => api.request(runRoutes.mine.path)),
   ];
 }

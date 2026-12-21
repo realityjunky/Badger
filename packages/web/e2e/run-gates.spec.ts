@@ -27,6 +27,7 @@ test("an Operator reviews and answers a Run gate in the dashboard, then the Agen
     });
   });
   const service = await startTestService({
+    initialTime: new Date().toISOString(),
     environment: {
       BADGER_PORT: String(port),
       BADGER_WEB_DIR: path.resolve("dist"),
@@ -140,6 +141,30 @@ test("an Operator reviews and answers a Run gate in the dashboard, then the Agen
       path: testInfo.outputPath("run-gate-completed.png"),
       fullPage: true,
     });
+    await evidenceTab.click();
+    const lineage = page.locator("details").filter({
+      has: page.locator("summary", { hasText: "Evidence lineage" }),
+    });
+    await lineage.locator("summary").click();
+    const chooser = lineage.getByRole("combobox");
+    const decisionId = await chooser
+      .locator("option")
+      .filter({ hasText: "decision ·" })
+      .getAttribute("value");
+    await chooser.selectOption(decisionId!);
+    await lineage.getByRole("button", { name: /^attestation ·/u }).click();
+    await expect(
+      lineage.getByRole("button", { name: /^decision ·/u }),
+    ).toBeVisible();
+    await expect(lineage).not.toContainText("REL-66");
+    await page.getByTestId("language-switch").click();
+    await page.getByRole("menuitem", { name: "中文", exact: true }).click();
+    await expect(
+      page.getByText("证据来源与依赖", { exact: false }),
+    ).toBeVisible();
+    await page.getByTestId("language-switch").click();
+    await page.getByRole("menuitem", { name: "English", exact: true }).click();
+    await pendingTab.click();
     const runId = started.runUrl.split("/").at(-1);
     await page.route(`**/api/v1/runs/${runId}`, async (route) => {
       const response = await route.fetch();

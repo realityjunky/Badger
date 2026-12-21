@@ -163,6 +163,8 @@ review text or credentials for discovery. The operator reviews private payloads
 locally, matched to the dashboard by digest. No cross-host transfer, recursive
 re-export of imported inputs, or unregistered standalone import in contract 1.
 
+The [provenance view](evidence-provenance.md) reads the receiving Run’s accepted admission evidence. A bundle digest identifies the upstream reference inside that Run. It grants no access to the upstream Run or its original files. The view links those references to the admission and the receiving producer’s versions. A missing reference cannot satisfy a gate.
+
 ## Durability and failures
 
 Use finite per-contract limits for sources, records, manifest bytes, individual

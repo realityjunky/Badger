@@ -1,3 +1,4 @@
+import { operationPath, runRoutes } from "@realityjunky/badger/operations";
 import { Button, Spin } from "antd";
 import { useEffect, useState } from "react";
 import type { Run } from "../api/runs.js";
@@ -32,7 +33,7 @@ export function RunFlowchart({
     const controller = new AbortController();
     void read<RunFlow>(
       basePath,
-      `/runs/${encodeURIComponent(run.id)}/flow`,
+      operationPath(runRoutes.flow, { runId: run.id }),
       controller.signal,
     ).then((result) => {
       if (!controller.signal.aborted)

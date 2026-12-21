@@ -177,6 +177,29 @@ it("lets the same Workflow owner approve and publish, and exposes immutable publ
       href: `${base}#review-publication`,
     }),
   );
+  const lineage = (await call(`${base}/review`, "GET", undefined, owner))
+    .provenance;
+  expect(lineage.truncated).toBe(false);
+  expect(lineage.records.map((entry: { kind: string }) => entry.kind)).toEqual(
+    expect.arrayContaining([
+      "generation",
+      "authoring",
+      "evaluation",
+      "review",
+      "attestation",
+      "publication",
+    ]),
+  );
+  const release = lineage.records.find(
+    (entry: { kind: string }) => entry.kind === "publication",
+  );
+  expect(release.outputs).toEqual([assembled.packageHash]);
+  expect(release.parents).toHaveLength(2);
+  expect(release.freshness).toBe("current");
+  expect(JSON.stringify(lineage)).not.toContain(secret);
+  expect(
+    (await call(`${base}/review`, "GET", undefined, owner)).provenance,
+  ).toEqual(lineage);
   const route = `/workflows/${workflow.id}/publications`;
   const list = await call(route, "GET", undefined, operator);
   expect(list.publications).toHaveLength(1);
@@ -413,9 +436,11 @@ it.each(["Workflow owner", "Administrator"])(
       requestId: "owner-author-review",
     };
     await call(`${base}/review/approve`, "POST", input, owner, 409);
+    const beforeFailure = (await call(`${base}/review`)).provenance;
     service.failNextTransaction("40001", "outbox");
     await call(`${base}/review/approve`, "POST", input, engineer, 503);
     const before = await call(`${base}/review`);
+    expect(before.provenance).toStrictEqual(beforeFailure);
     expect(before.reviews).toEqual([]);
     expect(before.readiness.state).toBe("reviewable");
     await call(`${base}/review/approve`, "POST", input, engineer);
@@ -448,6 +473,7 @@ it.each(["Workflow owner", "Administrator"])(
       confirmationHash: publication.confirmationHash,
       requestId: "owner-author-publication",
     };
+    const beforePublish = (await call(`${base}/review`)).provenance;
     service.failNextTransaction("40P01", "outbox");
     await call(
       `${base}/review/publish`,
@@ -466,6 +492,9 @@ it.each(["Workflow owner", "Administrator"])(
         )
       ).publications,
     ).toEqual([]);
+    expect((await call(`${base}/review`)).provenance).toStrictEqual(
+      beforePublish,
+    );
     expect((await call(`${base}/review`)).readiness.state).toBe("publishable");
     const published = await call(
       `${base}/review/publish`,
