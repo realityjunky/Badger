@@ -1,0 +1,330 @@
+{
+  "projection": {
+    "schemaVersion": 1,
+    "workflow": "report-baseline",
+    "statePath": ".badger/runs/report-baseline/state.json",
+    "status": "waiting",
+    "runId": "baseline",
+    "revision": 1,
+    "currentNode": "review",
+    "cycleId": null,
+    "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+    "visitOrdinal": 2,
+    "retryOrdinal": 0,
+    "completedNodes": ["produce"],
+    "evidence": {},
+    "history": [
+      {
+        "event": "outcome-recorded",
+        "node": "produce",
+        "status": "succeeded",
+        "at": "2023-11-14T22:13:21.000Z"
+      }
+    ],
+    "historySummary": { "total": 1, "returned": 1, "omitted": 0 },
+    "pendingAction": {
+      "id": "30e86d55075d92e1",
+      "stepId": "node-2-review",
+      "type": "ask_user",
+      "question": "Release the report?",
+      "decisionId": "release",
+      "choices": [{ "id": "yes", "label": "Release" }],
+      "requiredInputs": { "type": "object", "fields": [] },
+      "rationale": { "required": true },
+      "reviewer": { "subjects": [], "authorities": ["operator"] },
+      "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+      "cycleId": null,
+      "visitOrdinal": 2,
+      "retryOrdinal": 0
+    },
+    "artifactReceipts": [
+      {
+        "artifactId": "report.v1.report",
+        "path": "$RUN_ROOT/report.txt",
+        "size": 18,
+        "sha256": "729f2982dbbe15eb9ad7aa38367e16024c0c3db011b7f6defbf1d588ebaa88b9",
+        "mtimeMs": 1700000001000,
+        "producer": {
+          "runId": "baseline",
+          "nodeId": "produce",
+          "cycleId": null,
+          "attemptId": "attempt-842e532619dccf509835a973",
+          "actionId": "5f770f8bec93ca73",
+          "revision": 0
+        }
+      }
+    ],
+    "receiptOutputs": [],
+    "execution": {
+      "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+      "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "nodeToStep": { "produce": "node-1-produce", "review": "node-2-review" },
+      "capabilityVersion": 3,
+      "resolverHash": "81090c96a7d2b46020156e6f3cd2837b40d10d9651122d2dcd3faca0981dcd2d",
+      "findingCatalogVersion": 1
+    },
+    "decisionReceipts": [],
+    "verificationReceipts": [],
+    "visits": [
+      {
+        "attemptId": "attempt-842e532619dccf509835a973",
+        "stepId": "node-1-produce",
+        "cycleId": null,
+        "visitOrdinal": 1,
+        "outcomes": [
+          {
+            "actionId": "5f770f8bec93ca73",
+            "status": "succeeded",
+            "summary": "Report ready.",
+            "retryOrdinal": 0
+          }
+        ]
+      },
+      {
+        "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+        "stepId": "node-2-review",
+        "cycleId": null,
+        "visitOrdinal": 2,
+        "outcomes": []
+      }
+    ],
+    "cycles": [],
+    "artifactVersions": [],
+    "artifactSelections": [],
+    "contentSnapshots": [],
+    "currentArtifactVersions": {},
+    "findings": [
+      {
+        "catalogVersion": 1,
+        "code": "decision-required",
+        "severity": "info",
+        "message": "A persisted workflow decision requires user input.",
+        "requiredAction": "decide",
+        "operation": { "id": "workflow.submit", "args": ["30e86d55075d92e1"] },
+        "requiresUserDecision": true
+      }
+    ],
+    "findingSummary": {
+      "catalogVersion": 1,
+      "total": 1,
+      "returned": 1,
+      "omitted": 0,
+      "omittedBySeverity": { "info": 0, "warning": 0, "error": 0 },
+      "omittedByCode": {},
+      "omittedRequiresUserDecision": 0,
+      "truncated": false,
+      "encodedBytes": 249,
+      "maxEncodedBytes": 16384
+    },
+    "requiresUserDecision": true,
+    "blockers": []
+  },
+  "continuation": {
+    "disposition": "await-user",
+    "runId": "baseline",
+    "revision": 1,
+    "currentNode": "review",
+    "cycleId": null,
+    "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+    "visitOrdinal": 2,
+    "retryOrdinal": 0,
+    "pendingAction": {
+      "id": "30e86d55075d92e1",
+      "stepId": "node-2-review",
+      "type": "ask_user",
+      "question": "Release the report?",
+      "decisionId": "release",
+      "choices": [{ "id": "yes", "label": "Release" }],
+      "requiredInputs": { "type": "object", "fields": [] },
+      "rationale": { "required": true },
+      "reviewer": { "subjects": [], "authorities": ["operator"] },
+      "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+      "cycleId": null,
+      "visitOrdinal": 2,
+      "retryOrdinal": 0
+    },
+    "completion": {
+      "nodeId": "review",
+      "outputSchemas": [],
+      "requiredSkillCalls": [],
+      "enforcedAugmentations": [],
+      "guardrails": []
+    },
+    "receiptOutputs": [],
+    "execution": {
+      "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+      "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "nodeToStep": { "produce": "node-1-produce", "review": "node-2-review" },
+      "capabilityVersion": 3,
+      "resolverHash": "81090c96a7d2b46020156e6f3cd2837b40d10d9651122d2dcd3faca0981dcd2d",
+      "findingCatalogVersion": 1
+    },
+    "decisionReceipts": [],
+    "verificationReceipts": [],
+    "cycles": [],
+    "visits": [
+      {
+        "attemptId": "attempt-842e532619dccf509835a973",
+        "stepId": "node-1-produce",
+        "cycleId": null,
+        "visitOrdinal": 1,
+        "outcomes": [
+          {
+            "actionId": "5f770f8bec93ca73",
+            "status": "succeeded",
+            "summary": "Report ready.",
+            "retryOrdinal": 0
+          }
+        ]
+      },
+      {
+        "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+        "stepId": "node-2-review",
+        "cycleId": null,
+        "visitOrdinal": 2,
+        "outcomes": []
+      }
+    ],
+    "artifactVersions": [],
+    "artifactSelections": [],
+    "contentSnapshots": [],
+    "currentArtifactVersions": {},
+    "findings": [
+      {
+        "catalogVersion": 1,
+        "code": "decision-required",
+        "severity": "info",
+        "message": "A persisted workflow decision requires user input.",
+        "requiredAction": "decide",
+        "operation": { "id": "workflow.submit", "args": ["30e86d55075d92e1"] },
+        "requiresUserDecision": true
+      }
+    ],
+    "findingSummary": {
+      "catalogVersion": 1,
+      "total": 1,
+      "returned": 1,
+      "omitted": 0,
+      "omittedBySeverity": { "info": 0, "warning": 0, "error": 0 },
+      "omittedByCode": {},
+      "omittedRequiresUserDecision": 0,
+      "truncated": false,
+      "encodedBytes": 249,
+      "maxEncodedBytes": 16384
+    },
+    "requiresUserDecision": true,
+    "blockers": []
+  },
+  "events": [
+    {
+      "sequence": 1,
+      "timestamp": "2023-11-14T22:13:20.000Z",
+      "type": "run_started",
+      "runId": "baseline",
+      "data": {
+        "skill": "report-baseline",
+        "skillVersion": "1.0.0",
+        "skillHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+        "runtimeIdentity": {
+          "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+          "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+          "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+          "nodeToStep": {
+            "produce": "node-1-produce",
+            "review": "node-2-review"
+          },
+          "capabilityVersion": 3,
+          "resolverHash": "81090c96a7d2b46020156e6f3cd2837b40d10d9651122d2dcd3faca0981dcd2d",
+          "findingCatalogVersion": 1
+        }
+      }
+    },
+    {
+      "sequence": 2,
+      "timestamp": "2023-11-14T22:13:20.000Z",
+      "type": "action_proposed",
+      "runId": "baseline",
+      "data": {
+        "action": {
+          "type": "invoke_skill",
+          "ref": "report-baseline-produce",
+          "id": "5f770f8bec93ca73",
+          "stepId": "node-1-produce",
+          "attemptId": "attempt-842e532619dccf509835a973",
+          "cycleId": null,
+          "visitOrdinal": 1,
+          "retryOrdinal": 0
+        }
+      }
+    },
+    {
+      "sequence": 3,
+      "timestamp": "2023-11-14T22:13:21.000Z",
+      "type": "action_completed",
+      "runId": "baseline",
+      "data": {
+        "action": {
+          "id": "5f770f8bec93ca73",
+          "stepId": "node-1-produce",
+          "type": "invoke_skill",
+          "ref": "report-baseline-produce",
+          "attemptId": "attempt-842e532619dccf509835a973",
+          "cycleId": null,
+          "visitOrdinal": 1,
+          "retryOrdinal": 0
+        },
+        "outcome": {
+          "actionId": "5f770f8bec93ca73",
+          "status": "succeeded",
+          "summary": "Report ready.",
+          "evidence": {
+            "summary": "Reviewed inputs.",
+            "artifactReceipts": [
+              {
+                "artifactId": "report.v1.report",
+                "path": "$RUN_ROOT/report.txt",
+                "size": 18,
+                "sha256": "729f2982dbbe15eb9ad7aa38367e16024c0c3db011b7f6defbf1d588ebaa88b9",
+                "mtimeMs": 1700000001000,
+                "producer": {
+                  "runId": "baseline",
+                  "nodeId": "produce",
+                  "cycleId": null,
+                  "attemptId": "attempt-842e532619dccf509835a973",
+                  "actionId": "5f770f8bec93ca73",
+                  "revision": 0
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "sequence": 4,
+      "timestamp": "2023-11-14T22:13:21.000Z",
+      "type": "action_proposed",
+      "runId": "baseline",
+      "data": {
+        "action": {
+          "choices": [{ "id": "yes", "label": "Release" }],
+          "decisionId": "release",
+          "question": "Release the report?",
+          "rationale": { "required": true },
+          "requiredInputs": { "fields": [], "type": "object" },
+          "reviewer": { "authorities": ["operator"], "subjects": [] },
+          "type": "ask_user",
+          "id": "30e86d55075d92e1",
+          "stepId": "node-2-review",
+          "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+          "cycleId": null,
+          "visitOrdinal": 2,
+          "retryOrdinal": 0
+        }
+      }
+    }
+  ],
+  "lastSequence": 4
+}

@@ -21,6 +21,10 @@ overview is in [`README.md`](../README.md), the domain language is in
 
 - [Workflow manual](badger-workflow-manual.html) is the bilingual explanatory
   guide. Current code, schemas, and generated packages remain authoritative.
+- [Phase 0 contract baseline](contract-baseline.md) maps adapters to their
+  authorities and records schema versions, Run reports and verification steps.
+- [Public data types](public-dtos.md) lists exported names, declaration sources
+  and fields for the main Run records.
 - [WorkflowRuntime certification](workflow-runtime-certification.md) defines
   the standalone runtime evidence and checker requirements.
 - [Verified phase handoffs](verified-phase-handoffs.md) describes the phase

@@ -1,0 +1,233 @@
+{
+  "projection": {
+    "schemaVersion": 1,
+    "workflow": "report-baseline",
+    "statePath": ".badger/runs/report-baseline/state.json",
+    "status": "waiting",
+    "runId": "baseline",
+    "revision": 0,
+    "currentNode": "produce",
+    "cycleId": null,
+    "attemptId": "attempt-842e532619dccf509835a973",
+    "visitOrdinal": 1,
+    "retryOrdinal": 0,
+    "completedNodes": [],
+    "evidence": {},
+    "history": [],
+    "historySummary": { "total": 0, "returned": 0, "omitted": 0 },
+    "pendingAction": {
+      "id": "5f770f8bec93ca73",
+      "stepId": "node-1-produce",
+      "type": "invoke_skill",
+      "ref": "report-baseline-produce",
+      "attemptId": "attempt-842e532619dccf509835a973",
+      "cycleId": null,
+      "visitOrdinal": 1,
+      "retryOrdinal": 0
+    },
+    "artifactReceipts": [],
+    "receiptOutputs": [
+      {
+        "artifactId": "report.v1.report",
+        "paths": ["report.txt"],
+        "requireCurrentAttempt": false,
+        "root": { "name": null, "path": "$RUN_ROOT" }
+      }
+    ],
+    "execution": {
+      "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+      "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "nodeToStep": { "produce": "node-1-produce", "review": "node-2-review" },
+      "capabilityVersion": 3,
+      "resolverHash": "81090c96a7d2b46020156e6f3cd2837b40d10d9651122d2dcd3faca0981dcd2d",
+      "findingCatalogVersion": 1
+    },
+    "decisionReceipts": [],
+    "verificationReceipts": [],
+    "visits": [
+      {
+        "attemptId": "attempt-842e532619dccf509835a973",
+        "stepId": "node-1-produce",
+        "cycleId": null,
+        "visitOrdinal": 1,
+        "outcomes": []
+      }
+    ],
+    "cycles": [],
+    "artifactVersions": [],
+    "artifactSelections": [],
+    "contentSnapshots": [],
+    "currentArtifactVersions": {},
+    "findings": [
+      {
+        "catalogVersion": 1,
+        "code": "action-available",
+        "severity": "info",
+        "message": "Executable workflow action is available.",
+        "requiredAction": "execute",
+        "operation": { "id": "workflow.resume", "args": ["5f770f8bec93ca73"] },
+        "requiresUserDecision": false
+      }
+    ],
+    "findingSummary": {
+      "catalogVersion": 1,
+      "total": 1,
+      "returned": 1,
+      "omitted": 0,
+      "omittedBySeverity": { "info": 0, "warning": 0, "error": 0 },
+      "omittedByCode": {},
+      "omittedRequiresUserDecision": 0,
+      "truncated": false,
+      "encodedBytes": 240,
+      "maxEncodedBytes": 16384
+    },
+    "requiresUserDecision": false,
+    "blockers": []
+  },
+  "continuation": {
+    "disposition": "continue",
+    "runId": "baseline",
+    "revision": 0,
+    "currentNode": "produce",
+    "cycleId": null,
+    "attemptId": "attempt-842e532619dccf509835a973",
+    "visitOrdinal": 1,
+    "retryOrdinal": 0,
+    "pendingAction": {
+      "id": "5f770f8bec93ca73",
+      "stepId": "node-1-produce",
+      "type": "invoke_skill",
+      "ref": "report-baseline-produce",
+      "attemptId": "attempt-842e532619dccf509835a973",
+      "cycleId": null,
+      "visitOrdinal": 1,
+      "retryOrdinal": 0
+    },
+    "completion": {
+      "nodeId": "produce",
+      "outputSchemas": [
+        {
+          "artifacts": [
+            {
+              "id": "report",
+              "kind": "file",
+              "paths": ["report.txt"],
+              "required": true,
+              "validations": ["artifact-exists"],
+              "verification": "receipt"
+            }
+          ],
+          "description": "Synthetic report.",
+          "evidence": [{ "id": "summary", "required": true }],
+          "id": "report.v1"
+        }
+      ],
+      "requiredSkillCalls": [],
+      "enforcedAugmentations": [],
+      "guardrails": []
+    },
+    "receiptOutputs": [
+      {
+        "artifactId": "report.v1.report",
+        "paths": ["report.txt"],
+        "requireCurrentAttempt": false,
+        "root": { "name": null, "path": "$RUN_ROOT" }
+      }
+    ],
+    "execution": {
+      "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+      "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "nodeToStep": { "produce": "node-1-produce", "review": "node-2-review" },
+      "capabilityVersion": 3,
+      "resolverHash": "81090c96a7d2b46020156e6f3cd2837b40d10d9651122d2dcd3faca0981dcd2d",
+      "findingCatalogVersion": 1
+    },
+    "decisionReceipts": [],
+    "verificationReceipts": [],
+    "cycles": [],
+    "visits": [
+      {
+        "attemptId": "attempt-842e532619dccf509835a973",
+        "stepId": "node-1-produce",
+        "cycleId": null,
+        "visitOrdinal": 1,
+        "outcomes": []
+      }
+    ],
+    "artifactVersions": [],
+    "artifactSelections": [],
+    "contentSnapshots": [],
+    "currentArtifactVersions": {},
+    "findings": [
+      {
+        "catalogVersion": 1,
+        "code": "action-available",
+        "severity": "info",
+        "message": "Executable workflow action is available.",
+        "requiredAction": "execute",
+        "operation": { "id": "workflow.resume", "args": ["5f770f8bec93ca73"] },
+        "requiresUserDecision": false
+      }
+    ],
+    "findingSummary": {
+      "catalogVersion": 1,
+      "total": 1,
+      "returned": 1,
+      "omitted": 0,
+      "omittedBySeverity": { "info": 0, "warning": 0, "error": 0 },
+      "omittedByCode": {},
+      "omittedRequiresUserDecision": 0,
+      "truncated": false,
+      "encodedBytes": 240,
+      "maxEncodedBytes": 16384
+    },
+    "requiresUserDecision": false,
+    "blockers": []
+  },
+  "events": [
+    {
+      "sequence": 1,
+      "timestamp": "2023-11-14T22:13:20.000Z",
+      "type": "run_started",
+      "runId": "baseline",
+      "data": {
+        "skill": "report-baseline",
+        "skillVersion": "1.0.0",
+        "skillHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+        "runtimeIdentity": {
+          "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+          "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+          "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+          "nodeToStep": {
+            "produce": "node-1-produce",
+            "review": "node-2-review"
+          },
+          "capabilityVersion": 3,
+          "resolverHash": "81090c96a7d2b46020156e6f3cd2837b40d10d9651122d2dcd3faca0981dcd2d",
+          "findingCatalogVersion": 1
+        }
+      }
+    },
+    {
+      "sequence": 2,
+      "timestamp": "2023-11-14T22:13:20.000Z",
+      "type": "action_proposed",
+      "runId": "baseline",
+      "data": {
+        "action": {
+          "type": "invoke_skill",
+          "ref": "report-baseline-produce",
+          "id": "5f770f8bec93ca73",
+          "stepId": "node-1-produce",
+          "attemptId": "attempt-842e532619dccf509835a973",
+          "cycleId": null,
+          "visitOrdinal": 1,
+          "retryOrdinal": 0
+        }
+      }
+    }
+  ],
+  "lastSequence": 2
+}

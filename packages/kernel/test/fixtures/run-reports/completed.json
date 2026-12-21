@@ -1,0 +1,467 @@
+{
+  "projection": {
+    "schemaVersion": 1,
+    "workflow": "report-baseline",
+    "statePath": ".badger/runs/report-baseline/state.json",
+    "status": "completed",
+    "runId": "baseline",
+    "revision": 2,
+    "currentNode": null,
+    "cycleId": null,
+    "attemptId": null,
+    "visitOrdinal": null,
+    "retryOrdinal": null,
+    "completedNodes": ["produce", "review"],
+    "evidence": {
+      "produce": {
+        "summary": "Reviewed inputs.",
+        "artifactReceipts": [
+          {
+            "artifactId": "report.v1.report",
+            "path": "$RUN_ROOT/report.txt",
+            "size": 18,
+            "sha256": "729f2982dbbe15eb9ad7aa38367e16024c0c3db011b7f6defbf1d588ebaa88b9",
+            "mtimeMs": 1700000001000,
+            "producer": {
+              "runId": "baseline",
+              "nodeId": "produce",
+              "cycleId": null,
+              "attemptId": "attempt-842e532619dccf509835a973",
+              "actionId": "5f770f8bec93ca73",
+              "revision": 0
+            }
+          }
+        ]
+      },
+      "review": {}
+    },
+    "history": [
+      {
+        "event": "outcome-recorded",
+        "node": "produce",
+        "status": "succeeded",
+        "at": "2023-11-14T22:13:21.000Z"
+      },
+      {
+        "event": "outcome-recorded",
+        "node": "review",
+        "status": "succeeded",
+        "at": "2023-11-14T22:13:22.000Z"
+      }
+    ],
+    "historySummary": { "total": 2, "returned": 2, "omitted": 0 },
+    "pendingAction": null,
+    "artifactReceipts": [
+      {
+        "artifactId": "report.v1.report",
+        "path": "$RUN_ROOT/report.txt",
+        "size": 18,
+        "sha256": "729f2982dbbe15eb9ad7aa38367e16024c0c3db011b7f6defbf1d588ebaa88b9",
+        "mtimeMs": 1700000001000,
+        "producer": {
+          "runId": "baseline",
+          "nodeId": "produce",
+          "cycleId": null,
+          "attemptId": "attempt-842e532619dccf509835a973",
+          "actionId": "5f770f8bec93ca73",
+          "revision": 0
+        }
+      }
+    ],
+    "receiptOutputs": [],
+    "execution": {
+      "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+      "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "nodeToStep": { "produce": "node-1-produce", "review": "node-2-review" },
+      "capabilityVersion": 3,
+      "resolverHash": "81090c96a7d2b46020156e6f3cd2837b40d10d9651122d2dcd3faca0981dcd2d",
+      "findingCatalogVersion": 1
+    },
+    "decisionReceipts": [
+      {
+        "runId": "baseline",
+        "revision": 1,
+        "resultingRevision": 2,
+        "actionId": "30e86d55075d92e1",
+        "decisionId": "release",
+        "nodeId": "review",
+        "cycleId": null,
+        "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+        "choiceId": "yes",
+        "reviewer": {
+          "subject": "example-operator",
+          "authorities": ["operator"]
+        },
+        "inputs": {},
+        "rationale": "The report matches the review.",
+        "timestamp": "2023-11-14T22:13:22.000Z",
+        "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+        "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+        "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17"
+      }
+    ],
+    "verificationReceipts": [],
+    "visits": [
+      {
+        "attemptId": "attempt-842e532619dccf509835a973",
+        "stepId": "node-1-produce",
+        "cycleId": null,
+        "visitOrdinal": 1,
+        "outcomes": [
+          {
+            "actionId": "5f770f8bec93ca73",
+            "status": "succeeded",
+            "summary": "Report ready.",
+            "retryOrdinal": 0,
+            "evidence": {
+              "summary": "Reviewed inputs.",
+              "artifactReceipts": [
+                {
+                  "artifactId": "report.v1.report",
+                  "path": "$RUN_ROOT/report.txt",
+                  "size": 18,
+                  "sha256": "729f2982dbbe15eb9ad7aa38367e16024c0c3db011b7f6defbf1d588ebaa88b9",
+                  "mtimeMs": 1700000001000,
+                  "producer": {
+                    "runId": "baseline",
+                    "nodeId": "produce",
+                    "cycleId": null,
+                    "attemptId": "attempt-842e532619dccf509835a973",
+                    "actionId": "5f770f8bec93ca73",
+                    "revision": 0
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+        "stepId": "node-2-review",
+        "cycleId": null,
+        "visitOrdinal": 2,
+        "outcomes": [
+          {
+            "actionId": "30e86d55075d92e1",
+            "status": "succeeded",
+            "summary": "Decision release: yes",
+            "retryOrdinal": 0,
+            "routing": { "release": "yes" }
+          }
+        ]
+      }
+    ],
+    "cycles": [],
+    "artifactVersions": [],
+    "artifactSelections": [],
+    "contentSnapshots": [],
+    "currentArtifactVersions": {},
+    "findings": [],
+    "findingSummary": {
+      "catalogVersion": 1,
+      "total": 0,
+      "returned": 0,
+      "omitted": 0,
+      "omittedBySeverity": { "info": 0, "warning": 0, "error": 0 },
+      "omittedByCode": {},
+      "omittedRequiresUserDecision": 0,
+      "truncated": false,
+      "encodedBytes": 2,
+      "maxEncodedBytes": 16384
+    },
+    "requiresUserDecision": false,
+    "blockers": []
+  },
+  "continuation": {
+    "disposition": "done",
+    "runId": "baseline",
+    "revision": 2,
+    "currentNode": null,
+    "cycleId": null,
+    "attemptId": null,
+    "visitOrdinal": null,
+    "retryOrdinal": null,
+    "pendingAction": null,
+    "completion": null,
+    "receiptOutputs": [],
+    "execution": {
+      "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+      "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+      "nodeToStep": { "produce": "node-1-produce", "review": "node-2-review" },
+      "capabilityVersion": 3,
+      "resolverHash": "81090c96a7d2b46020156e6f3cd2837b40d10d9651122d2dcd3faca0981dcd2d",
+      "findingCatalogVersion": 1
+    },
+    "decisionReceipts": [
+      {
+        "runId": "baseline",
+        "revision": 1,
+        "resultingRevision": 2,
+        "actionId": "30e86d55075d92e1",
+        "decisionId": "release",
+        "nodeId": "review",
+        "cycleId": null,
+        "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+        "choiceId": "yes",
+        "reviewer": {
+          "subject": "example-operator",
+          "authorities": ["operator"]
+        },
+        "inputs": {},
+        "rationale": "The report matches the review.",
+        "timestamp": "2023-11-14T22:13:22.000Z",
+        "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+        "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+        "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17"
+      }
+    ],
+    "verificationReceipts": [],
+    "cycles": [],
+    "visits": [
+      {
+        "attemptId": "attempt-842e532619dccf509835a973",
+        "stepId": "node-1-produce",
+        "cycleId": null,
+        "visitOrdinal": 1,
+        "outcomes": [
+          {
+            "actionId": "5f770f8bec93ca73",
+            "status": "succeeded",
+            "summary": "Report ready.",
+            "retryOrdinal": 0,
+            "evidence": {
+              "summary": "Reviewed inputs.",
+              "artifactReceipts": [
+                {
+                  "artifactId": "report.v1.report",
+                  "path": "$RUN_ROOT/report.txt",
+                  "size": 18,
+                  "sha256": "729f2982dbbe15eb9ad7aa38367e16024c0c3db011b7f6defbf1d588ebaa88b9",
+                  "mtimeMs": 1700000001000,
+                  "producer": {
+                    "runId": "baseline",
+                    "nodeId": "produce",
+                    "cycleId": null,
+                    "attemptId": "attempt-842e532619dccf509835a973",
+                    "actionId": "5f770f8bec93ca73",
+                    "revision": 0
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+        "stepId": "node-2-review",
+        "cycleId": null,
+        "visitOrdinal": 2,
+        "outcomes": [
+          {
+            "actionId": "30e86d55075d92e1",
+            "status": "succeeded",
+            "summary": "Decision release: yes",
+            "retryOrdinal": 0,
+            "routing": { "release": "yes" }
+          }
+        ]
+      }
+    ],
+    "artifactVersions": [],
+    "artifactSelections": [],
+    "contentSnapshots": [],
+    "currentArtifactVersions": {},
+    "findings": [],
+    "findingSummary": {
+      "catalogVersion": 1,
+      "total": 0,
+      "returned": 0,
+      "omitted": 0,
+      "omittedBySeverity": { "info": 0, "warning": 0, "error": 0 },
+      "omittedByCode": {},
+      "omittedRequiresUserDecision": 0,
+      "truncated": false,
+      "encodedBytes": 2,
+      "maxEncodedBytes": 16384
+    },
+    "requiresUserDecision": false,
+    "blockers": []
+  },
+  "events": [
+    {
+      "sequence": 1,
+      "timestamp": "2023-11-14T22:13:20.000Z",
+      "type": "run_started",
+      "runId": "baseline",
+      "data": {
+        "skill": "report-baseline",
+        "skillVersion": "1.0.0",
+        "skillHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+        "runtimeIdentity": {
+          "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+          "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+          "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+          "nodeToStep": {
+            "produce": "node-1-produce",
+            "review": "node-2-review"
+          },
+          "capabilityVersion": 3,
+          "resolverHash": "81090c96a7d2b46020156e6f3cd2837b40d10d9651122d2dcd3faca0981dcd2d",
+          "findingCatalogVersion": 1
+        }
+      }
+    },
+    {
+      "sequence": 2,
+      "timestamp": "2023-11-14T22:13:20.000Z",
+      "type": "action_proposed",
+      "runId": "baseline",
+      "data": {
+        "action": {
+          "type": "invoke_skill",
+          "ref": "report-baseline-produce",
+          "id": "5f770f8bec93ca73",
+          "stepId": "node-1-produce",
+          "attemptId": "attempt-842e532619dccf509835a973",
+          "cycleId": null,
+          "visitOrdinal": 1,
+          "retryOrdinal": 0
+        }
+      }
+    },
+    {
+      "sequence": 3,
+      "timestamp": "2023-11-14T22:13:21.000Z",
+      "type": "action_completed",
+      "runId": "baseline",
+      "data": {
+        "action": {
+          "id": "5f770f8bec93ca73",
+          "stepId": "node-1-produce",
+          "type": "invoke_skill",
+          "ref": "report-baseline-produce",
+          "attemptId": "attempt-842e532619dccf509835a973",
+          "cycleId": null,
+          "visitOrdinal": 1,
+          "retryOrdinal": 0
+        },
+        "outcome": {
+          "actionId": "5f770f8bec93ca73",
+          "status": "succeeded",
+          "summary": "Report ready.",
+          "evidence": {
+            "summary": "Reviewed inputs.",
+            "artifactReceipts": [
+              {
+                "artifactId": "report.v1.report",
+                "path": "$RUN_ROOT/report.txt",
+                "size": 18,
+                "sha256": "729f2982dbbe15eb9ad7aa38367e16024c0c3db011b7f6defbf1d588ebaa88b9",
+                "mtimeMs": 1700000001000,
+                "producer": {
+                  "runId": "baseline",
+                  "nodeId": "produce",
+                  "cycleId": null,
+                  "attemptId": "attempt-842e532619dccf509835a973",
+                  "actionId": "5f770f8bec93ca73",
+                  "revision": 0
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "sequence": 4,
+      "timestamp": "2023-11-14T22:13:21.000Z",
+      "type": "action_proposed",
+      "runId": "baseline",
+      "data": {
+        "action": {
+          "choices": [{ "id": "yes", "label": "Release" }],
+          "decisionId": "release",
+          "question": "Release the report?",
+          "rationale": { "required": true },
+          "requiredInputs": { "fields": [], "type": "object" },
+          "reviewer": { "authorities": ["operator"], "subjects": [] },
+          "type": "ask_user",
+          "id": "30e86d55075d92e1",
+          "stepId": "node-2-review",
+          "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+          "cycleId": null,
+          "visitOrdinal": 2,
+          "retryOrdinal": 0
+        }
+      }
+    },
+    {
+      "sequence": 5,
+      "timestamp": "2023-11-14T22:13:22.000Z",
+      "type": "action_completed",
+      "runId": "baseline",
+      "data": {
+        "action": {
+          "id": "30e86d55075d92e1",
+          "stepId": "node-2-review",
+          "type": "ask_user",
+          "question": "Release the report?",
+          "decisionId": "release",
+          "choices": [{ "id": "yes", "label": "Release" }],
+          "requiredInputs": { "type": "object", "fields": [] },
+          "rationale": { "required": true },
+          "reviewer": { "subjects": [], "authorities": ["operator"] },
+          "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+          "cycleId": null,
+          "visitOrdinal": 2,
+          "retryOrdinal": 0
+        },
+        "outcome": {
+          "actionId": "30e86d55075d92e1",
+          "status": "succeeded",
+          "summary": "Decision release: yes",
+          "kind": "decision",
+          "revision": 1,
+          "nodeId": "review",
+          "cycleId": null,
+          "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+          "decisionId": "release",
+          "choiceId": "yes",
+          "reviewer": {
+            "subject": "example-operator",
+            "authorities": ["operator"]
+          },
+          "inputs": {},
+          "rationale": "The report matches the review.",
+          "routing": { "release": "yes" }
+        },
+        "decisionReceipt": {
+          "runId": "baseline",
+          "revision": 1,
+          "resultingRevision": 2,
+          "actionId": "30e86d55075d92e1",
+          "decisionId": "release",
+          "nodeId": "review",
+          "cycleId": null,
+          "attemptId": "attempt-a6fc1972c62f9f2384d523fe",
+          "choiceId": "yes",
+          "reviewer": {
+            "subject": "example-operator",
+            "authorities": ["operator"]
+          },
+          "inputs": {},
+          "rationale": "The report matches the review.",
+          "timestamp": "2023-11-14T22:13:22.000Z",
+          "protocolHash": "19a83807fb0060058b6cabba59ab4c3d6e538273ef938515817f3c0276d07196",
+          "packageHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17",
+          "snapshotHash": "d5d61ac76423af4962753e20294960f8e930eaee130fce64e95458f8aaaefc17"
+        }
+      }
+    }
+  ],
+  "lastSequence": 5
+}
