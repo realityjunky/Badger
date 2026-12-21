@@ -1,3 +1,5 @@
+import { canonicalHumanDecision } from "@realityjunky/badger/runtime-contract";
+import type { RunDecisionPreview } from "@realityjunky/badger/workflow-runtime";
 import {
   Alert,
   Button,
@@ -86,6 +88,7 @@ export function RunGatePanel({
   const [failure, setFailure] = useState<string | null>(null);
   const [review, setReview] = useState<{
     answer: WorkflowGateAnswer;
+    decision: RunDecisionPreview["decision"];
     confirmationHash: string;
     requestId: string;
   } | null>(null);
@@ -105,9 +108,10 @@ export function RunGatePanel({
     };
     try {
       const { preview } = await questionnaireRequest<{
-        preview: { confirmationHash: string };
+        preview: RunDecisionPreview;
       }>(basePath, `${path}/preview`, "POST", answer);
       setReview({
+        decision: preview.decision,
         answer,
         confirmationHash: preview.confirmationHash,
         requestId: crypto.randomUUID(),
@@ -298,7 +302,13 @@ export function RunGatePanel({
         <p>{t("run.gateAttestation")}</p>
         <p>{choice?.label}</p>
         <pre className="run-json">
-          {JSON.stringify(review?.answer, null, 2)}
+          {JSON.stringify(
+            review?.decision
+              ? JSON.parse(canonicalHumanDecision(review.decision))
+              : review?.answer,
+            null,
+            2,
+          )}
         </pre>
         <p>
           {t("run.gateRevision")}: {gate.revision}

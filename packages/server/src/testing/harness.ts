@@ -35,6 +35,7 @@ import {
 export type TestServiceMode = "test-identity" | "local" | "service";
 
 export interface TestServiceOptions {
+  initialTime?: string;
   /** Retain a fixture's ID source when restarting against its durable database. */
   ids?: IdSource;
   /** A migration test may restore historical records before serving them. It owns cleanup. */
@@ -220,7 +221,9 @@ export async function startTestService(
   }
 
   const { config } = connection;
-  const clock = createFixedClock("2026-10-27T00:00:00.000Z");
+  const clock = createFixedClock(
+    options.initialTime ?? "2026-10-27T00:00:00.000Z",
+  );
   const ids = options.ids ?? createSequentialIds();
   const logs: Record<string, unknown>[] = [];
   const logger: Logger = {

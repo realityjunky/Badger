@@ -7,6 +7,7 @@ import {
 } from "@realityjunky/badger/runtime-contract";
 import type {
   WorkflowDecisionSubmission,
+  HumanDecision,
   WorkflowFinalizationPreview,
 } from "@realityjunky/badger/workflow-runtime";
 export interface RunGate {
@@ -20,6 +21,7 @@ export interface RunGate {
   canAnswer: boolean;
   answer: {
     actorId: string;
+    decision?: HumanDecision;
     answeredAt: string;
     submission: WorkflowDecisionSubmission;
   } | null;

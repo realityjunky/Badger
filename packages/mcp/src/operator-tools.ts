@@ -32,6 +32,7 @@ import {
   type WorkflowRuntimeRecoveryQueue as RecoveryQueue,
   type WorkflowContinuation,
   type WorkflowDecisionSubmission,
+  type HumanDecision,
   type WorkflowRunReport,
   type WorkflowMachineSubmission,
 } from "@realityjunky/badger/workflow-runtime";
@@ -775,9 +776,13 @@ export class LocalRuns {
     this.schedule(args, true);
     await this.pending.get(key);
     let delivery: {
+      refresh?: boolean;
       answer: {
         bindingHash: string;
         submission: WorkflowDecisionSubmission;
+        gateId: string;
+        actorId: string;
+        decision?: HumanDecision;
       } | null;
     };
     try {
@@ -797,13 +802,25 @@ export class LocalRuns {
       this.errors.set(key, "Gate delivery is waiting for the Badger service");
       return current;
     }
+    if (delivery.refresh) {
+      this.synchronized.delete(await runRoot(args));
+      this.schedule(args, true);
+      await this.pending.get(key);
+      return current;
+    }
     const answer = delivery.answer;
     if (
       !answer ||
       answer.bindingHash !== canonicalHash(workflowGateBinding(current))
     )
       return current;
-    return runtime.submit(target(args), answer.submission);
+    if (
+      answer.decision &&
+      (answer.decision.decisionId !== answer.gateId ||
+        answer.decision.attestation.actorId !== answer.actorId)
+    )
+      throw new Error("Mismatched Run gate attestation");
+    return runtime.submit(target(args), answer.submission, answer.decision);
   }
   reporting(args: { projectRoot: string; runId: string }) {
     return {

@@ -1,10 +1,9 @@
 import {
-  isMappedReview,
-  mappedDraftReadiness,
-  mappedOutputReady,
-  packageOutputs,
-  reviewTarget,
-} from "./drafting/report.js";
+  authoringTransaction,
+  authoringTarget,
+  authoringReceipts,
+} from "./authoring-session.js";
+import { isMappedReview, mappedDraftReadiness } from "./drafting/report.js";
 import { validateDraftResult, type PackageDraft } from "./drafting/schema.js";
 import { loadPrefixDraft, prefixReuseReason } from "./drafting/prefix-reuse.js";
 import { invalidateEvaluations } from "./package-invalidation.js";
@@ -23,19 +22,14 @@ import { readPromptTemplate } from "./prompt-templates.js";
 import {
   AUTHORING_GENERATOR_CONTRACT_VERSION,
   AUTHORING_INPUT_LIMIT_BYTES,
-  AUTHORING_OUTPUT_LIMIT_BYTES,
+  AuthoringDraftError,
+  authoringSession,
+  writerGuidanceBlockers,
   type AuthoringAssemblyReviewError,
-  authoringReadiness,
-  authoringSessionGateway,
   buildAuthoringHandoff,
   createWorkflowKernel,
   generateFromApprovedProposal,
-  recordAuthoring,
-  assemblePackage,
   canonicalHash,
-  preflightWriterGuidance,
-  type WorkflowProtocol,
-  validateAuthoringLaneOutput,
   type AuthoringLaneId,
   type AuthoringLaneAction,
   type AuthoringLaneFinding,
@@ -134,8 +128,19 @@ export async function loadAuthoring(
   )
     throw new RequestError(409, "The committed Creator state needs recovery");
   const state = await kernel.readState(JSON.parse(persisted.state_json).name);
-  const readiness = await authoringReadiness(state);
-  return { saved, persisted, state, readiness, root };
+  const session = await authoringSession.prepare(
+    state,
+    saved.id,
+    saved.authoring_plan,
+  );
+  return {
+    saved,
+    persisted,
+    state,
+    session,
+    readiness: session.readiness,
+    root,
+  };
 }
 
 export async function authoringView(
@@ -197,6 +202,8 @@ export async function authoringView(
       })),
     packageId: loaded.saved.id,
     current: loaded.saved.invalidated_at === null,
+    session: loaded.session.projection,
+    receipts: await authoringReceipts(tx, loaded.saved.id),
     readiness: portablePaths(loaded.root, loaded.readiness),
     jobs: currentJobs.map(publicDraftingJob),
     followUps: followUps.rows.map((r) => ({
@@ -235,38 +242,6 @@ export async function readAuthoringStageFinding(
   return { finding: rows[0] };
 }
 
-export function laneInput(
-  loaded: Awaited<ReturnType<typeof loadAuthoring>>,
-  lane: AuthoringLaneId,
-): string {
-  const dependencies = loaded.saved.authoring_plan.lanes.find(
-    (l) => l.id === lane,
-  )!.dependencies;
-  return canonicalHash({
-    packageId: loaded.saved.id,
-    authoringInputHash: loaded.state.authoring!.authoringInputHash,
-    own: loaded.readiness.records[lane]?.authoredMaterialHash ?? null,
-    ...(lane === "workflow-entry" &&
-      loaded.saved.authoring_plan.semanticDossier?.workingDossier?.content
-        .contract && { nodeGuidance: laneInput(loaded, "skill-core") }),
-    dependencies: dependencies.map((id) => ({
-      lane: id,
-      hash: loaded.readiness.records[id]?.authoredMaterialHash ?? null,
-    })),
-  });
-}
-
-function jobInput(
-  loaded: Awaited<ReturnType<typeof loadAuthoring>>,
-  lane: AuthoringLaneId,
-  combined: boolean,
-) {
-  const writer = laneInput(loaded, lane);
-  return combined
-    ? canonicalHash({ writer, review: laneInput(loaded, "skill-review") })
-    : writer;
-}
-
 export async function reconcileAuthoringJobs(
   tx: Queryable,
   config: ServiceConfig,
@@ -284,21 +259,9 @@ export async function reconcileAuthoringJobs(
   if (!active.length) return;
   const loaded = await loadAuthoring(tx, config, versionId);
   for (const job of active) {
-    const dispatch = await authoringSessionGateway().decide({
-      state: loaded.state,
-      operation: "dispatch",
-      lane: job.lane_id!,
-    });
     if (
-      job.package_id === loaded.saved.id &&
       loaded.saved.invalidated_at === null &&
-      dispatch.allowed &&
-      job.input_hash ===
-        jobInput(
-          loaded,
-          job.lane_id!,
-          !!job.context_bundle.authoring?.packageReview,
-        )
+      !(await authoringSession.supersede(loaded.session, authoringTarget(job)))
     )
       continue;
     const updated = (
@@ -484,22 +447,6 @@ export async function requestLaneJobs(
       409,
       "The package's approved inputs changed; regenerate before authoring",
     );
-  if (expectedAuthoringRevision !== undefined) {
-    const record = repairLane && loaded.readiness.records[repairLane];
-    if (
-      !repairLane ||
-      !record ||
-      record.revision !== expectedAuthoringRevision ||
-      record.status !== "DONE_WITH_CONCERNS" ||
-      loaded.readiness.completedLanes.includes(repairLane) ||
-      record.action?.target ||
-      record.action?.kind === "bug"
-    )
-      throw new RequestError(
-        409,
-        "The current lane report cannot be revised here",
-      );
-  }
   const { bundle } = await draftingContext(
     tx,
     workflowId,
@@ -554,11 +501,26 @@ export async function requestLaneJobs(
       .contract;
   for (const definition of loaded.saved.authoring_plan.lanes) {
     const lane = definition.id;
-    if (mapped && !repairLane && lane === "skill-core") continue;
     if (repairLane && lane !== repairLane) continue;
-    if (!repairLane && loaded.readiness.completedLanes.includes(lane)) continue;
-    const action = loaded.readiness.records[lane]?.action;
-    if (!findingWork && (action?.target || action?.kind === "bug")) continue;
+    let dispatch;
+    try {
+      dispatch = await authoringSession.dispatch(loaded.session, lane, {
+        repair: !!repairLane,
+        finding: !!findingWork,
+        ...(expectedAuthoringRevision !== undefined && {
+          expectedRevision: expectedAuthoringRevision,
+        }),
+      });
+    } catch (error) {
+      throw new RequestError(
+        409,
+        publicKernelMessage(
+          config,
+          error instanceof Error ? error.message : String(error),
+        ),
+      );
+    }
+    if (!dispatch) continue;
     const activeJob = activeJobs.rows.find(
       (job) => job.id !== excludedJobId && job.lane_id === lane,
     );
@@ -572,12 +534,6 @@ export async function requestLaneJobs(
       )
     )
       continue;
-    const decision = await authoringSessionGateway().decide({
-      state: loaded.state,
-      operation: "dispatch",
-      lane,
-    });
-    if (!decision.allowed) continue;
     if (activeJob) {
       const updated = (
         await tx.query<DraftingJobRow>(
@@ -595,19 +551,18 @@ export async function requestLaneJobs(
     }
     const id = deps.ids.next();
     const bundleInputs = await boundedBundle(loaded, lane, id);
-    const companion =
-      mapped && lane === "workflow-entry"
-        ? await boundedBundle(
-            loaded,
-            "skill-core",
-            id + "-nodes",
-            "inputs/nodes/",
-          )
-        : undefined;
-    const combined =
-      !!companion &&
-      !repairLane &&
-      !!bundleInputs.handoff.writerMaterials?.reviewBriefPath;
+    const companion = dispatch.companion
+      ? await boundedBundle(
+          loaded,
+          "skill-core",
+          id + "-nodes",
+          "inputs/nodes/",
+        )
+      : undefined;
+    const command = dispatch.target(
+      !!bundleInputs.handoff.writerMaterials?.reviewBriefPath,
+    );
+    const combined = command.combined;
     const { history, files } = await findingHandoff(
       tx,
       versionId,
@@ -702,7 +657,7 @@ export async function requestLaneJobs(
           actor.personId,
           JSON.stringify(context),
           canonicalHash(context),
-          jobInput(loaded, lane, combined),
+          command.inputHash,
           JSON.stringify(schema),
           loaded.saved.id,
           lane,
@@ -764,169 +719,35 @@ export async function preparePrefixDraft(
 }
 
 export function validateLaneResult(job: DraftingJobRow, result: unknown) {
-  const draft = result as PackageDraft;
-  const { laneOutput, nodeGuidance, packageReview } = draft;
-  if (job.context_bundle.authoring?.companion) {
-    if (!nodeGuidance)
+  const context = job.context_bundle.authoring!;
+  const saved = job.review_result ?? job.result;
+  try {
+    return authoringSession.submit(
+      {
+        lane: job.lane_id!,
+        plan: context.plan,
+        files: context.files,
+        handoff: context.handoff,
+        companion: !!context.companion,
+        packageReview: !!context.packageReview,
+        pins: job.context_bundle.pins,
+        contextHash: job.context_hash,
+        saved: saved && "laneOutput" in saved ? saved : null,
+        ...(context.findingHistory && {
+          findingHistory: context.findingHistory,
+        }),
+      },
+      result as PackageDraft,
+    );
+  } catch (error) {
+    if (error instanceof AuthoringDraftError)
       throw new RequestError(
-        400,
-        "Include the node guidance with the entry Skill",
+        error.code === "oversized" ? 413 : error.code === "stale" ? 409 : 400,
+        error.message,
+        error.details,
       );
-    checkLaneOutput(job, nodeGuidance, "skill-core");
+    throw error;
   }
-  const output = checkLaneOutput(job, laneOutput, job.lane_id!);
-  if (packageReview) {
-    const saved = job.review_result ?? job.result;
-    const target = reviewTarget(job.context_hash, draft);
-    if (
-      !job.context_bundle.authoring?.packageReview ||
-      !saved ||
-      !("laneOutput" in saved) ||
-      target !== reviewTarget(job.context_hash, saved) ||
-      !nodeGuidance ||
-      !mappedOutputReady(output) ||
-      !mappedOutputReady(nodeGuidance)
-    )
-      throw new RequestError(
-        400,
-        "Save the revised guidance without packageReview first. Review the new draft hash in this claim.",
-      );
-    checkLaneOutput(job, packageReview, "skill-review");
-    const vote = packageReview.review;
-    if (
-      mappedOutputReady(packageReview) &&
-      (vote?.evidenceSource !== "llm-single" ||
-        !vote.passed ||
-        vote.voterEvidence?.length !== 1 ||
-        !vote.voterEvidence[0]?.passed)
-    )
-      throw new RequestError(
-        400,
-        "Include the passing quick review vote for this draft.",
-      );
-    if (vote?.voterEvidence?.some((item) => item.reviewedDraftHash !== target))
-      throw new RequestError(
-        400,
-        "The vote's reviewedDraftHash is stale. Review the latest saved guidance.",
-      );
-  }
-  if (
-    nodeGuidance &&
-    mappedOutputReady(output) &&
-    mappedOutputReady(nodeGuidance)
-  ) {
-    const issues = writerGuidanceBlockers(
-      job.context_bundle.authoring!,
-      output,
-      nodeGuidance,
-    );
-    if (issues.length)
-      throw new RequestError(
-        400,
-        "Repair the package writer guidance before handoff",
-        { findings: issues },
-      );
-  }
-  return output;
-}
-
-function writerGuidanceBlockers(
-  authoring: Pick<
-    NonNullable<DraftingJobRow["context_bundle"]["authoring"]>,
-    "plan" | "handoff" | "files"
-  >,
-  entry: AuthoringLaneOutput,
-  nodes: AuthoringLaneOutput,
-): string[] {
-  const materials = authoring.handoff.writerMaterials;
-  if (!materials) return [];
-  const files = new Map(authoring.files.map((file) => [file.path, file]));
-  const protocol = files.get(materials.workflowProtocolPath);
-  if (!protocol)
-    throw new RequestError(
-      409,
-      "The frozen writer handoff is missing its workflow protocol",
-    );
-  const documents = materials.fragments.map((fragment) => {
-    const source = files.get(fragment.path);
-    if (!source || source.hash !== fragment.sha256)
-      throw new RequestError(409, "The writer's accepted reference changed");
-    return { path: fragment.leaf, content: source.text };
-  });
-  for (const output of [entry, nodes]) {
-    for (const artifact of output.artifacts ?? []) {
-      if (artifact.content !== undefined)
-        documents.push({ path: artifact.path, content: artifact.content });
-    }
-  }
-  return preflightWriterGuidance({
-    workflow: JSON.parse(protocol.text) as WorkflowProtocol,
-    workflowProtocolHash: authoring.plan.workflowProtocolHash,
-    documents,
-  });
-}
-
-function checkLaneOutput(
-  job: DraftingJobRow,
-  output: AuthoringLaneOutput,
-  lane: AuthoringLaneId,
-) {
-  if (Buffer.byteLength(JSON.stringify(output)) > AUTHORING_OUTPUT_LIMIT_BYTES)
-    throw new RequestError(
-      413,
-      `Authoring lane output exceeds ${AUTHORING_OUTPUT_LIMIT_BYTES / 1024} KiB`,
-    );
-  const artifacts = Array.isArray(output.artifacts) ? output.artifacts : [];
-  if (artifacts.some((artifact) => artifact?.contentPath !== undefined))
-    throw new RequestError(
-      400,
-      "Submit authored content inline; host file paths grant no service access",
-    );
-  const authoring = job.context_bundle.authoring!;
-  const proposal = artifacts.some((artifact) => artifact?.content !== undefined)
-    ? authoring.files.find(
-        (file) => file.path === authoring.handoff.confirmedProposal?.path,
-      )
-    : undefined;
-  const findings = validateAuthoringLaneOutput(
-    output,
-    authoring.plan,
-    lane,
-    proposal ? JSON.parse(proposal.text).workflow : undefined,
-    authoring.findingHistory,
-  );
-  const target = output.action?.target;
-  if (authoring.handoff.sharedBriefPath) {
-    if (output.action?.kind === "bug" && !output.action.area)
-      findings.push("Name the Badger area responsible for the reported issue");
-    if (
-      output.status === "DONE_WITH_CONCERNS" &&
-      (!Array.isArray(output.findings) ||
-        !output.findings.length ||
-        output.findings.some((finding) =>
-          output.schemaVersion === 2
-            ? !finding?.disposition?.acceptance
-            : !finding?.owner?.trim() || !finding?.fix?.trim(),
-        ))
-    )
-      findings.push("Give each concern an owner and a next action");
-  }
-  if (
-    target?.stage === "sources" &&
-    !job.context_bundle.pins.some(
-      (pin) => pin.skillId === target.skillId && pin.hash === target.skillHash,
-    )
-  )
-    findings.push(
-      "The Sources repair must name a Skill and hash pinned by this job",
-    );
-  if (findings.length)
-    throw new RequestError(
-      400,
-      "Repair the kernel's authoring output findings",
-      { findings },
-    );
-  return output;
 }
 
 /** Replay accepted outputs through the kernel into a new disposable namespace. */
@@ -964,22 +785,14 @@ async function replayAuthoring(
     confirmed: true,
     depth: loaded.saved.authoring_plan.depth,
   });
-  const accepted = (
-    await tx.query<{ lane_id: AuthoringLaneId; output: AuthoringLaneOutput }>(
-      "select lane_id,output from (select lane_id,output,revision from accepted_authoring_outputs where package_id=$1 union all select lane_id,output,revision from mapped_package_outputs where package_id=$1) records order by revision",
-      [loaded.saved.id],
-    )
-  ).rows;
-  for (const entry of accepted)
-    await recordAuthoring({
-      state,
-      lane: entry.lane_id,
-      record: { ...entry.output, expectedRevision: state.authoring!.revision },
-      expectedRevision: state.authoring!.revision,
-      confirmed: true,
-    });
+  const session = await authoringTransaction(tx, deps).replay(
+    state,
+    loaded.saved.id,
+    loaded.saved.authoring_plan,
+  );
   return {
     ...loaded,
+    session,
     state,
     namespace,
     kernel,
@@ -1101,12 +914,14 @@ export async function acceptLaneResult(
   );
   let record;
   try {
-    record = await recordAuthoring({
-      state: loaded.state,
-      lane: job.lane_id!,
-      record: { ...output, expectedRevision: loaded.state.authoring!.revision },
-      expectedRevision: loaded.state.authoring!.revision,
-      confirmed: true,
+    const entries = await authoringSession.accept(
+      loaded.session,
+      authoringTarget(job),
+      { kind: "human", confirmed: true, output },
+    );
+    record = entries[0].record;
+    await authoringTransaction(tx, deps).save(job, entries, {
+      personId: actor.personId,
     });
   } catch (error) {
     throw new RequestError(
@@ -1117,18 +932,6 @@ export async function acceptLaneResult(
       ),
     );
   }
-  await tx.query(
-    "insert into accepted_authoring_outputs (job_id,package_id,revision,person_id,lane_id,output,accepted_at) values ($1,$2,$3,$4,$5,$6::jsonb,$7)",
-    [
-      job.id,
-      loaded.saved.id,
-      record.revision,
-      actor.personId,
-      job.lane_id,
-      JSON.stringify(output),
-      deps.clock.now(),
-    ],
-  );
   await invalidateEvaluations(
     tx,
     deps,
@@ -1283,13 +1086,13 @@ export async function stageMappedDraft(
   const result = job.review_result ?? job.result;
   if (!result || !("laneOutput" in result)) return;
   validateLaneResult(job, result);
+  const { manualQuestions } = await readFindings(tx, job.workflow_version_id);
   const { blockers, reviewNeeded } = mappedDraftReadiness(
     job,
     result,
-    (await readFindings(tx, job.workflow_version_id)).manualQuestions,
+    manualQuestions,
   );
   if (reviewNeeded || blockers.length) return;
-  const outputs = packageOutputs(result);
   const hash = canonicalHash(result);
   const staged = await tx.query(
     "select 1 from mapped_package_outputs where job_id=$1 and result_hash=$2",
@@ -1331,27 +1134,12 @@ export async function stageMappedDraft(
         { findings: issues },
       );
   }
-  for (const output of outputs) {
-    const lane = output.lane as AuthoringLaneId;
-    const record = await recordAuthoring({
-      state: loaded.state,
-      lane,
-      record: output,
-      expectedRevision: loaded.state.authoring!.revision,
-      confirmed: true,
-    });
-    await tx.query(
-      "insert into mapped_package_outputs(package_id,revision,lane_id,job_id,result_hash,output) values($1,$2,$3,$4,$5,$6::jsonb)",
-      [
-        job.package_id,
-        record.revision,
-        lane,
-        job.id,
-        hash,
-        JSON.stringify(output),
-      ],
-    );
-  }
+  const entries = await authoringSession.accept(
+    loaded.session,
+    authoringTarget(job),
+    { kind: "mapped", draft: result, manualQuestions, jobId: job.id },
+  );
+  await authoringTransaction(tx, deps).save(job, entries, { resultHash: hash });
   const reviewed = isMappedReview(job);
   if (reviewed) {
     const findings = await findingGate(tx, job.workflow_version_id, "assembly");
@@ -1361,7 +1149,7 @@ export async function stageMappedDraft(
         "Resolve outstanding findings before assembly",
         { blockers: findings.blockers },
       );
-    await assemblePackage(loaded.state, true);
+    await authoringSession.assemble(loaded.session, true);
   }
   const stateHash = await commitAuthoring(
     tx,
@@ -1443,10 +1231,7 @@ export async function assemblyPreview(
 ) {
   const loaded = await loadAuthoring(tx, config, versionId);
   const inputs = await generationInputs(tx, config, versionId, personId);
-  const decision = await authoringSessionGateway().decide({
-    state: loaded.state,
-    operation: "assemble",
-  });
+  const decision = await authoringSession.assemblyPreview(loaded.session);
   const outstanding = await findingGate(tx, versionId, "assembly");
   if (outstanding.blockers.length)
     throw new RequestError(409, "Resolve the findings due before assembly", {
@@ -1505,7 +1290,7 @@ export async function assembleCurrentPackage(
     actor.personId,
   );
   try {
-    await assemblePackage(loaded.state, true);
+    await authoringSession.assemble(loaded.session, true);
   } catch (error) {
     throw new RequestError(
       409,

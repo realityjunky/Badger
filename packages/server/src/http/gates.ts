@@ -1,4 +1,9 @@
-import { commitGate, readGateConfirmations } from "../gates.js";
+import {
+  gateCapability,
+  workflowDecisionPreview,
+  commitGate,
+  readGateConfirmations,
+} from "../gates.js";
 import { workflowCapabilities } from "../workflow-access.js";
 import { sourcesGateState } from "../workflow-gates.js";
 import { sourceStudyGateState } from "../source-study-gates.js";
@@ -61,6 +66,9 @@ export async function handleGate(input: AuthorizedRequest): Promise<void> {
   let dossierComposition: DossierComposition | undefined;
   let mapped: Awaited<ReturnType<typeof workflowBuildPreview>> | undefined;
   const loadState = async (tx: Queryable) => {
+    const current = await workflowCapabilities(tx, access, person, workflow);
+    if (!current[gateCapability(gate)])
+      throw new RequestError(403, "Gate authority changed");
     if (gate === "workflow-build")
       return (mapped = await workflowBuildPreview(
         tx,
@@ -105,19 +113,7 @@ export async function handleGate(input: AuthorizedRequest): Promise<void> {
       confirmations,
     });
   }
-  if (
-    !(gate === "generation" || gate === "workflow-build"
-      ? capabilities.generate
-      : gate === "proposal"
-        ? capabilities.approveProposal
-        : gate === "plan"
-          ? capabilities.approvePlan
-          : gate === "dossier"
-            ? capabilities.approveDossier
-            : skillId === undefined
-              ? capabilities.confirmSources
-              : capabilities.manageSourceStudy)
-  )
+  if (!capabilities[gateCapability(gate)])
     return reply.error(
       403,
       "denied",
@@ -144,7 +140,16 @@ export async function handleGate(input: AuthorizedRequest): Promise<void> {
         "select id from workflow_versions where id = $1 for no key update",
         [versionId],
       );
-      return loadState(tx);
+      const state = await loadState(tx);
+      return {
+        ...state,
+        preview: await workflowDecisionPreview(
+          tx,
+          state.preview,
+          person.id,
+          dependencies.clock.now(),
+        ),
+      };
     });
     if (state.findings.length > 0)
       return reply.json(409, {
@@ -181,7 +186,9 @@ export async function handleGate(input: AuthorizedRequest): Promise<void> {
     gate === "workflow-build"
       ? async (tx, active) => {
           if (
-            active.confirmationHash === value.confirmationHash &&
+            (active.decision?.bindingHash ===
+              mapped?.preview.confirmationHash ||
+              active.confirmationHash === value.confirmationHash) &&
             (
               await tx.query(
                 "select 1 from workflow_jobs where generation_confirmation_id=$1 and status in ('queued','running')",

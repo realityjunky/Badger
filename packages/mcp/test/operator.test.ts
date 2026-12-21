@@ -35,7 +35,7 @@ async function value(name: string, args: Record<string, unknown> = {}) {
 it("delivers only a dashboard-attested gate answer on status and next, including after reconnect", async () => {
   const { publishedFixture, operator, decisionPlan } =
     await import("../../server/test/fixtures/runs.js");
-  service = await startPlanningService();
+  service = await startPlanningService(new Date().toISOString());
   const f = await publishedFixture(service, decisionPlan);
   let holdRegistration = false;
   const connect = async () => {
@@ -145,7 +145,7 @@ it("delivers only a dashboard-attested gate answer on status and next, including
 it("delivers manual-stop and finalization answers through WorkflowRuntime and asks again when finalization effects change", async () => {
   const { publishedFixture, operator, durableGatePlan } =
     await import("../../server/test/fixtures/runs.js");
-  service = await startPlanningService();
+  service = await startPlanningService(new Date().toISOString());
   const f = await publishedFixture(service, durableGatePlan);
   await f.call(
     "/bindings",

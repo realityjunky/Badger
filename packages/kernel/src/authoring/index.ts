@@ -1,4 +1,6 @@
 export * from "./types.js";
+export * from "./session.js";
+export * from "./session-draft.js";
 export * from "./node-contract.js";
 export * from "./prefix-reuse.js";
 export * from "./findings.js";

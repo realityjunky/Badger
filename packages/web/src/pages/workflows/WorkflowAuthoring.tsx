@@ -67,6 +67,8 @@ function followUpLocation(jobId: string, followUp: StageFollowUp) {
 type View = {
   mapped?: boolean;
   current: boolean;
+  session?: import("@realityjunky/badger").AuthoringSessionProjection;
+  receipts?: import("@realityjunky/badger").AuthoringOutputReceipt[];
   readiness: AuthoringReadiness;
   jobs: LaneJob[];
   planRepairs?: { id: string; status: string; wave: AuthoringWaveId }[];
@@ -320,10 +322,13 @@ export function WorkflowAuthoring({
     }
   }
   async function preview(job: LaneJob, action: "accept" | "reject") {
-    const body =
-      action === "accept"
-        ? { revision: job.revision, ...(job.review?.result ?? job.result) }
-        : { revision: job.revision, reason };
+    const body = {
+      revision: job.revision,
+      ...(job.authoringTarget && { authoringTarget: job.authoringTarget }),
+      ...(action === "accept"
+        ? (job.review?.result ?? job.result)
+        : { reason }),
+    };
     const { preview } = await request<{
       preview: { confirmationHash: string };
     }>(
@@ -432,7 +437,7 @@ export function WorkflowAuthoring({
               disabled={
                 busy ||
                 regenerationRequired ||
-                view.readiness.status === "assembled"
+                (view.session?.status ?? view.readiness.status) === "assembled"
               }
               onClick={() =>
                 void run(async () => {
@@ -452,7 +457,7 @@ export function WorkflowAuthoring({
               disabled={
                 busy ||
                 view.readiness.state !== "ready" ||
-                view.readiness.status === "assembled"
+                (view.session?.status ?? view.readiness.status) === "assembled"
               }
               onClick={() =>
                 void run(async () => {
@@ -503,7 +508,7 @@ export function WorkflowAuthoring({
       {view && (
         <>
           <Tag>
-            {view.readiness.status === "assembled"
+            {(view.session?.status ?? view.readiness.status) === "assembled"
               ? t("authoring.assembled")
               : view.mapped
                 ? t("mapping.packageWork")

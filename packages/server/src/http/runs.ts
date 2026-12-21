@@ -449,7 +449,8 @@ export async function handleRuns(input: AuthorizedRequest) {
         403,
         "Only the registered person and Agent host may operate this Run",
       );
-    if (match[2] === "gate-answer") return readRunGateAnswer(tx, row);
+    if (match[2] === "gate-answer")
+      return readRunGateAnswer(tx, row, input.dependencies.clock.now());
     if (match[2] === "recovery") {
       const { requestId, recoveries: requests = [] } = recoveryNotice(body);
       const notice = await tx.query(

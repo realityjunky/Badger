@@ -202,6 +202,12 @@ Whether scope and each dossier topic is free of blockers, with every blocker nam
 
 ## Authoring organization
 
+**Authoring Session**:
+The kernel's revisioned work on one generated package. Its projection shows the generation, protocol, current revision and lanes ready or complete.
+
+**Authoring output receipt**:
+An immutable record of a lane output, its generation, revision, protocol, input and authored material hashes. Replay checks the receipt against the resulting lane record.
+
 **Authoring lane**:
 A bounded responsibility for organizing workflow evidence or writing one declared part of the resulting Skill package.
 
@@ -243,6 +249,9 @@ A prompt template assembled with one authorized task's identifiers, current revi
 
 **Gate**:
 A point where work waits for a person's explicit confirmation or answer, bound to exactly what they reviewed. Gates guard the steps of building a workflow version, such as approving its dossier, and every moment a Run waits for a person.
+
+**Human decision**:
+A person's choice about an exact Gate preview. Its attestation records who confirmed the preview, when, and which audit and retry records refer to that confirmation. A Run answer still needs WorkflowRuntime to validate and apply it.
 
 **Personal access token**:
 A person's credential for their Agents and the CLI, limited to the scopes they chose and never valid for an action reserved for people.

@@ -1,3 +1,5 @@
+import { liveLease } from "../jobs.js";
+import { RequestError } from "../http/errors.js";
 import { AuthoringAssemblyReviewError } from "@realityjunky/badger";
 import {
   isAuthoringJob,
@@ -119,6 +121,8 @@ export async function updateDraftingSession(
       assessment: await assessDraft(tx, saved, actor, blobs),
     };
   }
+  if (!liveLease(job.lease_until, deps.clock.now()))
+    throw new RequestError(409, "The drafting claim expired during handoff");
   if (review) await tx.exec("release savepoint mapped_assembly");
   return { kind: "updated", job: submitted };
 }

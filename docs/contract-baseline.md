@@ -10,7 +10,9 @@ This page preserves the Phase 0 adapter matrix. See [Runtime Contract v1](adr/00
 for current wire formats, execution pins and the cross-adapter checks.
 Phase 2 adds [Job Contract v1](adr/0072-durable-collaboration-jobs.md) and
 [transactional records](adr/0073-transactional-records-and-notifications.md)
-in migrations 0062 and 0063. The inventory below describes the original baseline.
+in migrations 0062 and 0063. Phase 3 adds [Human decisions](adr/0074-human-gate-decisions.md)
+in migration 0064 and [Authoring Session commands](adr/0075-authoring-session-commands.md)
+with immutable receipts in migration 0065. The inventory below describes the original baseline.
 
 **Start with the fact you need to check.** WorkflowRuntime decides whether a Run advanced.
 The server records which signed-in person answered a gate. The MCP can deliver that answer.

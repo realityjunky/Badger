@@ -366,6 +366,7 @@ export interface WorkflowRuntime extends WorkflowRunRegistry {
   submit(
     target: WorkflowRunTarget,
     submission: WorkflowSubmission,
+    delivery?: import("./human-decision.js").HumanDecision,
   ): Promise<WorkflowContinuation>;
   recover(
     target: WorkflowRunTarget,

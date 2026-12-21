@@ -1824,7 +1824,23 @@ it("keeps authoring unchanged after a failed acceptance transaction and replays 
     contextHash: claim.job.contextHash,
     result: { laneOutput },
   });
-  const decision = { revision: job.revision, laneOutput };
+  const authoringTarget = claim.job.authoringTarget;
+  expect(authoringTarget).toMatchObject({
+    generationId: job.packageId,
+    lane: job.laneId,
+    inputHash: job.contract.inputHash,
+  });
+  const decision = { revision: job.revision, laneOutput, authoringTarget };
+  await call(
+    `${route}/accept-preview`,
+    "POST",
+    {
+      ...decision,
+      authoringTarget: { ...authoringTarget, generationId: "superseded" },
+    },
+    engineer,
+    409,
+  );
   const { preview } = await call(`${route}/accept-preview`, "POST", decision);
   const before = await call(`${base}/package`);
   const body = {
@@ -1838,7 +1854,17 @@ it("keeps authoring unchanged after a failed acceptance transaction and replays 
   expect((await call(`${base}/package`)).currentStateHash).toBe(
     before.currentStateHash,
   );
+  expect((await call(`${base}/package/authoring`)).receipts).toEqual([]);
   const accepted = await call(`${route}/accept`, "POST", body);
   expect(accepted.job.decision.authoringRevision).toBe(2);
+  const view = await call(`${base}/package/authoring`);
+  expect(view.receipts).toMatchObject([
+    {
+      lane: job.laneId,
+      protocolHash: view.session.protocolHash,
+      revision: 2,
+      generationId: view.session.generationId,
+    },
+  ]);
   expect(await call(`${route}/accept`, "POST", body)).toEqual(accepted);
 });

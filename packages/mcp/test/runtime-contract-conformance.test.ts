@@ -1,3 +1,4 @@
+import { canonicalHumanDecision } from "@realityjunky/badger/runtime-contract";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { promises as fs } from "node:fs";
@@ -8,6 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   createWorkflowRuntime,
+  previewRunDecision,
   parseWorkflowRuntimeReport,
   workflowRuntimeReportEnvelope,
   workflowRuntimeSchemas,
@@ -30,7 +32,7 @@ it.each(["receipt", "decision"])(
     const projectRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "badger-contract-"),
     );
-    const service = await startPlanningService();
+    const service = await startPlanningService(new Date().toISOString());
     const client = new Client({ name: "contract", version: "1" });
     let server: ReturnType<typeof createBadgerMcp> | undefined;
     try {
@@ -261,7 +263,7 @@ it.each(["receipt", "decision"])(
           answer,
           operator,
         );
-        await fixture.call(
+        const { answer: committed } = await fixture.call(
           gateUrl + "/answer",
           "POST",
           {
@@ -272,6 +274,39 @@ it.each(["receipt", "decision"])(
           },
           operator,
         );
+        const localPreview = previewRunDecision(
+          before,
+          gate.id,
+          answer,
+          committed.submission.reviewer,
+          preview.decision.expiresAt,
+        );
+        expect(canonicalHumanDecision(localPreview.decision)).toEqual(
+          canonicalHumanDecision(preview.decision),
+        );
+        const decision = committed.decision;
+        for (const change of [
+          { policyRevision: "changed" },
+          {
+            target: {
+              ...decision.target,
+              execution: { ...before.execution, packageHash: "changed" },
+            },
+          },
+          { evidence: { ...decision.evidence, scope: "changed" } },
+          { target: { ...decision.target, actionId: "new-action" } },
+          { expiresAt: "2000-01-01T00:00:00.000Z" },
+          { answer: { ...answer, rationale: "Changed" } },
+          { attestation: { ...decision.attestation, actorId: "other" } },
+        ]) {
+          await expect(
+            runtime.submit(target, committed.submission, {
+              ...decision,
+              ...change,
+            }),
+          ).rejects.toThrow();
+          expect(await runtime.readReport(target)).toEqual(waiting);
+        }
         completed = await call("next");
       }
       const done = await compare(completed, "completed");

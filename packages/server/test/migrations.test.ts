@@ -96,7 +96,28 @@ describe("reviewed SQL migrations", () => {
       values('post','channel','robot','Robot','encrypted','[]','{}','sending',2,$1,$1,$2,'original')`,
       [clock.now(), new Date(clock.now().getTime() + 1000)],
     );
+    await database.query(
+      `insert into gate_confirmations(id,workflow_version_id,gate,actor_id,confirmed_at,bound_hashes,confirmation_hash,request_id,result)
+      values('old','version','sources','person-1',$1,'{}',$2,'original','{"confirmation":{"id":"old"}}')`,
+      [clock.now(), "b".repeat(64)],
+    );
     await applyMigrations(database, migrations, clock);
+    expect(
+      (
+        await database.query(
+          "select result from gate_confirmations where id='old'",
+        )
+      ).rows[0],
+    ).toEqual({ result: { confirmation: { id: "old" } } });
+    await database.query(
+      "update gate_confirmations set invalidated_at=$1 where id='old'",
+      [clock.now()],
+    );
+    await expect(
+      database.query(
+        "update gate_confirmations set result='{}' where id='old'",
+      ),
+    ).rejects.toThrow();
     const hash = expect.stringMatching(/^[0-9a-f]{64}$/u);
     expect(
       (await database.query("select * from workflow_jobs order by id")).rows,
@@ -895,15 +916,28 @@ describe("reviewed SQL migrations", () => {
         values ('legacy-head', $1, 2, $2, $3, $4)`,
         [version.id, hash, versions[0].createdBy, clock.now()],
       );
+      const { decision: attestation, ...original } = approved.confirmation;
+      expect(attestation).toBeDefined();
       const confirmation = {
-        ...approved.confirmation,
-        boundHashes: { ...approved.confirmation.boundHashes, dossier: hash },
+        ...original,
+        id: "legacy-confirmation",
+        requestId: "legacy-confirmation",
+        boundHashes: { ...original.boundHashes, dossier: hash },
       };
       await test.database.query(
-        "update gate_confirmations set bound_hashes = $2::jsonb, result = $3::jsonb where id = $1",
+        "update gate_confirmations set invalidated_at=$2 where id=$1",
+        [original.id, clock.now()],
+      );
+      await test.database.query(
+        `insert into gate_confirmations(id,workflow_version_id,gate,actor_id,confirmed_at,bound_hashes,confirmation_hash,request_id,result)
+         values($1,$2,'dossier',$3,$4,$5::jsonb,$6,$1,$7::jsonb)`,
         [
           confirmation.id,
+          version.id,
+          original.actorId,
+          new Date(clock.now().getTime() + 1),
           JSON.stringify(confirmation.boundHashes),
+          original.confirmationHash,
           JSON.stringify({ confirmation }),
         ],
       );
@@ -1520,6 +1554,8 @@ describe("reviewed SQL migrations", () => {
       "0061",
       "0062",
       "0063",
+      "0064",
+      "0065",
     ]);
 
     const state = await applyMigrations(test.database, migrations, clock);
@@ -1590,6 +1626,8 @@ describe("reviewed SQL migrations", () => {
         "0061",
         "0062",
         "0063",
+        "0064",
+        "0065",
       ],
       pending: [],
       drifted: [],
@@ -1784,6 +1822,8 @@ describe("reviewed SQL migrations", () => {
         "0061",
         "0062",
         "0063",
+        "0064",
+        "0065",
       ],
       pending: [],
       drifted: [],

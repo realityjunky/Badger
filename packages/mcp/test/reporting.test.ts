@@ -133,7 +133,7 @@ it("keeps events when a snapshot is refused, exposes its bound, and resends the 
 }, 90_000);
 
 it("reports a finalization interrupted by a script while reporting and settles its new notice after external recovery", async () => {
-  service = await startPlanningService();
+  service = await startPlanningService(new Date().toISOString());
   const f = await publishedFixture(service, (plan) => {
     durableGatePlan(plan);
     plan.workflow.finalization.confirmation.reviewer.authorities = ["operator"];

@@ -167,6 +167,7 @@ export interface WorkflowVersionDetail {
   sourceStudy: SourceStudy;
 }
 export interface GatePreview {
+  decision?: import("@realityjunky/badger/workflow-runtime").HumanDecisionPreview;
   runtimeCompatibility?:
     import("@realityjunky/badger/workflow-runtime").WorkflowRuntimePin | null;
   gate: string;
@@ -177,6 +178,7 @@ export interface GatePreview {
   confirmationHash: string;
 }
 export interface GateConfirmation {
+  decision?: import("@realityjunky/badger/workflow-runtime").HumanDecision;
   id: string;
   actorId: string;
   confirmedAt: string;

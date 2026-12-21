@@ -1,6 +1,12 @@
+import {
+  previewRunDecision,
+  validateHumanDecision,
+  type HumanDecision,
+} from "@realityjunky/badger/workflow-runtime";
 import { canonicalHash } from "@realityjunky/badger";
 import {
   workflowGateBinding,
+  workflowGateEvidence,
   type WorkflowContinuation,
   type WorkflowGateAnswer,
   type WorkflowDecisionSubmission,
@@ -111,6 +117,10 @@ export async function handleRunGates(
       )
     ).rows[0];
     if (previous) {
+      if (
+        !(await runGateReviewer(tx, run.workflow_id, input.person, gate.policy))
+      )
+        throw new RequestError(403, "Reviewer authority is required");
       const submittedAnswer = Object.fromEntries(
         Object.entries(previous.answer.submission).filter(([key]) =>
           ["choiceId", "inputs", "rationale"].includes(key),
@@ -134,12 +144,17 @@ export async function handleRunGates(
     gate,
     input.person,
     answer,
+    input.dependencies.clock.now(),
+    body.confirmationHash,
   );
   if (action === "answer" && preview.confirmationHash !== body.confirmationHash)
     throw new RequestError(409, "The answer changed; review it again");
   if (
     gate.state !== "open" ||
+    preview.bindingHash !== gate.binding_hash ||
     !run.continuation ||
+    workflowGateEvidence(gate.context) !==
+      workflowGateEvidence(run.continuation) ||
     canonicalHash(workflowGateBinding(run.continuation)) !== gate.binding_hash
   )
     throw new RequestError(409, "This gate is no longer waiting for an answer");
@@ -158,15 +173,43 @@ export async function handleRunGates(
 export async function readRunGateAnswer(
   tx: Queryable,
   run: { id: string; continuation: WorkflowContinuation | null },
+  now: Date,
 ) {
   if (!run.continuation) return { answer: null };
   const latest = await latestRunGate(tx, run.id);
-  return {
-    answer:
-      latest?.state === "answered" &&
-      latest.binding_hash ===
-        canonicalHash(workflowGateBinding(run.continuation))
-        ? latest.answer
-        : null,
-  };
+  if (
+    latest?.state !== "answered" ||
+    latest.binding_hash !== canonicalHash(workflowGateBinding(run.continuation))
+  )
+    return { answer: null };
+  const answer = latest.answer as {
+    gateId: string;
+    actorId: string;
+    decision?: HumanDecision;
+    submission: WorkflowDecisionSubmission;
+  } | null;
+  if (answer?.decision) {
+    const decision = answer.decision;
+    if (Date.parse(decision.expiresAt) <= now.getTime())
+      return { answer: null, refresh: true };
+    if (!answer.submission.reviewer) return { answer: null };
+    try {
+      const expected = previewRunDecision(
+        run.continuation,
+        answer.gateId,
+        decision.answer,
+        answer.submission.reviewer,
+        decision.expiresAt,
+      );
+      validateHumanDecision(decision, expected.decision, now);
+      if (
+        decision.attestation.actorId !== answer.actorId ||
+        canonicalHash(expected.submission) !== canonicalHash(answer.submission)
+      )
+        return { answer: null };
+    } catch {
+      return { answer: null };
+    }
+  }
+  return { answer };
 }

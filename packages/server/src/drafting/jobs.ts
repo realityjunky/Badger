@@ -1,3 +1,4 @@
+import { authoringTarget } from "../authoring-session.js";
 import { records } from "../records.js";
 import {
   isAuthoringJob,
@@ -160,6 +161,7 @@ export function publicDraftingJob(row: DraftingJobRow) {
     }),
     packageId: row.package_id,
     laneId: row.lane_id,
+    ...(isAuthoringJob(row) && { authoringTarget: authoringTarget(row) }),
     ...(row.prefix_reuse && { prefixReuse: row.prefix_reuse }),
     ...(row.context_bundle.authoring?.packageReview && {
       combinedPackage: true,

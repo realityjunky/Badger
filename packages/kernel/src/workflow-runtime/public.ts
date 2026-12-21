@@ -1,6 +1,6 @@
+export * from "./human-decision.js";
 export {
   previewPhaseHandoff,
-  createWorkflowRuntime,
   requestWorkflowUpstreamReview,
   reopenWorkflowStage,
   inspectWorkflowRun,

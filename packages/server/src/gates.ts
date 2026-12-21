@@ -1,4 +1,9 @@
 import {
+  previewHumanDecision,
+  type HumanDecision,
+} from "@realityjunky/badger/workflow-runtime";
+import { attestDecision, decisionWindow } from "./human-decisions.js";
+import {
   recordTransaction,
   records,
   type RecordTransaction,
@@ -35,6 +40,7 @@ export interface GateState {
 }
 
 export interface GateConfirmation {
+  decision?: HumanDecision;
   id: string;
   gate: string;
   workflowVersionId: string;
@@ -61,6 +67,85 @@ export function gatePreview(
   input: Omit<GatePreview, "confirmationHash">,
 ): GatePreview {
   return { ...input, confirmationHash: canonicalHash(input) };
+}
+
+export function gateCapability(gate: string) {
+  switch (gate) {
+    case "package":
+    case "publication":
+      return "publish";
+    case "plan":
+      return "approvePlan";
+    case "proposal":
+      return "approveProposal";
+    case "dossier":
+      return "approveDossier";
+    case "generation":
+    case "workflow-build":
+      return "generate";
+    case "sources":
+      return "confirmSources";
+    default:
+      return "manageSourceStudy";
+  }
+}
+
+export async function workflowDecisionPreview(
+  tx: Queryable,
+  preview: GatePreview,
+  personId: string,
+  now: Date,
+  confirmationHash?: string,
+) {
+  const { workflowVersionId, gate, boundHashes } = preview;
+  const { revision } = (
+    await tx.query<{ revision: number }>(
+      "select revision from workflow_versions where id=$1",
+      [workflowVersionId],
+    )
+  ).rows[0];
+  const target = {
+    kind: "workflow" as const,
+    workflowVersionId,
+    revision,
+    gate,
+  };
+  const authority = gateCapability(gate);
+  const policyRevision = canonicalHash({
+    version: 1,
+    gate,
+    authority,
+    administrator: true,
+  });
+  const build = (previous = false) =>
+    previewHumanDecision({
+      target,
+      decisionId: canonicalHash({
+        target,
+        personId,
+        bindingHash: preview.confirmationHash,
+      }),
+      bindingHash: preview.confirmationHash,
+      policyRevision,
+      requiredAuthorities: [authority],
+      reviewer: { subject: personId, authorities: [authority] },
+      answer: {
+        choiceId:
+          gate === "publication"
+            ? "publish"
+            : gate === "package"
+              ? "approve"
+              : "confirm",
+      },
+      evidence: boundHashes,
+      expiresAt: decisionWindow(now, previous),
+    });
+  const current = build();
+  const decision =
+    confirmationHash && current.confirmationHash !== confirmationHash
+      ? build(true)
+      : current;
+  return { ...preview, decision, confirmationHash: decision.confirmationHash };
 }
 
 export async function readGateConfirmations(
@@ -149,7 +234,14 @@ export async function commitGate(
         const previous = await replay(tx);
         if (previous !== null) return previous;
         const state = await loadState(tx);
-        if (state.preview.confirmationHash !== input.confirmationHash)
+        const preview = await workflowDecisionPreview(
+          tx,
+          state.preview,
+          context.personId,
+          dependencies.clock.now(),
+          input.confirmationHash,
+        );
+        if (preview.confirmationHash !== input.confirmationHash)
           return { kind: "conflict" };
         if (state.findings.length > 0)
           return { kind: "rejected", findings: state.findings };
@@ -162,8 +254,16 @@ export async function commitGate(
         )
           return { kind: "conflict" };
         const now = dependencies.clock.now();
+        const id = dependencies.ids.next();
         const confirmation: GateConfirmation = {
-          id: dependencies.ids.next(),
+          id,
+          decision: attestDecision(
+            preview.decision,
+            context,
+            id,
+            input.requestId,
+            now,
+          ),
           gate,
           workflowVersionId: versionId,
           actorId: context.personId,

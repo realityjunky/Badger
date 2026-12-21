@@ -60,8 +60,9 @@ export function planningRequest(service: TestService) {
   };
 }
 
-export async function startPlanningService() {
+export async function startPlanningService(initialTime?: string) {
   return startTestService({
+    ...(initialTime && { initialTime }),
     environment: {
       BADGER_BOOTSTRAP_ADMINISTRATORS: admin.email,
       BADGER_ALLOWED_ORIGINS: "http://localhost",

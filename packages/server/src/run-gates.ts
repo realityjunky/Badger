@@ -1,11 +1,14 @@
+import { attestDecision, decisionWindow } from "./human-decisions.js";
 import { records } from "./records.js";
 import {
   canonicalHash,
   type WorkflowReviewerPolicy,
 } from "@realityjunky/badger";
 import {
-  prepareWorkflowGateAnswer,
+  previewRunDecision,
+  type HumanDecision,
   workflowGateBinding,
+  workflowGateEvidence,
   workflowGatePolicy,
   parseWorkflowFinalizationPreview,
   type WorkflowContinuation,
@@ -116,12 +119,13 @@ export async function eligibleRunGateRecipient(
 export async function latestRunGate(tx: Queryable, runId: string) {
   return (
     await tx.query<{
+      context: WorkflowContinuation;
       binding_hash: string;
       state: RunGateRow["state"];
       created_at: Date | string;
-      answer: unknown;
+      answer: { decision?: HumanDecision } | null;
     }>(
-      "select g.binding_hash,g.state,g.created_at,a.answer from run_gates g left join run_gate_answers a on a.gate_id=g.id where g.run_id=$1 order by g.created_at desc,g.id desc limit 1",
+      "select g.context,g.binding_hash,g.state,g.created_at,a.answer from run_gates g left join run_gate_answers a on a.gate_id=g.id where g.run_id=$1 order by g.created_at desc,g.id desc limit 1",
       [runId],
     )
   ).rows[0];
@@ -188,8 +192,21 @@ export async function syncRunGate(
   // open gate, or its answer awaiting delivery, stays current; otherwise it gets
   // a fresh gate, so an earlier gate's answer is never delivered.
   const latest = await latestRunGate(tx, run.id);
-  if (latest?.binding_hash === bindingHash && latest.state !== "superseded")
+  if (
+    latest?.binding_hash === bindingHash &&
+    latest.state !== "superseded" &&
+    workflowGateEvidence(latest.context) === workflowGateEvidence(current) &&
+    (!latest.answer?.decision ||
+      Date.parse(latest.answer.decision.expiresAt) > deps.clock.now().getTime())
+  )
     return;
+  if (latest?.state === "open" && latest.binding_hash === bindingHash) {
+    const stale = await tx.query<{ id: string }>(
+      "update run_gates set state='superseded' where run_id=$1 and state='open' returning id",
+      [run.id],
+    );
+    for (const row of stale.rows) await closeRunGateInbox(tx, deps, row.id);
+  }
   const published = await readPublishedPackage(
     tx,
     run.workflow_id,
@@ -274,6 +291,8 @@ export async function previewRunGateAnswer(
   gate: RunGateRow,
   person: Person,
   answer: WorkflowGateAnswer,
+  now: Date,
+  confirmationHash?: unknown,
 ) {
   const reviewer = await runGateReviewer(tx, workflowId, person, gate.policy);
   if (!reviewer)
@@ -281,26 +300,25 @@ export async function previewRunGateAnswer(
       403,
       "This person does not hold the gate's required authority",
     );
-  let submission;
   try {
-    submission = prepareWorkflowGateAnswer(gate.context, answer, reviewer);
+    const build = (previous = false) =>
+      previewRunDecision(
+        gate.context,
+        gate.id,
+        answer,
+        reviewer,
+        decisionWindow(now, previous),
+      );
+    const preview = build();
+    return confirmationHash && confirmationHash !== preview.confirmationHash
+      ? build(true)
+      : preview;
   } catch (error) {
     throw new RequestError(
       400,
       error instanceof Error ? error.message : "Invalid gate answer",
     );
   }
-  return {
-    gateId: gate.id,
-    bindingHash: gate.binding_hash,
-    submission,
-    confirmationHash: canonicalHash({
-      gateId: gate.id,
-      bindingHash: gate.binding_hash,
-      actorId: person.id,
-      submission,
-    }),
-  };
 }
 
 export async function answerRunGate(
@@ -311,10 +329,18 @@ export async function answerRunGate(
   preview: Awaited<ReturnType<typeof previewRunGateAnswer>>,
   requestId: string,
 ) {
+  const now = deps.clock.now();
   const answer = {
+    decision: attestDecision(
+      preview.decision,
+      context,
+      gate.id,
+      requestId,
+      now,
+    ),
     gateId: gate.id,
     actorId: context.personId,
-    answeredAt: deps.clock.now().toISOString(),
+    answeredAt: now.toISOString(),
     bindingHash: gate.binding_hash,
     submission: preview.submission,
   };

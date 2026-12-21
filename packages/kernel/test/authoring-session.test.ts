@@ -1,3 +1,4 @@
+import { createWorkflowKernel } from "../src/workflow-kernel/foundation.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { promises as fs } from "node:fs";
 import { localFindingHandoff } from "../src/authoring/finding-history.js";
@@ -6,11 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { buildProposal, readPlan } from "../src/factory/proposal.js";
 import { generatePackage } from "../src/factory/generate.js";
-import {
-  creatorStateHash,
-  initializeState,
-  readState,
-} from "../src/factory/state.js";
+import { creatorStateHash, readState } from "../src/factory/state.js";
 import {
   AUTHORING_INPUT_LIMIT_BYTES,
   AUTHORING_OUTPUT_LIMIT_BYTES,
@@ -19,6 +16,7 @@ import {
   assemblePackage as assemblePackageImplementation,
   authoringReadiness,
   authoringSessionGateway,
+  authoringSession,
   buildAuthoringHandoff,
   hashAuthoringSessionInput,
   initializeAuthoringSession,
@@ -93,15 +91,19 @@ describe("resumable authoring session", () => {
 
   afterEach(async () => fs.rm(root, { recursive: true, force: true }));
 
-  async function createSession(): Promise<{
+  async function createSession(stateNamespace?: string): Promise<{
     state: CreatorState;
     plan: ReturnType<typeof deriveAuthoringPlan>;
   }> {
     const proposal = await buildProposal({ projectRoot: project, planPath });
     const plan = await readPlan(planPath);
-    const existingHash = await creatorStateHash(project, proposal.name);
-    const state = await initializeState({
+    const existingHash = stateNamespace
+      ? undefined
+      : await creatorStateHash(project, proposal.name);
+    const state = await createWorkflowKernel({
       projectRoot: project,
+      stateNamespace,
+    }).initializeState({
       planPath,
       proposalHash: proposal.proposalHash,
       ...(existingHash ? { replaceStateHash: existingHash } : {}),
@@ -481,6 +483,78 @@ describe("resumable authoring session", () => {
       summary: `Supported by ${id}.`,
     }));
   }
+
+  it("replays an immutable command receipt and keeps an independent dispatch current", async () => {
+    const { state, plan } = await createSession();
+    const session = await authoringSession.prepare(state, "generation", plan);
+    const script = (await authoringSession.dispatch(session, "script"))!.target(
+      false,
+    );
+    const reference = (await authoringSession.dispatch(
+      session,
+      "reference",
+    ))!.target(false);
+    expect((await authoringSession.claim(session, script)).protocolHash).toBe(
+      plan.protocolHash,
+    );
+    await expect(
+      authoringSession.claim(session, { ...script, generationId: "old" }),
+    ).rejects.toThrow();
+    await expect(
+      authoringSession.claim(session, { ...script, inputHash: "old" }),
+    ).rejects.toThrow();
+    const output = {
+      lane: "script" as const,
+      status: "DONE" as const,
+      dispatchMode: "manual-file",
+      claims: claims(plan, "script"),
+      artifacts: [],
+    };
+    await expect(
+      authoringSession.accept(session, script, {
+        kind: "human",
+        confirmed: false,
+        output,
+      }),
+    ).rejects.toThrow();
+    const [{ receipt }] = await authoringSession.accept(session, script, {
+      kind: "human",
+      confirmed: true,
+      output,
+    });
+    expect(Object.isFrozen(receipt)).toBe(true);
+    await expect(
+      authoringSession.accept(session, script, {
+        kind: "human",
+        confirmed: true,
+        output,
+      }),
+    ).rejects.toThrow(/Superseded/);
+    expect(receipt.protocolHash).toBe(plan.protocolHash);
+    const latest = await authoringSession.prepare(state, "generation", plan);
+    expect(await authoringSession.supersede(latest, script)).toBe(true);
+    expect(await authoringSession.supersede(latest, reference)).toBe(false);
+    const replay = {
+      lane: script.lane,
+      revision: receipt.revision,
+      output,
+      receipt,
+    };
+    const fresh = await createSession(".badger/session-restore");
+    const restored = await authoringSession.prepare(
+      fresh.state,
+      "generation",
+      fresh.plan,
+      [replay],
+    );
+    expect(restored.projection).toEqual(latest.projection);
+    const corrupted = await createSession(".badger/session-corrupt");
+    await expect(
+      authoringSession.prepare(corrupted.state, "generation", corrupted.plan, [
+        { ...replay, receipt: { ...receipt, outputHash: "stale" } },
+      ]),
+    ).rejects.toThrow(/receipt/);
+  });
 
   it("accepts the lane output envelope and reports bounded evidence", async () => {
     const { state, plan } = await createSession();

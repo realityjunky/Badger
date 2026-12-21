@@ -42,11 +42,7 @@ export interface ImportedQuestion {
   source: SourceEvidence;
   question: QuestionContent;
 }
-export interface PackageDraft {
-  laneOutput: AuthoringLaneOutput;
-  nodeGuidance?: AuthoringLaneOutput;
-  packageReview?: AuthoringLaneOutput;
-}
+export type PackageDraft = import("@realityjunky/badger").AuthoringDraft;
 export type DraftResult =
   | {
       implementation: {

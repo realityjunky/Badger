@@ -121,16 +121,9 @@ export interface AuthoringDraftingJob extends Omit<
   prefixReuse?: import("@realityjunky/badger").PrefixReuse;
   laneId: string;
   staged?: boolean;
-  result: {
-    laneOutput: import("@realityjunky/badger").AuthoringLaneOutput;
-    nodeGuidance?: import("@realityjunky/badger").AuthoringLaneOutput;
-    packageReview?: import("@realityjunky/badger").AuthoringLaneOutput;
-  } | null;
-  review: DraftingReview<{
-    laneOutput: import("@realityjunky/badger").AuthoringLaneOutput;
-    nodeGuidance?: import("@realityjunky/badger").AuthoringLaneOutput;
-    packageReview?: import("@realityjunky/badger").AuthoringLaneOutput;
-  }> | null;
+  authoringTarget?: import("@realityjunky/badger").AuthoringCommandTarget;
+  result: import("@realityjunky/badger").AuthoringDraft | null;
+  review: DraftingReview<import("@realityjunky/badger").AuthoringDraft> | null;
 }
 export type AnyDraftingJob =
   DraftingJob | PlanDraftingJob | AuthoringDraftingJob;

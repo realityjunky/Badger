@@ -1,3 +1,4 @@
+import type { HumanDecisionPreview } from "./human-decision.js";
 import { canonicalJson } from "../canonical-json.js";
 import { workflowRunSnapshotBoundViolation } from "./report-bounds.js";
 import type { WorkflowRunReport, WorkflowExecutionIdentity } from "./types.js";
@@ -7,6 +8,9 @@ import {
   WORKFLOW_RUNTIME_CONTRACT_VERSION,
   WORKFLOW_PACKAGE_SCHEMA_VERSION,
 } from "./versions.js";
+export function canonicalHumanDecision(preview: HumanDecisionPreview) {
+  return canonicalJson(preview);
+}
 export { negotiateWorkflowRuntimeContract } from "./wire.js";
 import {
   WORKFLOW_FINDING_CODES,

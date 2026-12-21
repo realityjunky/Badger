@@ -1,3 +1,4 @@
+import type { AuthoringCommandTarget } from "@realityjunky/badger";
 import { createHash } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import os from "node:os";
@@ -19,6 +20,7 @@ interface JobInput {
   jobId: string;
 }
 interface ClaimedJob {
+  authoringTarget?: AuthoringCommandTarget;
   id: string;
   kind:
     | "authoring-lane"
@@ -50,6 +52,7 @@ interface ClaimedJob {
   review: { result: unknown; resultHash: string } | null;
 }
 interface LocalClaim extends JobInput {
+  authoringTarget?: AuthoringCommandTarget;
   url: string;
   leaseId: string;
   contextHash: string;
@@ -310,6 +313,9 @@ export async function claimJob(
       url: api.url,
       leaseId: claimed.job.lease.id,
       contextHash: claimed.job.contextHash,
+      ...(claimed.job.authoringTarget && {
+        authoringTarget: claimed.job.authoringTarget,
+      }),
     };
     for (const [name, value] of [
       ["context.json", claimed.contextBundle],
@@ -524,6 +530,7 @@ export async function finishJob(
   }>(`${jobsPath(input)}/${input.jobId}/${action}`, "POST", {
     leaseId: claim.leaseId,
     contextHash: claim.contextHash,
+    ...(claim.authoringTarget && { authoringTarget: claim.authoringTarget }),
     ...(revision === undefined ? {} : { revision }),
     ...(action === "submit" ? { result, keepClaim: true } : {}),
     ...(action === "release" ? { reason: "requested" } : {}),

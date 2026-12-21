@@ -1,8 +1,10 @@
+import { authoringTarget, checkAuthoringClaim } from "../authoring-session.js";
 import { assessDraft } from "../drafting/assessment.js";
 import { updateDraftingSession } from "../drafting/handoff.js";
 import { respondToFinding } from "../drafting/interaction.js";
 import {
   isAuthoringJob,
+  loadAuthoring,
   preparePrefixDraft,
   reconcileAuthoringJobs,
 } from "../authoring.js";
@@ -483,6 +485,13 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
       const preview = await preparePrefixDraft(tx, job, "preview");
       return { status: 200, value: await draftingJobPrompt(tx, preview) };
     }
+    if (
+      body.authoringTarget !== undefined &&
+      (!isAuthoringJob(job) ||
+        canonicalHash(body.authoringTarget) !==
+          canonicalHash(authoringTarget(job)))
+    )
+      return conflict("The Authoring generation or lane inputs changed");
     if (action === "review") {
       if (!isQuestionnaireDraftingJob(job))
         throw new RequestError(
@@ -575,6 +584,11 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
           413,
           "The pinned Skill files this job reads exceed the claim byte limit",
         );
+      if (isAuthoringJob(job))
+        await checkAuthoringClaim(
+          (await loadAuthoring(tx, input.config, versionId)).session,
+          job,
+        );
       const prepared = await preparePrefixDraft(tx, job, "save");
       if (prepared.prefix_reuse && !job.prefix_reuse)
         await auditJob(
@@ -628,6 +642,7 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
       fields(body, [
         "leaseId",
         "contextHash",
+        ...(isAuthoringJob(job) ? ["authoringTarget"] : []),
         "revision",
         ...(action === "finish" ? ["assessmentHash"] : []),
         ...(action === "renew" ? ["active"] : []),
@@ -783,6 +798,7 @@ export async function handleDraftingJobs(input: AuthorizedRequest) {
     }
     fields(body, [
       "revision",
+      ...(isAuthoringJob(job) ? ["authoringTarget"] : []),
       ...(accept ? resultFields : ["reason"]),
       ...(accept && job.kind === "draft-plan" ? ["reconciliation"] : []),
       "confirmationHash",

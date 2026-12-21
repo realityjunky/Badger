@@ -144,6 +144,28 @@ it("opens a policy-routed Run gate, binds a person's answer and attestation, and
     operator,
     400,
   );
+  const expired = (
+    await f.call(`${endpoint}/preview`, "POST", answer, operator)
+  ).preview;
+  service.clock.advance(
+    Date.parse(expired.decision.expiresAt) - service.clock.now().getTime(),
+  );
+  await f.call(
+    `${endpoint}/answer`,
+    "POST",
+    {
+      ...answer,
+      confirmed: true,
+      confirmationHash: expired.confirmationHash,
+      requestId: "answer-release",
+    },
+    operator,
+    409,
+  );
+  expect((await read(`${route}/gates`)).gates[0]).toMatchObject({
+    state: "open",
+    answer: null,
+  });
   const { preview } = await f.call(
     `${endpoint}/preview`,
     "POST",
@@ -163,7 +185,38 @@ it("opens a policy-routed Run gate, binds a person's answer and attestation, and
     operator,
     409,
   );
+  await f.call(
+    `${endpoint}/answer`,
+    "POST",
+    commit,
+    operator,
+    403,
+    f.operatorToken,
+  );
   const result = await f.call(`${endpoint}/answer`, "POST", commit, operator);
+  expect(result.answer.decision).toMatchObject({
+    ...preview.decision,
+    decisionId: gate.id,
+    attestation: {
+      actorId: person.id,
+      targetId: gate.id,
+      requestId: commit.requestId,
+    },
+  });
+  await f.call(
+    `${endpoint}/answer`,
+    "POST",
+    { ...commit, requestId: "replayed" },
+    operator,
+    409,
+  );
+  await f.call(
+    `${endpoint}/answer`,
+    "POST",
+    { ...commit, rationale: "Other" },
+    operator,
+    409,
+  );
   expect(result.answer).toMatchObject({
     actorId: person.id,
     submission: {
@@ -530,8 +583,18 @@ it("opens a fresh gate when a superseded binding recurs and delivers only the mo
   const [fresh] = await open();
   expect(fresh.bindingHash).toBe(first.bindingHash);
   await answer(fresh, "confirm", "confirm-restored");
+  const { answer: expiring } = await delivered();
+  service.clock.advance(
+    Date.parse(expiring.decision.expiresAt) - service.clock.now().getTime(),
+  );
+  expect(await delivered()).toEqual({ answer: null, refresh: true });
+  expect(await open()).toHaveLength(0);
+  await report();
+  const [renewed] = await open();
+  expect(renewed.id).not.toBe(fresh.id);
+  await answer(renewed, "confirm", "confirm-renewed");
   const { answer: latest } = await delivered();
-  expect(latest.gateId).toBe(fresh.id);
+  expect(latest.gateId).toBe(renewed.id);
   expect((await runtime.submit(location, latest.submission)).disposition).toBe(
     "done",
   );

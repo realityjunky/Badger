@@ -1,3 +1,4 @@
+import { workflowDecisionPreview } from "../gates.js";
 import {
   reviewView,
   reviewGateState,
@@ -224,7 +225,14 @@ export async function handlePublications(input: AuthorizedRequest) {
         throw new RequestError(409, state.findings[0].message, {
           findings: state.findings,
         });
-      return { preview: state.preview };
+      return {
+        preview: await workflowDecisionPreview(
+          tx,
+          state.preview,
+          input.person.id,
+          input.dependencies.clock.now(),
+        ),
+      };
     }
     const caps = await authorize(tx);
     return {
