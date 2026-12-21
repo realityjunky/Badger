@@ -1,9 +1,22 @@
 # Verified Phase handoffs, contract 1
 
-Design for [ADR 0063](adr/0063-verified-phase-handoff-bundles.md), not a current
-command or wire format. The unit of reuse is a reviewed **deliverable**, not
-a directory, checkpoint or permission. A package that does not declare this
-feature behaves and hashes exactly as before.
+[ADR 0063](adr/0063-verified-phase-handoff-bundles.md) defines the design. The unit of reuse is a reviewed **deliverable**. A package that does not declare this feature retains its existing generated runtime and hashes.
+
+## Phase 5 implementation
+
+[ADR 0081](adr/0081-phase-runtime-and-seals.md) describes the native build. Use `phaseHandoffs.version = 1` with one fresh entry, one intake, one base and optional attached fixed JSON slots. The broader field table below remains a design target. Every target uses this exact publication and installation. There is no arbitrary Node start, imported grant or executable bundle adapter.
+
+The source transition records a seal digest under its successful outcome. The seal binds the artifact version, producer, contract hash and optional parent. Snapshot files live under private Run storage at `.badger/phase-seals`. Do not edit or delete them. Current export checks both the original selected version and the snapshot. Subsequent mutation of the original file currently makes the source ineligible. Historical Runs lacking native seals remain readable.
+
+Select candidate sources in Runs. Use the suggested arguments with Operator status, a new local Run ID and any required empty output roots. Discovery is provisional. The connected host rechecks registrations and the complete current mirrored observations. Compare the sorted bundle hashes and conflict variants. After personal confirmation call start with the same publication, Run, roots and `handoff: { sources, previewHash, requestId }`. The request ID defaults to the target Run ID for older callers. The binding is local to this target. Retry unchanged after a lost reply. Inspect an ambiguous or incomplete intent before recovery.
+
+The admission action rechecks the sources and writes one indexed target artifact. Retry accepts byte-identical material only. The committed producer is the receiving Attempt. The package's reconciliation Node supplies a candidate. Review covers the admitted and reconciled artifacts. A fresh authorization covers the prepared versions before protected use. A conflicting variant remains visible in the preview under the keep-distinct policy. Consult [the acceptance matrix](phase5-acceptance-matrix.md) before enabling this profile in a deployment.
+
+### Source proof and conflict review
+
+The Operator requests `GET /runs/:runId/access?phaseSource=1` through the authenticated service. A matching registration, completed observation, exact published entry and stored gate attestations are required. The service replays the historical preview at acceptance time and returns a digest. Live authorization remains a separate check on each access. A missing digest, mismatched projection or changed continuation stops export.
+
+For a conflict, compare the variants in the target-owned admission record. The reconciliation submission must supply `evidence.phaseDispositions`, an ordered array containing the exact boundary and variants for every reported conflict and `disposition` equal to `keep-distinct`. An omitted or changed list blocks review. Do not invent a merge. Inspect the reviewed versions before making the separate authorization Decision.
 
 ## Two different journeys
 

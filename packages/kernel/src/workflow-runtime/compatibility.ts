@@ -3,6 +3,7 @@ import { canonicalHash, canonicalJson } from "../util.js";
 import { createWorkflowFinding } from "./findings.js";
 
 import {
+  PHASE_RUNTIME_BUILD_ID,
   WORKFLOW_RUNTIME_BUILD_ID,
   WORKFLOW_RUNTIME_CONTRACT_VERSION,
   WORKFLOW_PACKAGE_SCHEMA_VERSION,
@@ -22,7 +23,10 @@ export function workflowRuntimePin(
   if (protocolSchemaVersion !== 1 && protocolSchemaVersion !== 2)
     throw incompatible("Unsupported Workflow Protocol schema");
   return {
-    runtimeBuildId: WORKFLOW_RUNTIME_BUILD_ID,
+    runtimeBuildId:
+      protocolSchemaVersion === 2
+        ? PHASE_RUNTIME_BUILD_ID
+        : WORKFLOW_RUNTIME_BUILD_ID,
     runtimeContractVersion: WORKFLOW_RUNTIME_CONTRACT_VERSION,
     protocolSchemaVersion,
     packageSchemaVersion: WORKFLOW_PACKAGE_SCHEMA_VERSION,
@@ -84,7 +88,10 @@ export function workflowRuntimeMigrationHash(
   return canonicalHash({
     runId,
     execution,
-    targetBuild: WORKFLOW_RUNTIME_BUILD_ID,
+    targetBuild:
+      execution.protocolSchemaVersion === 2
+        ? PHASE_RUNTIME_BUILD_ID
+        : WORKFLOW_RUNTIME_BUILD_ID,
     contractVersion: WORKFLOW_RUNTIME_CONTRACT_VERSION,
   });
 }
@@ -129,7 +136,11 @@ export function evaluateWorkflowRuntimeCompatibility(
       policy.allowLegacy !== false,
       "Pre-contract Run requires legacy support",
     );
-  if (pin.runtimeBuildId === WORKFLOW_RUNTIME_BUILD_ID)
+  if (
+    pin.runtimeBuildId ===
+      workflowRuntimePin(pin.protocolSchemaVersion).runtimeBuildId ||
+    pin.runtimeBuildId === WORKFLOW_RUNTIME_BUILD_ID
+  )
     return result(true, "The pinned runtime build matches");
   if (
     policy.mode === "resume" &&

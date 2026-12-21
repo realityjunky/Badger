@@ -53,6 +53,7 @@ export function validatePhaseHandoffs(protocol: WorkflowProtocol) {
   );
   check(
     active[0]?.id === dispatch &&
+      !protocol.edges.some((edge) => edge.to === dispatch) &&
       !node(dispatch).decision &&
       !success.some((edge) => edge.to === dispatch) &&
       outgoing(dispatch).length === 2,
@@ -225,5 +226,83 @@ export function validatePhaseHandoffs(protocol: WorkflowProtocol) {
     visited.has(intake.prepare) &&
       boundaries.every((item) => visited.has(item.node)),
     "unreachable fresh boundary or generation gate",
+  );
+  const base = boundaries.find((item) => item.id === intake.boundary)!;
+  const paths = new Set<string>();
+  for (const boundary of boundaries) {
+    const slot = outputs(boundary.node).find(
+      (output) => output.id === boundary.artifact,
+    )!.item;
+    const key = (slot.root ?? "") + "|" + slot.paths[0];
+    check(!paths.has(key), "duplicate seal location");
+    paths.add(key);
+  }
+  const mustPass = (before: string, after: string) => {
+    const seen = new Set<string>();
+    const paths = [{ at: fresh.firstNode, trail: [fresh.firstNode] }];
+    while (paths.length) {
+      const { at, trail } = paths.pop()!;
+      if (at === before || seen.has(at)) continue;
+      check(at !== after, "missing " + before + " on " + trail.join(" → "));
+      seen.add(at);
+      for (const edge of protocol.edges)
+        if (edge.from === at && edge.to && !seen.has(edge.to))
+          paths.push({ at: edge.to, trail: [...trail, edge.to] });
+    }
+  };
+  for (const terminal of terminals) {
+    check(visited.has(terminal.node), "unreachable eligible terminal");
+    mustPass(base.node, terminal.node);
+  }
+  for (const boundary of boundaries) {
+    if (boundary.attachesTo) mustPass(base.node, boundary.node);
+    for (const rule of boundary.requiredDecisions) {
+      const gate = active.find(
+        (candidate) => candidate.decision?.id === rule.decisionId,
+      )!;
+      mustPass(gate.id, boundary.node);
+      check(
+        gate.decision!.scope?.artifacts?.some((item) => item.required),
+        "source Decision requires scoped artifacts",
+      );
+      const alternative = gate.decision!.choices.filter(
+        (choice) => choice.id !== rule.choiceId && choice.to,
+      );
+      for (const choice of alternative) {
+        const pending = [choice.to!],
+          seen = new Set<string>();
+        while (pending.length) {
+          const at = pending.pop()!;
+          if (seen.has(at) || at === gate.id) continue;
+          check(
+            at !== boundary.node,
+            "wrong source Decision choice can reach " + boundary.node,
+          );
+          seen.add(at);
+          for (const edge of outgoing(at)) if (edge.to) pending.push(edge.to);
+        }
+      }
+    }
+  }
+  const protectedEntries = new Set([
+    intake.firstNode,
+    intake.reconcile,
+    intake.review,
+    intake.authorize,
+    intake.destination,
+  ]);
+  for (const edge of protocol.edges)
+    if (edge.to && protectedEntries.has(edge.to))
+      check(success.includes(edge), "bypass into " + edge.to);
+  check(
+    new Set([
+      intake.firstNode,
+      intake.reconcile,
+      intake.review,
+      intake.prepare,
+      intake.authorize,
+      intake.destination,
+    ]).size === 6,
+    "intake roles must be distinct",
   );
 }

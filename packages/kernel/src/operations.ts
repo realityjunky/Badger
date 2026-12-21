@@ -247,7 +247,14 @@ export const agentOperations = {
       // WorkflowRuntime alone refuses root bindings, in its own words.
       externalRoots: z.unknown().optional(),
       handoff: z
-        .object({ sources: z.array(id).min(1).max(32), previewHash: hash })
+        .object({
+          sources: z.array(id).min(1).max(32),
+          previewHash: hash,
+          requestId: z
+            .string()
+            .regex(/^[A-Za-z0-9._-]{1,100}$/u)
+            .optional(),
+        })
         .strict()
         .optional(),
       testRun: z.boolean().default(false),
@@ -1153,8 +1160,109 @@ const human = (
   path: string,
   replay: OperationReplay = "request-id",
   input: z.ZodType = envelope,
-) => route("POST", path, "signed-in-person", "signed-in-person", replay, input);
-const runView = z.object({ run: envelope });
+  output: z.ZodType = envelope,
+) =>
+  route(
+    "POST",
+    path,
+    "signed-in-person",
+    "signed-in-person",
+    replay,
+    input,
+    output,
+  );
+const recordIdentity = z.string().min(1).max(512);
+const lineage = z.looseObject({
+  schemaRevision: z.literal(1),
+  truncated: z.boolean(),
+  records: z
+    .array(
+      z.looseObject({
+        id: recordIdentity,
+        kind: recordIdentity,
+        freshness: z.enum(["current", "stale", "unknown"]),
+        parents: z.array(recordIdentity).max(16),
+      }),
+    )
+    .max(128),
+});
+export const dashboardRecords = {
+  run: z.looseObject({
+    id: recordIdentity,
+    workflowId: recordIdentity,
+    localRunId: recordIdentity,
+    publicationId: recordIdentity,
+    packageHash: hash,
+    lastSequence: z.number().int().nonnegative(),
+    needsRecovery: z.boolean(),
+    integrityFindings: z.array(
+      z.looseObject({ code: recordIdentity, message: z.string() }),
+    ),
+    provenance: lineage.optional(),
+    runtimeContract: z
+      .looseObject({
+        contractVersion: z.literal(1),
+        capabilities: z.array(recordIdentity),
+      })
+      .optional(),
+  }),
+  gate: z.looseObject({
+    id: recordIdentity,
+    state: z.enum(["open", "answered", "superseded"]),
+    revision: z.number().int().nonnegative(),
+    pendingAction: z.looseObject({ id: recordIdentity }),
+    canAnswer: z.boolean(),
+    answer: z
+      .looseObject({
+        actorId: recordIdentity,
+        answeredAt: z.string(),
+        submission: envelope,
+      })
+      .nullable(),
+  }),
+  job: z.looseObject({
+    id: recordIdentity,
+    kind: recordIdentity,
+    status: recordIdentity,
+  }),
+  review: z.looseObject({
+    currentPackageHash: hash.nullable(),
+    passingReportId: recordIdentity.nullable(),
+    approvalId: recordIdentity.nullable(),
+    canPublish: z.boolean(),
+    reviews: z.array(z.looseObject({ id: recordIdentity, packageHash: hash })),
+    publications: z.array(
+      z.looseObject({ id: recordIdentity, packageHash: hash }),
+    ),
+    provenance: lineage.optional(),
+  }),
+  evaluations: z.looseObject({
+    canEvaluate: z.boolean(),
+    currentPackageHash: hash.nullable(),
+    reports: z.array(
+      z.looseObject({
+        id: recordIdentity,
+        packageHash: hash,
+        report: envelope,
+      }),
+    ),
+  }),
+  package: z.looseObject({
+    canGenerate: z.boolean(),
+    currentStateHash: hash.nullable(),
+    package: z
+      .looseObject({
+        id: recordIdentity,
+        scaffoldHash: hash,
+        assembledHash: hash.nullable(),
+        files: z.array(envelope),
+      })
+      .nullable(),
+    jobs: z.array(envelope),
+  }),
+};
+const runView = z.object({ run: dashboardRecords.run });
+const listRuns = z.object({ runs: z.array(dashboardRecords.run) });
 const readRun = (suffix: string = "", output: z.ZodType = runView) =>
   route("GET", runPath + suffix, "readRun", "none", "read", noBody, output);
 const reportBatch = z
@@ -1165,13 +1273,36 @@ const reportBatch = z
   })
   .passthrough();
 export const runRoutes = {
-  mine: route("GET", "/me/runs", "readRun"),
-  workflow: route("GET", "/workflows/:workflowId/runs", "readRun"),
+  mine: route("GET", "/me/runs", "readRun", "none", "read", noBody, listRuns),
+  workflow: route(
+    "GET",
+    "/workflows/:workflowId/runs",
+    "readRun",
+    "none",
+    "read",
+    noBody,
+    listRuns,
+  ),
   access: route("GET", "/workflows/:workflowId/runs/access", "operateRuns"),
   detail: readRun(),
   binding: readRun("/access"),
-  flow: readRun("/flow", envelope),
-  gates: readRun("/gates", z.object({ gates: z.array(envelope).max(100) })),
+  flow: readRun(
+    "/flow",
+    z.looseObject({
+      nodes: z.array(z.looseObject({ id: recordIdentity, label: z.string() })),
+      edges: z.array(
+        z.looseObject({
+          from: recordIdentity,
+          to: recordIdentity,
+          label: z.string(),
+        }),
+      ),
+    }),
+  ),
+  gates: readRun(
+    "/gates",
+    z.object({ gates: z.array(dashboardRecords.gate).max(100) }),
+  ),
   delivery: route(
     "GET",
     runPath + "/gate-answer",
@@ -1204,18 +1335,55 @@ export const runRoutes = {
     "request-id",
     workflowRuntimeSchemas.recovery,
   ),
-  preview: human(gatesPath + "/preview", "read", z.strictObject(gateAnswer)),
+  preview: human(
+    gatesPath + "/preview",
+    "read",
+    z.strictObject(gateAnswer),
+    z.object({
+      preview: z.looseObject({
+        decision: z.looseObject({
+          decisionId: recordIdentity,
+          bindingHash: hash,
+          confirmationHash: hash,
+        }),
+        confirmationHash: hash,
+      }),
+    }),
+  ),
   answer: human(
     gatesPath + "/answer",
     "request-id",
     z.strictObject({ ...gateAnswer, ...confirmation }),
+    z.object({
+      answer: z.looseObject({
+        actorId: recordIdentity,
+        answeredAt: z.string(),
+        submission: envelope,
+      }),
+    }),
   ),
 };
 export const workflowRoutes = {
-  jobs: route("GET", drafts, "compose"),
+  jobs: route(
+    "GET",
+    drafts,
+    "compose",
+    "none",
+    "read",
+    noBody,
+    z.object({ jobs: z.array(dashboardRecords.job) }),
+  ),
   questionnaire: route("GET", questionnaire, "read"),
   effects: route("GET", versionPath + "/skill-effect-reviews", "compose"),
-  review: route("GET", review, "read"),
+  review: route(
+    "GET",
+    review,
+    "read",
+    "none",
+    "read",
+    noBody,
+    dashboardRecords.review,
+  ),
   publications: route(
     "GET",
     "/workflows/:workflowId/publications",
@@ -1226,7 +1394,15 @@ export const workflowRoutes = {
     "/workflows/:workflowId/publications/:publicationId/package",
     "readPublished",
   ),
-  evaluations: route("GET", versionPath + "/evaluations", "read"),
+  evaluations: route(
+    "GET",
+    versionPath + "/evaluations",
+    "read",
+    "none",
+    "read",
+    noBody,
+    dashboardRecords.evaluations,
+  ),
   evaluate: human(
     versionPath + "/evaluations",
     "request-id",
@@ -1486,7 +1662,15 @@ const otherRoutes = [
     ];
   }),
   ...["", "/file", "/authoring", "/findings"].map((action) =>
-    route("GET", versionPath + "/package" + action, "read"),
+    route(
+      "GET",
+      versionPath + "/package" + action,
+      "read",
+      "none",
+      "read",
+      noBody,
+      action ? envelope : dashboardRecords.package,
+    ),
   ),
   ...[
     "generate",
@@ -1769,7 +1953,13 @@ export function operationPath(
   });
 }
 const runPaths = new Set(Object.values(runRoutes));
-const registeredRoutes = httpOperations.map((operation) => ({
+export const apiOperations = [
+  ...httpOperations,
+  ...serviceOperations.filter(
+    (entry): entry is ReturnType<typeof route> => "path" in entry,
+  ),
+];
+const registeredRoutes = apiOperations.map((operation) => ({
   operation,
   group: runPaths.has(operation) ? "runs" : operation.path.split("/")[5],
   pattern: new RegExp(
@@ -1777,6 +1967,12 @@ const registeredRoutes = httpOperations.map((operation) => ({
     "u",
   ),
 }));
+export function httpOperation(method: string, path: string) {
+  const verb = method === "HEAD" ? "GET" : method;
+  return registeredRoutes.find(
+    ({ operation, pattern }) => operation.method === verb && pattern.test(path),
+  )?.operation;
+}
 export function httpMethods(
   path: string,
   group:

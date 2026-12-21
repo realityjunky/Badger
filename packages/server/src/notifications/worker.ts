@@ -30,7 +30,9 @@ import { notificationMessage, recordedRecipients } from "./messages.js";
 import { personalRoutes } from "./personal-routing.js";
 import type { PersonalRobotRow } from "./robots.js";
 
+import { observe } from "@realityjunky/badger/telemetry";
 interface DeliveryClaim extends DeliveryJob {
+  created_at: Date | string;
   lease_until: string | Date | null;
   target_ciphertext: string;
   transport: NotificationTarget["transport"];
@@ -272,6 +274,15 @@ export class NotificationWorker {
       return claim.id;
     }
     const { delivery, target } = claim;
+    const start = performance.now();
+    const signal = {
+      area: "outbox" as const,
+      delivery: delivery.id,
+      attempt: delivery.attempts,
+      ageMs:
+        deps.clock.now().getTime() - new Date(delivery.created_at).getTime(),
+    };
+    observe({ ...signal, outcome: "attempt" });
     let result;
     try {
       result = await runLeased(
@@ -299,7 +310,7 @@ export class NotificationWorker {
     } catch {
       result = { ok: false as const, error: "Notification channel failed" };
     }
-    await database.transaction(async (tx) => {
+    const disposition = await database.transaction(async (tx) => {
       const current = (
         await tx.query<DeliveryClaim>(
           "select * from notification_deliveries where id=$1 for update",
@@ -365,6 +376,18 @@ export class NotificationWorker {
         this.options.connectionOwner ?? null,
         failure,
       );
+      return updated.status;
+    });
+    observe({
+      ...signal,
+      durationMs: performance.now() - start,
+      outcome: !disposition
+        ? "stale"
+        : disposition === "sent"
+          ? "accepted"
+          : disposition === "retry"
+            ? "retry"
+            : "failed",
     });
     return delivery.id;
   }

@@ -137,6 +137,13 @@ export interface Service {
   close(): void;
 }
 
+import {
+  observe,
+  correlation,
+  withRequest,
+  telemetryStats,
+} from "@realityjunky/badger/telemetry";
+import { httpOperation } from "@realityjunky/badger/operations";
 function resolveRequestId(headerValue: string | string[] | undefined): string {
   const value = Array.isArray(headerValue) ? headerValue[0] : headerValue;
   if (value !== undefined && REQUEST_ID_PATTERN.test(value)) {
@@ -374,6 +381,44 @@ export function createService(options: ServiceOptions, port: number): Service {
         "denied",
         "Only an Auditor or an Administrator reads the activity log",
       );
+    }
+    if (url.searchParams.get("diagnostics") === "1") {
+      const result = await database.query<{
+        queue: string;
+        depth: number;
+        oldest: Date | string | null;
+      }>(`
+select 'workflow' as queue,count(*)::integer as depth,min(requested_at) as oldest from workflow_jobs where status='queued'
+union all select 'outbox',count(*)::integer,min(created_at) from notification_deliveries where status in ('queued','retry')
+union all select 'gate',count(*)::integer,min(created_at) from run_gates where state='open'`);
+      const queues = result.rows.map((row) => ({
+        queue: row.queue,
+        depth: row.depth,
+        ageMs: row.oldest
+          ? Math.max(
+              0,
+              serviceDependencies.clock.now().getTime() -
+                new Date(row.oldest).getTime(),
+            )
+          : 0,
+      }));
+      for (const { queue, depth, ageMs } of queues)
+        observe({
+          area:
+            queue === "gate"
+              ? "gate"
+              : queue === "outbox"
+                ? "outbox"
+                : "worker",
+          depth,
+          ageMs,
+          outcome: "pending",
+        });
+      return reply.json(200, {
+        schemaRevision: 1,
+        telemetry: telemetryStats(),
+        queues,
+      });
     }
     const limit = readAuditLimit(url.searchParams.get("limit"));
     if (limit === null) {
@@ -1012,6 +1057,14 @@ export function createService(options: ServiceOptions, port: number): Service {
         "invalid",
         "x-badger-agent-host must contain 1 to 200 printable characters",
       );
+    if (isApi && !httpOperation(method, path)) {
+      const allowed = allowedMethods(path);
+      if (!reads || !allowed.includes("GET"))
+        return reply.error(405, "invalid", "Method not allowed", {
+          allow: allowed,
+        });
+      return reply.error(404, "invalid", "Not found");
+    }
     const person =
       tokenAuthentication?.person ?? (await signIn(principal, reply.requestId));
     const access = await accessFor(database, person, principal, config);
@@ -1344,43 +1397,86 @@ export function createService(options: ServiceOptions, port: number): Service {
       const requestId = resolveRequestId(request.headers["x-request-id"]);
       const url = new URL(request.url ?? "/", "http://placeholder.invalid");
       const reply = replyTo(request, response, requestId);
+      const path = routePath(url.pathname, config.basePath) ?? "";
+      const operation = httpOperation(request.method ?? "GET", path);
       response.once("close", () => {
-        options.logger?.info({
-          event: "request",
-          requestId,
-          method: request.method,
-          path: url.pathname,
-          status: response.statusCode,
-          durationMs: Math.round(performance.now() - started),
-        });
+        const status = response.statusCode;
+        const durationMs = Math.round(performance.now() - started);
+        const outcome = !response.writableFinished
+          ? "cancelled"
+          : status >= 500
+            ? "failed"
+            : status === 401 || status === 403
+              ? "denied"
+              : status === 409
+                ? "conflict"
+                : status >= 400
+                  ? "invalid"
+                  : "returned";
+        const area = path.endsWith("/recovery")
+          ? "recovery"
+          : path.includes("/gates")
+            ? "gate"
+            : path.includes("/drafting-jobs")
+              ? "drafting"
+              : path.includes("/publication")
+                ? "publication"
+                : "http";
+        const run = path.match(/^\/api\/v1\/runs\/([^/]+)/u)?.[1];
+        const gate = path.match(/\/gates\/([^/]+)/u)?.[1];
+        const workflow = path.match(/\/workflows\/([^/]+)/u)?.[1];
+        const signal = {
+          request: requestId,
+          operation: operation?.id,
+          revision: operation?.schemaRevision,
+          run,
+          gate,
+          workflow,
+          durationMs,
+        };
+        observe({ ...signal, area: "http", outcome });
+        if (area !== "http") observe({ ...signal, area, outcome });
+        try {
+          options.logger?.info({
+            event: "request",
+            requestId: correlation(requestId),
+            operation: operation?.id,
+            status,
+            durationMs,
+          });
+        } catch {}
       });
-      void handle(request, reply, url).catch((error: unknown) => {
-        options.logger?.error({
-          event: "request.failed",
-          requestId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        if (response.headersSent) {
-          response.end();
-          return;
-        }
-        // Postgres rolled the losing transaction back, so the same request
-        // can be sent again once the one it contended with commits.
-        if (isTransactionConflict(error)) {
+      void withRequest(requestId, () => handle(request, reply, url)).catch(
+        (error: unknown) => {
+          try {
+            options.logger?.error({
+              event: "request.failed",
+              requestId: correlation(requestId),
+              operation: operation?.id,
+            });
+          } catch {}
+          if (response.headersSent) {
+            response.end();
+            return;
+          }
+          // Postgres rolled the losing transaction back, so the same request
+          // can be sent again once the one it contended with commits.
+          if (isTransactionConflict(error)) {
+            reply.error(
+              503,
+              "unavailable",
+              "A concurrent request held the records this one needed; try again",
+              { "retry-after": "1" },
+            );
+            return;
+          }
           reply.error(
-            503,
+            500,
             "unavailable",
-            "A concurrent request held the records this one needed; try again",
-            { "retry-after": "1" },
+            "The service could not complete the request",
           );
-          return;
-        }
-        reply.error(
-          500,
-          "unavailable",
-          "The service could not complete the request",
-        );
-      });
+        },
+      );
     },
   };
 }

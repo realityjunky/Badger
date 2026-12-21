@@ -21,6 +21,7 @@ export interface ExpertTool {
   run(args: unknown): Promise<unknown>;
 }
 
+import { measured } from "@realityjunky/badger/telemetry";
 export function tool<Name extends AgentOperationName>(
   name: Name,
   run: (args: AgentArguments<Name>) => Promise<unknown>,
@@ -35,7 +36,15 @@ export function tool<Name extends AgentOperationName>(
     },
     permission: operation.requiredPermission,
     profiles: operation.profiles,
-    run: (args) => run(operationInput(operation, args) as AgentArguments<Name>),
+    run: (args) =>
+      measured(
+        {
+          area: "mcp",
+          operation: operation.id,
+          revision: operation.schemaRevision,
+        },
+        () => run(operationInput(operation, args) as AgentArguments<Name>),
+      ),
   };
 }
 

@@ -172,34 +172,70 @@ export function previewRunDecision(
   };
 }
 
+import { measured, instrument } from "../telemetry.js";
 export function createWorkflowRuntime(
   ...options: Parameters<typeof localRuntime>
 ): WorkflowRuntime {
   const runtime = localRuntime(...options);
   return {
     ...runtime,
-    async submit(target, submission, delivery) {
-      if (delivery !== undefined) {
-        const current = await runtime.inspect(target);
-        if (
-          !current ||
-          submission.kind !== "decision" ||
-          !submission.reviewer ||
-          delivery.decisionId !== delivery.attestation.targetId
-        )
-          throw new Error("Invalid human decision delivery");
-        const expected = previewRunDecision(
-          current,
-          delivery.decisionId,
-          delivery.answer,
-          submission.reviewer,
-          delivery.expiresAt,
-        );
-        validateHumanDecision(delivery, expected.decision, new Date());
-        if (canonicalHash(expected.submission) !== canonicalHash(submission))
-          throw new Error("Human decision does not match submission");
-      }
-      return runtime.submit(target, submission);
+    start: (options) =>
+      measured(
+        {
+          area: options.handoff ? "admission" : "runtime",
+          operation: "start",
+          run:
+            "location" in options && options.location.kind === "standalone"
+              ? options.location.runId
+              : undefined,
+        },
+        () => runtime.start(options),
+      ),
+    resume: instrument("runtime", "resume", runtime.resume),
+    recover: instrument("recovery", "recover", runtime.recover),
+    readReport: instrument("runtime", "report", runtime.readReport),
+    submit(target, submission, delivery) {
+      return measured(
+        {
+          area: delivery ? "delivery" : "runtime",
+          operation: "submit",
+          decision: delivery?.decisionId,
+          delivery: submission.actionId,
+          ageMs: delivery
+            ? Date.now() - Date.parse(delivery.attestation.acceptedAt)
+            : undefined,
+          run:
+            typeof target === "object" && "runId" in target
+              ? target.runId
+              : undefined,
+        },
+        async () => {
+          if (delivery !== undefined) {
+            const current = await runtime.inspect(target);
+            if (
+              !current ||
+              submission.kind !== "decision" ||
+              !submission.reviewer ||
+              delivery.decisionId !== delivery.attestation.targetId
+            )
+              throw new Error("Invalid human decision delivery");
+            const expected = previewRunDecision(
+              current,
+              delivery.decisionId,
+              delivery.answer,
+              submission.reviewer,
+              delivery.expiresAt,
+            );
+            validateHumanDecision(delivery, expected.decision, new Date());
+            if (
+              canonicalHash(expected.submission) !== canonicalHash(submission)
+            )
+              throw new Error("Human decision does not match submission");
+          }
+          return runtime.submit(target, submission);
+        },
+        (value) => (value.disposition === "blocked" ? "blocked" : "returned"),
+      );
     },
   };
 }

@@ -285,7 +285,7 @@ export interface WorkflowStateProjection {
 }
 
 export type StartWorkflowRunOptions = {
-  handoff?: { sources: string[]; previewHash: string };
+  handoff?: { sources: string[]; previewHash: string; requestId?: string };
 } & (
   | {
       protocol: WorkflowProtocol;

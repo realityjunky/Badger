@@ -1,5 +1,7 @@
 # Standalone Badger
 
+Use the [Phase runtime matrix](../../docs/workflow-runtime-certification.md) before distributing a new generated package. The original runtime remains frozen for schema 1. Build emits a distinct schema 2 asset. [Operational measurements](../../docs/operational-evidence.md) are optional and independent of authoring receipts.
+
 This package contains the Badger Creator and Engine seams. It provides a focused, filesystem-based factory for creating and upgrading Skill packages, plus a private Engine foundation for loading, snapshotting, and running Badger-compatible Skills.
 
 Badger's scope also includes a collaborative service around this kernel, so that an organization's field experts, engineers, workflow owners, and operators can build and run workflows together. The service is planned in [#24](https://github.com/realityjunky/Badger/issues/24); [Delivery status](#delivery-status) records what is built.

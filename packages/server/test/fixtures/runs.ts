@@ -107,8 +107,9 @@ export function durableGatePlan(plan: any) {
 export async function publishedFixture(
   service: TestService,
   configurePlan?: Parameters<typeof assembledFixture>[1],
+  nodeIds?: readonly string[],
 ) {
-  const f = await assembledFixture(service, configurePlan);
+  const f = await assembledFixture(service, configurePlan, nodeIds);
   for (const [person, role] of [
     [operator, "Operator"],
     [reviewer, "Workflow owner"],

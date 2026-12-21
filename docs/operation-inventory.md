@@ -1,4 +1,4 @@
-# Phase 4 operations
+# Public operations
 
 Generated from the built [operation registry](operation-registry.md). Routes are relative to /api/v1 except health. GET also accepts HEAD. All entries have schema revision 1. See the guide for domain checks, wire limits and replay semantics.
 

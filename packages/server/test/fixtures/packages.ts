@@ -5,8 +5,9 @@ import type { TestService } from "../../src/testing/index.js";
 export async function initializedFixture(
   service: TestService,
   configurePlan?: (plan: any) => void,
+  nodeIds?: readonly string[],
 ) {
-  const fixture = await planningFixture(service);
+  const fixture = await planningFixture(service, nodeIds);
   const { call, base, approve } = fixture;
   await approve("dossier", owner);
   const { skeleton: plan, dossierHash } = await call(`${base}/plan`);

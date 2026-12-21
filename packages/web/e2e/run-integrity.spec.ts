@@ -161,6 +161,13 @@ for (const theme of ["light", "dark"] as const) {
         path: info.outputPath(`run-recovered-${theme}.png`),
         fullPage: true,
       });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(
+        page.getByText("Recovery settled", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Reload records", exact: true }),
+      ).toBeEnabled();
     } finally {
       await client?.close();
       await mcp?.close();

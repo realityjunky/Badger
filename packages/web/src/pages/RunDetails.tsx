@@ -232,6 +232,22 @@ export function RunDetails({
   return (
     <div className="run-detail">
       <section className="run-card run-overview" aria-label={t("run.overview")}>
+        {run.continuation?.phaseEntry && (
+          <details>
+            <summary>
+              {t("phase.entry")} · {run.continuation.phaseEntry.entryPointId}
+            </summary>
+            <p>
+              {t("phase.sources")} · {run.continuation.phaseEntry.count}
+            </p>
+            <code style={{ overflowWrap: "anywhere" }}>
+              {run.continuation.phaseEntry.previewHash}
+            </code>
+            {run.continuation.phaseEntry.count > 0 && (
+              <p>{t("phase.authorize")}</p>
+            )}
+          </details>
+        )}
         <div className="run-overview-top">
           <Space wrap>
             <StatusPill tone={state ? runStatusTones[state.status] : "neutral"}>

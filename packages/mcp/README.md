@@ -1,5 +1,7 @@
 # `@realityjunky/badger-mcp`
 
+Use status to verify candidate [Phase handoffs](../../docs/verified-phase-handoffs.md) and start only after confirmation. Keep the receiving Run ID and handoff.requestId stable for replay. Reporting retries emit bounded [observations](../../docs/operational-evidence.md) when enabled.
+
 The local Badger MCP runs over stdio and connects to one deployment through
 its HTTP API. It delivers the expert (#54), engineer (#55), and Operator installation (#64)
 profiles, local Run tools (#65), dashboard gate delivery (#66), and Run integrity

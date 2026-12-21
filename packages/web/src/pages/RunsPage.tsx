@@ -1,12 +1,8 @@
-import { operationPath, runRoutes } from "@realityjunky/badger/operations";
+import { runClient, ContractError } from "../api/client.js";
 import { Alert, Empty, Select, Space, Spin, Table, Tag } from "antd";
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { parseRun, type Run } from "../api/runs.js";
-import {
-  QuestionnaireError,
-  questionnaireRequest,
-} from "../api/questionnaire.js";
+import type { Run } from "../api/runs.js";
 import { loadWorkflows, type WorkflowCatalog } from "../api/workflows.js";
 import { readBasePath } from "../app/paths.js";
 import { PageHeader } from "../components/PageHeader.js";
@@ -14,6 +10,7 @@ import { ReloadRecordsButton } from "../components/ReloadRecordsButton.js";
 import { useI18n } from "../i18n/I18nContext.js";
 import { StatusPill } from "../components/StatusPill.js";
 import { RunDetails } from "./RunDetails.js";
+import { PhaseSelection } from "./PhaseSelection.js";
 
 export function RunsPage() {
   const { t, locale } = useI18n();
@@ -52,33 +49,29 @@ export function RunsPage() {
       if (loading) return;
       loading = true;
       try {
-        const result = await questionnaireRequest<{ run?: Run; runs?: Run[] }>(
+        const result = await runClient.records(
           basePath,
-          runId
-            ? `${operationPath(runRoutes.detail, { runId })}${afterSequence === null ? "" : `?afterSequence=${encodeURIComponent(afterSequence)}`}`
-            : workflow
-              ? operationPath(runRoutes.workflow, { workflowId: workflow })
-              : runRoutes.mine.path,
-          "GET",
-          undefined,
+          runId,
+          workflow,
+          afterSequence,
           controller.signal,
         );
         if (!controller.signal.aborted) {
           setReport(
             result.run
               ? {
-                  run: parseRun(result.run, Number(afterSequence)),
+                  run: result.run,
                   afterSequence,
                 }
               : null,
           );
-          setRuns(result.runs?.map((item) => parseRun(item)) ?? null);
+          setRuns(result.runs ?? null);
           setFailure(null);
         }
       } catch (error) {
         if (!controller.signal.aborted) {
           if (
-            error instanceof QuestionnaireError &&
+            error instanceof ContractError &&
             [401, 403, 404].includes(error.status)
           ) {
             setReport(null);
@@ -142,6 +135,7 @@ export function RunsPage() {
         </div>
       )}
       {!failure && !run && !runs && <Spin aria-label={t("common.loading")} />}
+      {runs && !runId && <PhaseSelection key={workflow ?? ""} runs={runs} />}
       {runs &&
         (runs.length === 0 ? (
           <Empty description={t("run.empty")} />

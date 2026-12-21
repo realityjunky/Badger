@@ -315,15 +315,16 @@ async function assemble(
   return authoringSessionGateway().assemble(session.state, confirmed);
 }
 
+import { instrument } from "../telemetry.js";
 export const authoringSession = Object.freeze({
-  prepare,
-  dispatch,
-  claim,
-  submit: submitAuthoringDraft,
-  review: reviewAuthoringDraft,
-  accept,
-  supersede,
-  assemble,
+  prepare: instrument("authoring", "prepare", prepare),
+  dispatch: instrument("authoring", "dispatch", dispatch),
+  claim: instrument("authoring", "claim", claim),
+  submit: instrument("authoring", "submit", submitAuthoringDraft),
+  review: instrument("authoring", "review", reviewAuthoringDraft),
+  accept: instrument("authoring", "accept", accept),
+  supersede: instrument("authoring", "supersede", supersede),
+  assemble: instrument("authoring", "assemble", assemble),
   assemblyPreview: (session: PreparedAuthoringSession) =>
     authoringSessionGateway().decide({
       state: session.state,

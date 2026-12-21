@@ -1,5 +1,19 @@
 # WorkflowRuntime Certification
 
+## Phase 5 campaign
+
+Build from the root. Run `npm test -w packages/kernel -- test/conformance.test.ts test/workflow-phase-handoffs.test.ts` for deterministic seeds 501 through 512, the capability map and generic Phase fixtures. Reproduce one failure with Vitest's test-name filter and the seed. The map identifies additional durability, repair and rollback suites. Run `npm test -w packages/mcp -- test/runtime-contract-conformance.test.ts test/phase-connected.test.ts` for published script, mirror and connected admission checks. The latter assembles, evaluates, approves and publishes a disposable workflow through HTTP and drives the Operator. It advances the isolated service clock across token windows. Run `npm test -w packages/web -- test/runtime-contract.test.ts test/contracts.test.ts` for browser consumers.
+
+| Package | New execution | Retention |
+| --- | --- | --- |
+| Protocol 1 | badger-runtime-0.1.2+contract.1 | Original workflow-runtime.mjs retained, including historical hashes |
+| Protocol 2 with native seals | badger-runtime-0.1.2+contract.1.phase.1 | Package embeds workflow-phase-runtime.mjs under the standard installed filename |
+| Earlier protocol 2 | Use retained deployment for the original package | Existing pin is readable. No inferred native seal or retroactive source eligibility |
+| Unpinned legacy | Existing compatibility policy | No upgrade in place |
+
+Deployment operators must retain previous packages and runtime deployments until in-flight work drains. Check the pin, evaluation manifest and protocol before distribution. Never use an execution migration to mint a seal. The wire contract remains v1.
+
+
 The certification package is validated against one Engine-backed
 WorkflowRuntime authority.
 

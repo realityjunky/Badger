@@ -23,6 +23,7 @@ import { fields } from "../questionnaire/model.js";
 import type { AuthorizedRequest } from "./authorized-request.js";
 import { RequestError } from "./errors.js";
 
+import { observe } from "@realityjunky/badger/telemetry";
 export async function handleRunGates(
   input: AuthorizedRequest,
   tx: Queryable,
@@ -47,6 +48,7 @@ export async function handleRunGates(
       result.push({
         id: gate.id,
         state: gate.state,
+        createdAt: new Date(gate.created_at).toISOString(),
         bindingHash: gate.binding_hash,
         revision: gate.context.revision,
         actionId: gate.context.pendingAction!.id,
@@ -68,6 +70,17 @@ export async function handleRunGates(
             gate.policy,
           )) !== null,
       });
+    for (const gate of gates)
+      if (gate.state === "open")
+        observe({
+          area: "gate",
+          outcome: "pending",
+          gate: gate.id,
+          run: run.id,
+          ageMs:
+            input.dependencies.clock.now().getTime() -
+            new Date(gate.created_at).getTime(),
+        });
     return { gates: result };
   }
   if (input.access.tokenScopes !== undefined)

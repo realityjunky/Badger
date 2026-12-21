@@ -152,6 +152,12 @@ A named group of workflow Nodes that can produce a reusable deliverable or a ter
 **Entry point**:
 A published way to start a Run that names its first Node and accepted input contract. An entry point is the only supported way to begin at a phase other than the workflow's fresh beginning.
 
+**Phase seal**:
+A committed producer action's evidence binding a declared deliverable to its exact artifact version, policy, producer and private content snapshot. Completion and current access are checked separately.
+
+**Reconciliation**:
+The receiving Run's work to compare admitted source versions and present an exact local candidate for review. Authorizing protected use requires another Decision.
+
 **Handoff bundle**:
 An immutable, content-addressed package of artifacts and upstream evidence exported at a declared Phase boundary. It is not a Run, Decision Receipt, or permission to execute the receiving workflow.
 
@@ -277,6 +283,12 @@ The contract for producing and checking package authoring evidence: lanes, depen
 The part of the workflow system that owns state, validates submissions, selects legal transitions, and records durable execution evidence.
 
 ## Evidence and operations
+
+**Operational observation**:
+A bounded best-effort measurement. It can correlate a request, job, Attempt, Run and delivery without exposing their raw values. Only committed records establish accepted work.
+
+**Dashboard stage**:
+A named view that selects navigation, records and actions. The underlying authorities decide readiness and eligibility.
 
 **Evidence envelope**:
 A redacted view of a native record, with an identity scoped to its producer's domain, observed bindings, dependencies and reasons for staleness. The original receipt or report remains authoritative.

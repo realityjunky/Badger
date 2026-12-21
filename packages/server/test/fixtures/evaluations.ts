@@ -8,8 +8,9 @@ import { reportLaneOutput } from "./authoring.js";
 export async function assembledFixture(
   service: TestService,
   configurePlan?: Parameters<typeof initializedFixture>[1],
+  nodeIds?: readonly string[],
 ) {
-  const fixture = await initializedFixture(service, configurePlan);
+  const fixture = await initializedFixture(service, configurePlan, nodeIds);
   const { call, base, approve } = fixture;
   const before = await call(`${base}/package`);
   const { confirmation } = await approve("generation");
@@ -55,7 +56,28 @@ export async function assembledFixture(
         200,
         secret,
       );
+      const phaseGuidance = fixture.plan.workflow.phaseHandoffs
+        ? fixture.plan.workflow.outputSchemas
+            .map(
+              (schema: { id: string }) =>
+                "- Output Schema: `" +
+                schema.id +
+                "`. Required: data.\n- Bind `" +
+                schema.id +
+                ".data` to the exact accepted version, content hash and producer identity at files/" +
+                schema.id +
+                ".json",
+            )
+            .join("\n") + "\n"
+        : "";
+      const routeGuidance = fixture.plan.workflow.phaseHandoffs
+        ? fixture.plan.workflow.routing.routes
+            .map((route: { id: string }) => "Route: " + route.id)
+            .join("\n") + "\n"
+        : "";
       const decisionGuidance =
+        phaseGuidance +
+        routeGuidance +
         fixture.plan.workflow.customNodes
           .filter((node: any) => node.decision)
           .map(

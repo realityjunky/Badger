@@ -1,5 +1,7 @@
 # `@realityjunky/badger-web`
 
+See [dashboard contracts](../../docs/dashboard-contracts.md) for stage definitions, recovery and the generated bilingual catalog. Use Runs to select possible Phase sources and copy the status fields. The connected Operator checks them before admission.
+
 The collaborative service's dashboard, built with React, Ant Design, and
 Vite. The server role serves the build from `dist/` and injects the
 deployment's base path into the document, so one build works under any

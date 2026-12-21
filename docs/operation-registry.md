@@ -1,5 +1,7 @@
 # Operation registry and adapter coverage
 
+The authenticated dispatcher now checks the combined service and workflow route table before invoking API handlers. Unknown operations fail closed. The dashboard consumes the same operation input and output validators for shared JSON calls. See [browser contracts](dashboard-contracts.md) for intentionally separate transports. Consult [Phase 5 acceptance](phase5-acceptance-matrix.md) for response coverage and remaining adapter differences.
+
 The [generated table](operation-inventory.md) lists the operations and their owners. Rebuild the kernel before running `node docs/examples/operation-inventory.mjs --check`. The executable contracts live in [operations.ts](../packages/kernel/src/operations.ts). [ADR 0077](adr/0077-operation-registry.md) explains the compatibility decision.
 
 ## What each adapter enforces

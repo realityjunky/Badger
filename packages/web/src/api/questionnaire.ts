@@ -1,4 +1,8 @@
-import { apiUrl } from "../app/paths.js";
+export {
+  ContractError as QuestionnaireError,
+  request as questionnaireRequest,
+} from "./client.js";
+import { request as questionnaireRequest } from "./client.js";
 import type { EvidenceChange, RecordOrigin } from "./version-changes.js";
 
 export type AnswerType =
@@ -238,15 +242,6 @@ export interface RoundPreview {
     answerType?: AnswerType;
   }[];
 }
-export class QuestionnaireError extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-    public readonly findings: { message: string }[] = [],
-  ) {
-    super(message);
-  }
-}
 
 export function questionnairePath(workflowId: string, versionId: string) {
   return `/workflows/${encodeURIComponent(workflowId)}/versions/${encodeURIComponent(versionId)}/questionnaire`;
@@ -257,43 +252,6 @@ export function readQuestionnaireView(basePath: string, path: string) {
     basePath,
     `${path}?includeSuggestions=false`,
   );
-}
-
-/** One JSON boundary, including revision conflicts the editor must not retry blindly. */
-export async function questionnaireRequest<T>(
-  basePath: string,
-  path: string,
-  method = "GET",
-  body?: unknown,
-  signal?: AbortSignal,
-): Promise<T> {
-  const response = await fetch(apiUrl(basePath, path), {
-    method,
-    credentials: "same-origin",
-    signal,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const value = await response.json();
-  if (!response.ok)
-    throw new QuestionnaireError(
-      response.status,
-      value.error?.message ?? "The request failed",
-      Array.isArray(value.findings)
-        ? value.findings.flatMap((finding: unknown) => {
-            if (typeof finding === "string") return [{ message: finding }];
-            if (
-              finding &&
-              typeof finding === "object" &&
-              "message" in finding &&
-              typeof finding.message === "string"
-            )
-              return [{ ...finding, message: finding.message }];
-            return [];
-          })
-        : undefined,
-    );
-  return value as T;
 }
 
 export interface Resolution {

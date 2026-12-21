@@ -1,5 +1,7 @@
 # `@realityjunky/badger-hosts`
 
+Installation still requires confirmation of the saved preview. Keep the original runtime for historical packages and consult the [compatibility matrix](../../docs/workflow-runtime-certification.md) before a schema 2 installation. Host commit telemetry is optional.
+
 The local filesystem adapter installs immutable published Badger packages and
 Badger MCP configuration. It never approves, publishes, or changes Authoring or
 WorkflowRuntime state. The dashboard supplies an installation prompt bound to

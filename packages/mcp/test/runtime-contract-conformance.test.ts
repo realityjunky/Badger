@@ -25,6 +25,7 @@ import {
 } from "../../server/test/fixtures/runs.js";
 import { frozenReport } from "../../kernel/test/fixtures/runtime-contract.js";
 
+import { conflictingReports } from "../../kernel/test/fixtures/conformance.js";
 const execute = promisify(execFile);
 it.each(["receipt", "decision"])(
   "preserves %s reports, findings and recovery through the package, Operator MCP and HTTP mirror",
@@ -166,6 +167,8 @@ it.each(["receipt", "decision"])(
           }),
         ).toStrictEqual(expected);
         expect(mirrored.integrityFindings).toEqual([]);
+        for (const conflict of conflictingReports(expected))
+          expect(() => parseWorkflowRuntimeReport(conflict)).toThrow();
         return expected;
       }
       const waiting = await compare(

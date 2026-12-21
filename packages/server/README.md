@@ -1,5 +1,7 @@
 # `@realityjunky/badger-server`
 
+The dispatcher checks the registered operation before calling an authenticated API handler. Auditors and Administrators can sample queue depth, age and exporter status through the [operational diagnostics](../../docs/operational-evidence.md). No database migration is required for these observations.
+
 The collaborative service's HTTP server. It uses reviewed SQL migrations on
 Postgres or PGlite, and the kernel supplies source inspection and identity.
 Build from the repository root so the kernel is built before the server.

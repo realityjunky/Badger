@@ -1,5 +1,5 @@
 import { Provenance } from "../../components/Provenance.js";
-import { operationPath, workflowRoutes } from "@realityjunky/badger/operations";
+import { releaseClient } from "../../api/client.js";
 import { Alert, Button, Collapse, Modal, Space, Spin, Table, Tag } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -12,7 +12,6 @@ import type {
   GatePreview,
   WorkflowVersionDetail,
 } from "../../api/workflows.js";
-import { questionnaireRequest } from "../../api/questionnaire.js";
 import { useI18n } from "../../i18n/I18nContext.js";
 import { WorkflowHostInstall } from "./WorkflowHostInstall.js";
 import { WorkflowPanel } from "./WorkflowPanel.js";
@@ -40,19 +39,13 @@ export function WorkflowPublication({
   } | null>(null);
   const [published, setPublished] = useState<PublishedPackageRead | null>(null);
   const [installing, setInstalling] = useState<PublishedPackage | null>(null);
-  const path = operationPath(workflowRoutes.review, {
+  const release = releaseClient(basePath, {
     workflowId: detail.workflow.id,
     versionId: detail.version.id,
   });
   useEffect(() => {
     const controller = new AbortController();
-    void questionnaireRequest<ReviewView>(
-      basePath,
-      path,
-      "GET",
-      undefined,
-      controller.signal,
-    ).then(
+    void release.read(controller.signal).then(
       (value) => {
         if (!controller.signal.aborted) {
           setView(value);
@@ -67,7 +60,7 @@ export function WorkflowPublication({
       },
     );
     return () => controller.abort();
-  }, [basePath, path, detail.version.revision]);
+  }, [basePath, release.path, detail.version.revision]);
   useEffect(() => {
     if (location.hash === "#review-publication" && view)
       section.current?.scrollIntoView({ block: "start" });
@@ -87,12 +80,7 @@ export function WorkflowPublication({
     }
   }
   async function prepare(action: "approve" | "publish") {
-    const { preview } = await questionnaireRequest<{ preview: GatePreview }>(
-      basePath,
-      `${path}/${action}-preview`,
-      "POST",
-      {},
-    );
+    const { preview } = await release.preview(action);
     setPreview({
       action,
       preview,
@@ -101,7 +89,7 @@ export function WorkflowPublication({
   }
   async function commit() {
     if (!preview) return;
-    await questionnaireRequest(basePath, `${path}/${preview.action}`, "POST", {
+    await release.confirm(preview.action, {
       confirmed: true,
       confirmationHash: preview.preview.confirmationHash,
       requestId: preview.requestId,
@@ -111,10 +99,7 @@ export function WorkflowPublication({
   }
   async function inspect(publication: PublishedPackage) {
     setPublished(
-      await questionnaireRequest<PublishedPackageRead>(
-        basePath,
-        `/workflows/${encodeURIComponent(detail.workflow.id)}/publications/${encodeURIComponent(publication.id)}/package?packageHash=${encodeURIComponent(publication.packageHash)}`,
-      ),
+      await release.inspect(publication.id, publication.packageHash),
     );
   }
   const currentPublished = view?.publications.some(

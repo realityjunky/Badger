@@ -8,7 +8,7 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 
 | Package | Version | Export paths |
 | --- | --- | --- |
-| [@realityjunky/badger](../packages/kernel/package.json) | 0.1.2 | `.`, `./engine`, `./workflow-runtime`, `./operations`, `./runtime-contract`, `./skill-runtime`, `./workflow-names`, `./prompts`, `./cli` |
+| [@realityjunky/badger](../packages/kernel/package.json) | 0.1.2 | `.`, `./engine`, `./workflow-runtime`, `./telemetry`, `./operations`, `./runtime-contract`, `./skill-runtime`, `./workflow-names`, `./prompts`, `./cli` |
 | [@realityjunky/badger-hosts](../packages/hosts/package.json) | 0.0.0 | `.`, `./configuration` |
 | [@realityjunky/badger-server](../packages/server/package.json) | 0.0.0 | `.`, `./testing` |
 | [@realityjunky/badger-mcp](../packages/mcp/package.json) | 0.0.0 | `.` |
@@ -90,6 +90,12 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 - [`packages/kernel/src/workflow-runtime/types.ts`](../packages/kernel/src/workflow-runtime/types.ts) exposes `ManualWorkflowRunLocation`, `RecoverWorkflowRunOptions`, `ResumeWorkflowRunOptions`, `StandaloneWorkflowRunLocation`, `StartWorkflowRunOptions`, `Submission`, `WorkflowCompletionPlan`, `WorkflowContinuation`, `WorkflowDecisionSubmission`, `WorkflowExecutionIdentity`, `WorkflowGateAnswer`, `WorkflowMachineSubmission`, `WorkflowPendingAction`, `WorkflowReceiptOutput`, `WorkflowReceiptRequirement`, `WorkflowRunLocation`, `WorkflowRunRegistry`, `WorkflowRunRegistryEntry`, `WorkflowRunReport`, `WorkflowRunTarget`, `WorkflowRuntime`, `WorkflowRuntimeOptions`, `WorkflowStartRequirements`, `WorkflowStateProjection`, `WorkflowStateProjectionStatus`, `WorkflowSubmission`.
 - [`packages/kernel/src/workflow-runtime/wire.ts`](../packages/kernel/src/workflow-runtime/wire.ts) exposes `WorkflowRuntimeCapability`, `WorkflowRuntimeReportContract`.
 
+## `@realityjunky/badger/telemetry`
+
+[Entry point](../packages/kernel/src/telemetry.ts) · 3 named types
+
+- [`packages/kernel/src/telemetry.ts`](../packages/kernel/src/telemetry.ts) exposes `Observation`, `Signal`, `TelemetryAdapter`.
+
 ## `@realityjunky/badger/operations`
 
 [Entry point](../packages/kernel/src/operations.ts) · 9 named types
@@ -168,6 +174,7 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 
 The browser uses these local names for HTTP records and supporting types. Inline response shapes remain with their handlers.
 
+- [`api/client.ts`](../packages/web/src/api/client.ts) has no named type exports.
 - [`api/dossier.ts`](../packages/web/src/api/dossier.ts) exposes `DossierComposition`, `DossierPreview`, `DossierSemantics`, `DossierSnapshot`, `DossierVersion`, `DossierView`.
 - [`api/drafting-jobs.ts`](../packages/web/src/api/drafting-jobs.ts) exposes `AnyDraftingJob`, `AuthoringDraftingJob`, `DraftingDecisionPreview`, `DraftingJob`, `DraftingKind`, `DraftingResult`, `DraftingReview`, `ImportedQuestion`, `PlanDraftingJob`.
 - [`api/evaluations.ts`](../packages/web/src/api/evaluations.ts) exposes `EvaluationReport`, `EvaluationsView`.

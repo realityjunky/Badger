@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { parseRun, type Run } from "../src/api/runs.js";
+import { conflictingReports } from "../../kernel/test/fixtures/conformance.js";
 import {
   frozenReport,
   reportNames,
@@ -32,6 +33,8 @@ it.each(reportNames)(
     expect(parseRun(run)).toStrictEqual(run);
     const versioned = { ...run, runtimeContract: workflowRuntimeContractOffer };
     expect(parseRun(versioned)).toStrictEqual(versioned);
+    for (const conflict of conflictingReports(report))
+      expect(() => parseRun({ ...versioned, ...conflict })).toThrow();
     expect(() =>
       parseRun({
         ...versioned,

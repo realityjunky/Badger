@@ -23,135 +23,11 @@ import { hashDirectory, sha256 } from "../src/util.js";
 import { generatePackage } from "../src/factory/generate.js";
 import { certifyWorkflowExecution } from "../src/eval/workflow-execution.js";
 
-const machine = (id: string, file = false): NodeTemplate => ({
-  id,
-  label: id,
-  kind: "action",
-  responsibility: id,
-  operations: [],
-  guardrails: [],
-  implementation: { skill: "phase-test", scope: "main", operation: "default" },
-  outputSchemas: file ? [id] : [],
-});
-function gate(id: string, scope: string[], next: string): NodeTemplate {
-  return {
-    ...machine(id),
-    kind: "decision",
-    decision: {
-      id,
-      question: "Proceed?",
-      choices: [
-        { id: "yes", label: "Proceed", to: next },
-        { id: "stop", label: "Finish", to: null },
-      ],
-      scope: {
-        artifacts: scope.map((key) => ({ id: key + ".data", required: true })),
-      },
-    },
-  };
-}
-function definition(): WorkflowInput {
-  const nodes = [
-    machine("dispatch"),
-    machine("draft", true),
-    gate("review", ["draft"], "seal"),
-    machine("seal", true),
-    machine("admit", true),
-    machine("combine", true),
-    gate("accept", ["admit", "combine"], "prepare"),
-    machine("prepare", true),
-    gate("authorize", ["prepare"], "produce"),
-    {
-      ...machine("produce"),
-      approvalRequirements: [
-        {
-          decisionId: "authorize",
-          choiceId: "yes",
-          artifacts: ["prepare.data"],
-        },
-      ],
-    },
-  ];
-  const edges: [string, string | null, string?][] = [
-    ["dispatch", "draft", "fresh"],
-    ["dispatch", "admit", "reuse"],
-    ["draft", "review"],
-    ["review", "seal"],
-    ["review", null],
-    ["seal", "prepare"],
-    ["admit", "combine"],
-    ["combine", "accept"],
-    ["accept", "prepare"],
-    ["accept", null],
-    ["prepare", "authorize"],
-    ["authorize", "produce"],
-    ["authorize", null],
-    ["produce", null],
-  ];
-  return {
-    kind: "workflow-kernel",
-    name: "test-phases",
-    goal: "Create a reviewed deliverable",
-    customNodes: nodes,
-    outputSchemas: nodes
-      .filter((item) => item.outputSchemas.length)
-      .map(({ id }) => ({
-        id,
-        description: id,
-        artifacts: [
-          {
-            id: "data",
-            kind: "file",
-            required: true,
-            paths: [`files/${id}.json`],
-            lifetime: "run",
-            validations: ["artifact-exists"],
-          },
-        ],
-        evidence: [],
-      })),
-    routing: {
-      fields: [{ id: "phase-entry", values: ["fresh", "reuse"] }],
-      transitions: edges.map(([from, to, entry]) => ({
-        from,
-        to,
-        condition: "success",
-        ...(entry ? { when: { field: "phase-entry", equals: entry } } : {}),
-      })),
-    },
-    phaseHandoffs: {
-      version: 1,
-      dispatch: "dispatch",
-      fresh: { id: "fresh", firstNode: "draft" },
-      phases: [{ id: "authoring", nodes: ["draft", "review", "seal"] }],
-      boundaries: [
-        {
-          id: "reviewed",
-          node: "seal",
-          artifact: "seal.data",
-          requiredDecisions: [{ decisionId: "review", choiceId: "yes" }],
-        },
-      ],
-      terminals: [{ node: "authorize", choiceId: "stop" }],
-      intake: {
-        id: "reuse",
-        boundary: "reviewed",
-        firstNode: "admit",
-        artifact: "admit.data",
-        maxSources: 2,
-        maxBytes: 4096,
-        reconcile: "combine",
-        review: "accept",
-        accept: "yes",
-        prepare: "prepare",
-        authorize: "authorize",
-        proceed: "yes",
-        destination: "produce",
-        forbiddenReturns: ["draft"],
-      },
-    },
-  };
-}
+import { phaseDefinition as definition } from "./fixtures/phase-contract.js";
+import {
+  clearWorkflowTransitionFaultForTests,
+  setWorkflowTransitionFaultForTests,
+} from "../src/workflow-runtime/transition-journal.js";
 
 it("preflights the frozen phase protocol and checks its hash and guidance", () => {
   const { protocol: workflow } = normalizeWorkflow(definition());
@@ -391,6 +267,7 @@ const root = (id: string) => path.join(projectRoot, ".badger", "runs", id);
 async function step(current: WorkflowContinuation, choiceId = "yes") {
   const node = current.currentNode!;
   const context = {
+    runId: current.runId,
     actionId: current.pendingAction!.id,
     revision: current.revision,
     nodeId: node,
@@ -406,6 +283,23 @@ async function step(current: WorkflowContinuation, choiceId = "yes") {
       reviewer: { subject: "operator", authorities: ["operator"] },
       scope: current.pendingAction!.scope,
     });
+  const evidence: Record<string, unknown> = {};
+  if (node === "combine") {
+    const material = JSON.parse(
+      await fs.readFile(
+        path.join(root(current.runId), "files/admit.json"),
+        "utf8",
+      ),
+    );
+    const conflicts = material.reconciliation.conflicts;
+    if (conflicts.length)
+      evidence.phaseDispositions = conflicts.map(
+        (item: { boundary: string; variants: string[] }) => ({
+          ...item,
+          disposition: "keep-distinct",
+        }),
+      );
+  }
   const artifacts: Record<string, string> = {};
   if (["draft", "seal", "combine", "prepare"].includes(node)) {
     const relative = `files/${node}.json`;
@@ -422,12 +316,13 @@ async function step(current: WorkflowContinuation, choiceId = "yes") {
     ...context,
     status: "succeeded",
     summary: node,
+    ...(Object.keys(evidence).length ? { evidence } : {}),
     ...(Object.keys(artifacts).length ? { artifacts } : {}),
   });
 }
-async function source(id: string) {
+async function source(id: string, input = definition()) {
   let current = await runtime.start({
-    protocol: normalizeWorkflow(definition()).protocol,
+    protocol: normalizeWorkflow(input).protocol,
     location: location(id),
   });
   for (const expected of [
@@ -445,6 +340,231 @@ async function source(id: string) {
   }
   expect(current.disposition).toBe("done");
 }
+it("requires a review before every route to a boundary", () => {
+  const input = definition();
+  input.routing!.transitions.push({
+    from: "draft",
+    to: "seal",
+    condition: "success",
+  });
+  expect(() => normalizeWorkflow(input)).toThrow();
+});
+it("continues only with a fresh authorization at the source boundary", async () => {
+  let current = await runtime.start({
+    protocol: normalizeWorkflow(definition()).protocol,
+    location: location("continued"),
+  });
+  for (const expected of [
+    "dispatch",
+    "draft",
+    "review",
+    "seal",
+    "prepare",
+    "authorize",
+    "produce",
+  ]) {
+    expect(current.currentNode).toBe(expected);
+    current = await step(current);
+  }
+  expect(current.disposition).toBe("done");
+  expect(current.decisionReceipts.map((entry) => entry.decisionId)).toEqual([
+    "review",
+    "authorize",
+  ]);
+  await expect(
+    previewPhaseHandoff(
+      {
+        protocol: normalizeWorkflow(definition()).protocol,
+        location: location("next"),
+        sources: ["continued"],
+      },
+      host,
+    ),
+  ).rejects.toThrow(/terminal/);
+});
+it("rejects absent, repeated, excessive, foreign and revoked selections", async () => {
+  const request = {
+    protocol: normalizeWorkflow(definition()).protocol,
+    location: location("receiver"),
+    sources: ["one", "two"],
+  };
+  for (const sources of [
+    [],
+    ["one", "two", "three"],
+    ["one", "one"],
+    ["receiver"],
+    ["../one"],
+  ])
+    await expect(
+      previewPhaseHandoff({ ...request, sources }, host),
+    ).rejects.toThrow();
+  await source("one");
+  await source("two");
+  await expect(
+    previewPhaseHandoff(request, {
+      attest: async (runId, report) => ({
+        ...(await host.attest(runId, report)),
+        workflowId: runId,
+      }),
+    }),
+  ).rejects.toThrow(/incompatible/);
+  await expect(
+    previewPhaseHandoff(request, {
+      attest: async (runId, report) => ({
+        ...(await host.attest(runId, report)),
+        registrationId: "same",
+      }),
+    }),
+  ).rejects.toThrow(/duplicate/);
+  await expect(
+    previewPhaseHandoff(request, {
+      attest: async () => {
+        throw Error("revoked");
+      },
+    }),
+  ).rejects.toThrow(/revoked/);
+  const preview = await previewPhaseHandoff(request, host);
+  expect(preview.reconciliation.conflicts.map((item) => item.boundary)).toEqual(
+    ["reviewed"],
+  );
+  expect(JSON.stringify(preview)).not.toContain("example");
+  const directory = path.join(root("one"), ".badger", "phase-seals");
+  const entries = await fs.readdir(directory);
+  expect(entries).toHaveLength(1);
+  await fs.writeFile(path.join(directory, entries[0]), "{}");
+  await expect(previewPhaseHandoff(request, host)).rejects.toThrow(/drift/);
+});
+it("fences retries, interrupted admission and local candidate changes", async () => {
+  await source("before");
+  const request = {
+    protocol: normalizeWorkflow(definition()).protocol,
+    location: location("after"),
+    sources: ["before"],
+  };
+  const sourceHash = await hashDirectory(root("before"));
+  const preview = await previewPhaseHandoff(request, host);
+  const handoff = {
+    previewHash: preview.previewHash,
+    sources: request.sources,
+    requestId: "start",
+  };
+  const started = await runtime.start({ ...request, handoff });
+  expect(await runtime.start({ ...request, handoff })).toEqual(started);
+  await expect(
+    runtime.start({
+      ...request,
+      handoff: { ...handoff, previewHash: "0".repeat(64) },
+    }),
+  ).rejects.toThrow(/conflict/i);
+  const admission = await step(started);
+  const targetFile = path.join(root("after"), "files", "admit.json");
+  await fs.mkdir(path.dirname(targetFile), { recursive: true });
+  await fs.writeFile(targetFile, "{}");
+  await expect(step(admission)).rejects.toThrow(/conflict/);
+  expect(
+    (await runtime.inspect(request.location))?.artifactVersions,
+  ).toHaveLength(0);
+  await fs.unlink(targetFile);
+  const accepted = await step(admission);
+  expect(accepted.artifactVersions).toHaveLength(1);
+  expect(accepted.artifactVersions[0].producer).toMatchObject({
+    runId: "after",
+    nodeId: "admit",
+    attemptId: admission.attemptId,
+    actionId: admission.pendingAction!.id,
+    revision: admission.revision,
+  });
+  expect(await hashDirectory(root("before"))).toBe(sourceHash);
+  await fs.rename(root("before"), root("unavailable"));
+  expect((await runtime.start({ ...request, handoff })).revision).toBe(
+    accepted.revision,
+  );
+  const reviewed = await step(await step(accepted));
+  expect(reviewed.currentNode).toBe("prepare");
+  await fs.writeFile(path.join(root("after"), "files", "combine.json"), "{}");
+  const changed = await step(reviewed).catch(() => null);
+  expect(changed?.currentNode).not.toBe("authorize");
+  expect(
+    (await runtime.inspect(request.location))?.decisionReceipts.some(
+      (receipt) => receipt.decisionId === "authorize",
+    ),
+  ).toBe(false);
+});
+it.each([
+  "journal-prepared",
+  "commit-evidence-written",
+  "journal-clearance",
+] as const)(
+  "recovers the single admitted producer after %s",
+  async (phase) => {
+    const input = definition();
+    input.capabilities = {
+      version: 3,
+      features: [
+        "conditional-routing",
+        "revisioned-attempts",
+        "versioned-artifacts",
+        "decision-nodes",
+        "verified-phase-handoffs",
+      ],
+      durability: {
+        version: 1,
+        capabilities: ["revision-fences", "transition-journal"],
+        bounds: {
+          runStateBytes: 262144,
+          pendingActionBytes: 262144,
+          trajectoryBytes: 8388608,
+          artifactsBytes: 1048576,
+          claimBytes: 16384,
+          transitionJournalBytes: 1048576,
+        },
+        schemaVersions: {
+          runState: 1,
+          pendingAction: 1,
+          trajectory: 1,
+          artifacts: 1,
+          revisionClaim: 1,
+          transitionJournal: 1,
+        },
+        findingCatalogVersion: 1,
+      },
+    };
+    await source("original", input);
+    const request = {
+      protocol: normalizeWorkflow(input).protocol,
+      location: location("recover-admission"),
+      sources: ["original"],
+    };
+    const preview = await previewPhaseHandoff(request, host);
+    const handoff = {
+      sources: request.sources,
+      previewHash: preview.previewHash,
+    };
+    const pending = await step(await runtime.start({ ...request, handoff }));
+    expect(pending.currentNode).toBe("admit");
+    try {
+      setWorkflowTransitionFaultForTests({ phase });
+      await expect(step(pending)).rejects.toThrow(
+        "deterministic workflow transition fault",
+      );
+    } finally {
+      clearWorkflowTransitionFaultForTests();
+    }
+    await fs.rename(root("original"), root("offline"));
+    const recovered = await runtime.recover(request.location);
+    expect(recovered.currentNode).toBe("combine");
+    expect(recovered.artifactVersions).toHaveLength(1);
+    expect(recovered.artifactVersions[0].producer).toMatchObject({
+      nodeId: "admit",
+      runId: "recover-admission",
+      attemptId: pending.attemptId,
+      actionId: pending.pendingAction!.id,
+    });
+    expect(await runtime.recover(request.location)).toEqual(recovered);
+    expect(recovered.decisionReceipts).toEqual([]);
+  },
+  30000,
+);
 it("rejects bypasses and missing local scopes at compilation", () => {
   const input = definition();
   input.routing!.transitions.push({
@@ -489,6 +609,21 @@ it("admits two completed Runs in stable order without transferring permission", 
   expect(current.currentNode).toBe("admit");
   current = await step(current);
   expect(current.currentNode, JSON.stringify(current.blockers)).toBe("combine");
+  await expect(
+    runtime.submit(request.location, {
+      actionId: current.pendingAction!.id,
+      nodeId: "combine",
+      revision: current.revision,
+      attemptId: current.attemptId!,
+      cycleId: current.cycleId,
+      execution: current.execution,
+      status: "succeeded",
+      summary: "omit conflicts",
+    }),
+  ).rejects.toThrow(/Unresolved Phase reconciliation/);
+  expect((await runtime.inspect(request.location))?.revision).toBe(
+    current.revision,
+  );
   expect(current.decisionReceipts).toEqual([]);
   expect(current.artifactVersions[0].producer.runId).toBe("target");
   const lineage = runProvenance(

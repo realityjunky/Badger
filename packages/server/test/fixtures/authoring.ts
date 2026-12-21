@@ -41,7 +41,7 @@ Use automatic handling for a deterministic retry without inventing choices.
 ### Stop Conditions
 A stop condition retains missing evidence and the required repair.
 ### Manual Handoffs
-A manual handoff returns unresolved domain work to the person responsible. The declared route default follows the report Node. No runtime choices or extra routes are declared.`;
+A manual handoff returns unresolved domain work to the person responsible. ${decisionGuidance.includes("Route: reuse") ? "Follow the selected entry. Finish closes this Run. Continue requires fresh local authorization." : "The declared route default follows the report Node. No runtime choices or extra routes are declared."}`;
   const recovery = `# Recovery
 ## State First
 WorkflowRuntime remains the recovery authority. In a fresh process read persisted state and the current Node before remembering earlier work.

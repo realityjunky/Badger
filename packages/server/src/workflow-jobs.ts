@@ -158,9 +158,10 @@ async function setSourceStatus(
   );
 }
 
+import { observe } from "@realityjunky/badger/telemetry";
 export async function claimWorkflowJob(options: Options) {
   const { database, dependencies: deps, workerId } = options;
-  return database.transaction(async (tx) => {
+  const result = await database.transaction(async (tx) => {
     const now = deps.clock.now();
     const candidate = (
       await tx.query<{ id: string }>(
@@ -222,6 +223,21 @@ export async function claimWorkflowJob(options: Options) {
     );
     return claimed;
   });
+  if (result)
+    observe({
+      area: "worker",
+      operation: result.kind,
+      job: result.id,
+      attempt: result.contract.attempt,
+      ageMs: deps.clock.now().getTime() - Date.parse(result.requestedAt),
+      outcome:
+        result.status === "failed"
+          ? "expired"
+          : result.contract.attempt > 1
+            ? "retry"
+            : "attempt",
+    });
+  return result;
 }
 
 export async function renewWorkflowJob(
@@ -263,8 +279,22 @@ export async function acceptWorkflowJob(
   ) => Promise<WorkflowJob>,
 ): Promise<WorkflowJob> {
   const { database, dependencies: deps, workerId } = options;
+  let committed = false;
+  const signal = {
+    area:
+      job.kind === "evaluate"
+        ? ("evaluation" as const)
+        : job.kind === "generate"
+          ? ("build" as const)
+          : ("worker" as const),
+    operation: job.kind,
+    job: job.id,
+    attempt: job.contract.attempt,
+    request: job.requestId ?? undefined,
+    workflow: job.workflowVersionId,
+  };
   try {
-    return await recordTransaction(database, deps, async (tx) => {
+    const result = await recordTransaction(database, deps, async (tx) => {
       await tx.query(
         "select id from workflow_versions where id=$1 for no key update",
         [job.workflowVersionId],
@@ -312,13 +342,31 @@ export async function acceptWorkflowJob(
           )
         ).rows[0];
         if (!row) throw new LostLease();
+        committed = true;
         const completed = toJob(row);
         await jobActivity(tx, deps, completed.contract, workerId, row.error);
         return completed;
       };
       return accept(tx, finish, historical);
     });
+    observe({
+      ...signal,
+      outcome: !committed
+        ? "stale"
+        : result.status === "succeeded"
+          ? "accepted"
+          : result.status === "queued"
+            ? "retry"
+            : "failed",
+      durationMs:
+        Date.parse(result.finishedAt ?? "") - Date.parse(job.startedAt ?? ""),
+    });
+    return result;
   } catch (error) {
+    observe({
+      ...signal,
+      outcome: error instanceof LostLease ? "stale" : "failed",
+    });
     if (!(error instanceof LostLease)) throw error;
     return toJob(await readRow(database, job.id));
   }

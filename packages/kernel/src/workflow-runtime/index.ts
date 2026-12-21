@@ -3,7 +3,9 @@ import { canonicalHash as phaseHash } from "../util.js";
 import {
   collectPhaseInputs,
   materializeAdmission,
+  sealPhaseOutputs,
   checkImportedReview,
+  checkPhaseReconciliation,
   type PhasePreviewRequest,
   type PhaseHost,
 } from "./phase-admission.js";
@@ -7311,17 +7313,18 @@ export function createWorkflowRuntime(
           options.externalRoots,
         );
         const phases = options.protocol.phaseHandoffs;
-        let phaseStart = phases
-          ? {
-              entryPointId: phases.fresh.id,
-              sources: [] as string[],
-              previewHash: phaseHash({
-                runId: resolved.runId,
-                protocolHash: compiled.identity.protocolHash,
-                entry: phases.fresh.id,
-              }),
-            }
-          : undefined;
+        let phaseStart: import("../engine/types.js").WorkflowRuntimeState["phaseStart"] =
+          phases
+            ? {
+                entryPointId: phases.fresh.id,
+                sources: [] as string[],
+                previewHash: phaseHash({
+                  runId: resolved.runId,
+                  protocolHash: compiled.identity.protocolHash,
+                  entry: phases.fresh.id,
+                }),
+              }
+            : undefined;
         if (options.handoff !== undefined) {
           if (
             !phases ||
@@ -7330,6 +7333,28 @@ export function createWorkflowRuntime(
           )
             throw new Error("This workflow has no connected handoff entry");
           const sources = [...options.handoff.sources].sort();
+          const requestId = options.handoff.requestId ?? options.location.runId;
+          if (!/^[a-zA-Z0-9._-]{1,200}$/u.test(requestId))
+            throw Error("Invalid handoff request ID");
+          const requestHash = phaseHash({
+            requestId,
+            sources,
+            previewHash: options.handoff.previewHash,
+            execution: compiled.identity,
+            externalRoots: externalRoots ?? {},
+          });
+          if (phaseHost && (await inspectWorkflowRun(options.location))) {
+            const existing = await verifyStoredRun(resolved.location);
+            if (
+              existing.state.workflowRuntime?.phaseStart?.requestHash !==
+              requestHash
+            )
+              throw Error("Conflicting handoff start");
+            return continuationFromVerifiedRun(
+              existing,
+              resolved.location.runRoot,
+            );
+          }
           const { preview } = await phaseInputs(
             {
               protocol: options.protocol,
@@ -7344,6 +7369,7 @@ export function createWorkflowRuntime(
             throw new Error("Handoff preview changed");
           phaseStart = {
             entryPointId: phases.intake.id,
+            requestHash,
             sources,
             previewHash: preview.previewHash,
           };
@@ -7571,6 +7597,12 @@ export function createWorkflowRuntime(
               if (!selection) throw new Error("Missing phase selection");
               const { intake } = phases;
               if (
+                !isDecisionSubmission(submission) &&
+                (submission.evidence?.phaseSeals !== undefined ||
+                  submission.evidence?.phaseAdmission !== undefined)
+              )
+                throw Error("Phase evidence belongs to the runtime");
+              if (
                 prepared.node === phases.dispatch &&
                 !isDecisionSubmission(submission)
               ) {
@@ -7615,6 +7647,18 @@ export function createWorkflowRuntime(
                   submission,
                 );
               }
+              if (
+                selection.entryPointId === intake.id &&
+                prepared.node === intake.reconcile &&
+                !isDecisionSubmission(submission) &&
+                submission.status === "succeeded"
+              )
+                await checkPhaseReconciliation(
+                  location.runRoot,
+                  protocol,
+                  state,
+                  submission,
+                );
               if (
                 selection.entryPointId === intake.id &&
                 [intake.prepare, intake.authorize, intake.destination].includes(
@@ -7669,6 +7713,22 @@ export function createWorkflowRuntime(
             );
             if (finalizationBlockers.length > 0) {
               return blockedContinuation(prepared, finalizationBlockers);
+            }
+            if (
+              phases &&
+              !isDecisionSubmission(submission) &&
+              submission.status === "succeeded" &&
+              phases.boundaries.some(
+                (boundary) => boundary.node === prepared.node,
+              )
+            ) {
+              submission = await sealPhaseOutputs(
+                location.runRoot,
+                protocol,
+                prepared.verified.state,
+                artifact.mutation?.versions ?? [],
+                submission,
+              );
             }
             const repairFailure = repairFailureForSubmission(
               prepared,

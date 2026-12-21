@@ -315,6 +315,10 @@ ${routes || "- **default**: the runtime validates the active Node route before s
 
 ### Verified Phase entries
 
+${phases.boundaries.map((boundary) => "- " + boundary.id + " · " + boundary.node + " seals " + boundary.artifact + " after " + boundary.requiredDecisions.map((rule) => rule.decisionId + " = " + rule.choiceId).join(", ")).join("\n")}
+
+Finish at an eligible outcome to make a source available. Continue only with fresh local authority. Review every difference in preview.reconciliation before using the local candidate. Supply handoff.requestId for an exact retry on the same receiving Run. Never change the sources or preview while retrying. Check every entry with missing, singular, multiple, repeated and excessive selections.
+
 Choose ${phases.fresh.id} for new work. For ${phases.intake.id}, pass 1–${phases.intake.maxSources} completed local Run IDs as handoffSources to status, along with the empty external roots and Run mode. Confirm the exact preview before supplying handoff.sources and handoff.previewHash to start. Never copy a Run or submit a routing override for ${phases.dispatch}. Submit its success, then let the runtime perform ${phases.intake.firstNode} without caller files. Review ${phases.intake.reconcile} at ${phases.intake.review}. Only ${phases.intake.authorize} can authorize ${phases.intake.destination}. After interruption inspect the same Run and retry its pending action.`
       : ""
   }
@@ -1072,7 +1076,11 @@ async function writeScaffold(options: {
   );
   await atomicWrite(
     path.join(root, "scripts", "workflow-runtime.mjs"),
-    await runtimeAsset("workflow-runtime.mjs"),
+    await runtimeAsset(
+      proposal.workflow.schemaVersion === 2
+        ? "workflow-phase-runtime.mjs"
+        : "workflow-runtime.mjs",
+    ),
   );
   await atomicWrite(
     path.join(root, "scripts", "workflow-state.mjs"),

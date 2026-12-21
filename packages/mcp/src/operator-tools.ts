@@ -55,6 +55,7 @@ import {
 import { tool } from "./tools.js";
 interface Binding extends PublishedIdentity {
   format: "badger-run-binding-v1";
+  startHash?: string;
   deploymentUrl: string;
   personId: string;
   agentHost: string;
@@ -74,6 +75,7 @@ interface Queue {
 const BINDING = ".badger/mcp-binding.json",
   QUEUE = ".badger/mcp-queue.json",
   RECOVERY_QUEUE = ".badger/mcp-recovery.json";
+import { observe } from "@realityjunky/badger/telemetry";
 const runtime = createWorkflowRuntime();
 const label = "Badger MCP Run";
 const RECENT_ACCESS_MILLISECONDS = 30_000;
@@ -161,6 +163,7 @@ export class LocalRuns {
     { projectRoot: string; runId: string }
   >();
   private readonly pending = new Map<string, Promise<void>>();
+  private readonly followUp = new Set<string>();
   private readonly queueTasks = new Map<string, Promise<unknown>>();
   private readonly gateDeliveries = new Map<
     string,
@@ -385,20 +388,42 @@ export class LocalRuns {
         : {}),
       report,
     };
-    await write(root, QUEUE, queue);
+    if (!previous || canonicalHash(previous) !== canonicalHash(queue))
+      await write(root, QUEUE, queue);
     return queue;
   }
   schedule(args: { projectRoot: string; runId: string }, force = false) {
     if (this.closed || Date.now() < this.limitedUntil) return;
     const key = path.join(args.projectRoot, runRelative(args.runId));
     if (!force && (this.retries.get(key)?.at ?? 0) > Date.now()) return;
-    if (this.pending.has(key)) return;
+    if (this.pending.has(key)) {
+      if (force) this.followUp.add(key);
+      return;
+    }
+    const start = performance.now();
+    const signal = {
+      area: "report" as const,
+      run: args.runId,
+      depth: this.pending.size + 1,
+      attempt: (this.retries.get(key)?.count ?? 0) + 1,
+    };
+    observe({ ...signal, outcome: "attempt" });
     const work = this.flush(args)
       .then(() => {
+        observe({
+          ...signal,
+          outcome: "returned",
+          durationMs: performance.now() - start,
+        });
         this.errors.delete(key);
         this.retries.delete(key);
       })
       .catch((error: unknown) => {
+        observe({
+          ...signal,
+          outcome: "retry",
+          durationMs: performance.now() - start,
+        });
         const count = (this.retries.get(key)?.count ?? 0) + 1;
         this.retries.set(key, {
           count,
@@ -414,7 +439,10 @@ export class LocalRuns {
           error instanceof Error ? error.message : "Run reporting failed",
         );
       })
-      .finally(() => this.pending.delete(key));
+      .finally(() => {
+        this.pending.delete(key);
+        if (this.followUp.delete(key)) this.schedule(args);
+      });
     this.pending.set(key, work);
   }
   private async flush(args: { projectRoot: string; runId: string }) {
@@ -465,6 +493,13 @@ export class LocalRuns {
       }
     }
     let queue = await this.reconcile(args);
+    observe({
+      area: "report",
+      outcome: "pending",
+      run: args.runId,
+      execution: queue.report.continuation.execution.protocolHash,
+      lag: queue.report.lastSequence - queue.lastAcknowledged,
+    });
     let reportHash = canonicalHash({
       projection: queue.report.projection,
       continuation: queue.report.continuation,
@@ -879,7 +914,8 @@ export function operatorTools(
             "Choose a registered source of this publication and Run mode",
           );
         await runs.authorize(source, false);
-        const { run } = await api.request<{
+        const { run, proofHash } = await api.request<{
+          proofHash: string;
           run: {
             id: string;
             personId: string;
@@ -892,10 +928,16 @@ export function operatorTools(
             lastSequence: number;
             needsRecovery: boolean;
             integrityFindings: unknown[];
+            projection: WorkflowRunReport["projection"];
+            execution: WorkflowContinuation["execution"];
             continuation: WorkflowContinuation;
           };
-        }>(operationPath(runRoutes.binding, { runId: source.registrationId }));
+        }>(
+          operationPath(runRoutes.binding, { runId: source.registrationId }) +
+            "?phaseSource=1",
+        );
         if (
+          !/^[a-f0-9]{64}$/u.test(proofHash) ||
           run.id !== source.registrationId ||
           run.personId !== source.personId ||
           run.agentHost !== agentHost ||
@@ -907,6 +949,9 @@ export function operatorTools(
           run.needsRecovery !== false ||
           run.integrityFindings.length ||
           run.lastSequence !== report.lastSequence ||
+          canonicalHash(run.execution) !==
+            canonicalHash(report.continuation.execution) ||
+          canonicalHash(run.projection) !== canonicalHash(report.projection) ||
           run.continuation?.disposition !== "done" ||
           run.continuation.snapshotCompacted ||
           report.continuation.snapshotCompacted ||
@@ -917,6 +962,7 @@ export function operatorTools(
           );
         return {
           registrationId: run.id,
+          proofHash,
           workflowId: run.workflowId,
           publicationId: run.publicationId,
           publishedHash: run.packageHash,
@@ -1022,7 +1068,17 @@ export function operatorTools(
         args,
         args.projectRoot,
       );
+      const startHash = args.handoff
+        ? canonicalHash({
+            ...args,
+            handoff: {
+              ...args.handoff,
+              sources: [...args.handoff.sources].sort(),
+            },
+          })
+        : undefined;
       const binding: Binding = {
+        ...(startHash ? { startHash } : {}),
         format: "badger-run-binding-v1",
         deploymentUrl: api.url,
         personId: access.personId,
@@ -1042,6 +1098,23 @@ export function operatorTools(
         args.projectRoot,
         intent(args.runId),
       );
+      if (
+        existing &&
+        startHash &&
+        existing.startHash === startHash &&
+        existing.personId === access.personId &&
+        existing.deploymentUrl === api.url &&
+        existing.agentHost === agentHost
+      ) {
+        const current = await runtime.inspect(target(args));
+        if (current) {
+          const bound = await runs.binding(args);
+          if (bound.binding.registrationId !== existing.registrationId)
+            throw Error("Conflicting handoff binding");
+          runs.schedule(args, true);
+          return result(bound.binding, current, args);
+        }
+      }
       if (existing)
         throw new Error(
           "This Run already has a start intent; use status or choose a new Run ID",

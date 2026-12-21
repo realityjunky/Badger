@@ -70,7 +70,10 @@ export async function startPlanningService(initialTime?: string) {
   });
 }
 
-export async function planningFixture(service: TestService) {
+export async function planningFixture(
+  service: TestService,
+  nodeIds: readonly string[] = ["report"],
+) {
   const call = planningRequest(service);
   const { group } = await call(
     "/groups",
@@ -186,7 +189,7 @@ export async function planningFixture(service: TestService) {
     factIds: [record.id],
   };
   const semantics = {
-    nodes: [{ id: "report", order: 0, responsibility: topic }],
+    nodes: nodeIds.map((id, order) => ({ id, order, responsibility: topic })),
     topics: Object.fromEntries(
       handoff.readiness
         .filter((r: { topic: string }) => r.topic !== "scope")

@@ -1,4 +1,4 @@
-import { operationPath, runRoutes } from "@realityjunky/badger/operations";
+import { runClient } from "../api/client.js";
 import { canonicalHumanDecision } from "@realityjunky/badger/runtime-contract";
 import type { RunDecisionPreview } from "@realityjunky/badger/workflow-runtime";
 import {
@@ -15,7 +15,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { DecisionScalar } from "@realityjunky/badger";
 import type { WorkflowGateAnswer } from "@realityjunky/badger/workflow-runtime";
 import type { RunGate } from "../api/runs.js";
-import { questionnaireRequest } from "../api/questionnaire.js";
 import { StatusPill } from "../components/StatusPill.js";
 import { useI18n } from "../i18n/I18nContext.js";
 import { useInbox } from "../inbox/InboxContext.js";
@@ -32,11 +31,9 @@ export function useRunGate(basePath: string, runId: string) {
       if (loading) return;
       loading = true;
       try {
-        const result = await questionnaireRequest<{ gates: RunGate[] }>(
+        const result = await runClient.gates(
           basePath,
-          operationPath(runRoutes.gates, { runId }),
-          "GET",
-          undefined,
+          runId,
           controller.signal,
         );
         if (!controller.signal.aborted) {
@@ -108,9 +105,7 @@ export function RunGatePanel({
       ...(rationale.trim() ? { rationale } : {}),
     };
     try {
-      const { preview } = await questionnaireRequest<{
-        preview: RunDecisionPreview;
-      }>(basePath, operationPath(runRoutes.preview, route), "POST", answer);
+      const { preview } = await runClient.preview(basePath, route, answer);
       setReview({
         decision: preview.decision,
         answer,
@@ -128,17 +123,12 @@ export function RunGatePanel({
     setBusy(true);
     setFailure(null);
     try {
-      await questionnaireRequest(
-        basePath,
-        operationPath(runRoutes.answer, route),
-        "POST",
-        {
-          ...review.answer,
-          confirmed: true,
-          confirmationHash: review.confirmationHash,
-          requestId: review.requestId,
-        },
-      );
+      await runClient.answer(basePath, route, {
+        ...review.answer,
+        confirmed: true,
+        confirmationHash: review.confirmationHash,
+        requestId: review.requestId,
+      });
       setReview(null);
       onChanged();
       await inbox.refresh();

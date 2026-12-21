@@ -91,6 +91,7 @@ export function studyProvenance(records: StudyRecord[]) {
   }
   return provenanceIndex(facts);
 }
+import { observe } from "@realityjunky/badger/telemetry";
 export async function mirroredProvenance(
   tx: Queryable,
   row: {
@@ -107,12 +108,26 @@ export async function mirroredProvenance(
     where g.run_id=$1 and a.answer->'decision' is not null order by g.created_at desc,g.id desc limit 129`,
     [row.id],
   );
-  return runProvenance(row.projection, {
+  const view = runProvenance(row.projection, {
     execution: row.execution,
     runId: row.local_run_id,
     incomplete: incomplete || rows.length > 128,
     decisions: rows.slice(0, 128).map((entry) => entry.decision),
   });
+  const stale = view.records.filter((record) => record.freshness === "stale");
+  observe({
+    area: "evidence",
+    run: row.id,
+    execution: row.execution.protocolHash,
+    stale: stale.length,
+    evidence: stale[0]?.id,
+    outcome: stale.length
+      ? "stale"
+      : view.truncated || incomplete
+        ? "blocked"
+        : "returned",
+  });
+  return view;
 }
 
 type Item =

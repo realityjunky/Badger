@@ -2,6 +2,10 @@ import { httpMethods } from "@realityjunky/badger/operations";
 import { canonicalHash, type WorkflowRunReport } from "@realityjunky/badger";
 import {
   createWorkflowRuntime,
+  previewRunDecision,
+  validateHumanDecision,
+  PHASE_RUNTIME_BUILD_ID,
+  type HumanDecision,
   parseWorkflowRuntimeExecutionIdentity,
   transitionsFrom,
   workflowRuntimeExecutionMatches,
@@ -63,6 +67,103 @@ interface Row extends RunIntegrityRow {
   last_sequence: number;
   projection: WorkflowRunReport["projection"] | null;
   continuation: WorkflowRunReport["continuation"] | null;
+}
+async function phaseSourceProof(tx: Queryable, row: Row) {
+  const current = row.continuation;
+  if (
+    !current ||
+    current.execution.runtimeBuildId !== PHASE_RUNTIME_BUILD_ID ||
+    current.phaseEntry?.count !== 0 ||
+    current.disposition !== "done" ||
+    current.snapshotCompacted ||
+    !row.projection ||
+    needsRunRecovery(row) ||
+    row.integrity_findings.length ||
+    current.findings.length ||
+    !current.decisionReceipts.length ||
+    current.decisionReceipts.length > 128
+  )
+    throw new RequestError(
+      409,
+      "A complete registered Phase source is required",
+    );
+  const { snapshot } = await readPublishedPackage(
+    tx,
+    row.workflow_id,
+    row.publication_id,
+    row.package_hash,
+  );
+  const protocol = publishedProtocol(snapshot);
+  if (
+    !protocol.phaseHandoffs ||
+    protocol.phaseHandoffs.fresh.id !== current.phaseEntry.entryPointId
+  )
+    throw new RequestError(409, "Source entry is ineligible");
+  const answers = await tx.query<{
+    id: string;
+    actor_id: string;
+    context: WorkflowRunReport["continuation"];
+    answer: { decision?: HumanDecision };
+  }>(
+    "select g.id,g.context,a.actor_id,a.answer from run_gates g join run_gate_answers a on a.gate_id=g.id where g.run_id=$1 order by g.created_at desc,g.id desc limit 129",
+    [row.id],
+  );
+  if (answers.rows.length > 128)
+    throw new RequestError(409, "Too many historical attestations");
+  const proofs = [];
+  for (const receipt of current.decisionReceipts) {
+    const record = answers.rows.find(
+      (item) =>
+        item.context.pendingAction?.id === receipt.actionId &&
+        item.context.revision === receipt.revision,
+    );
+    const decision = record?.answer.decision;
+    if (
+      !record ||
+      !decision ||
+      decision.attestation.actorId !== record.actor_id ||
+      decision.attestation.targetId !== record.id ||
+      record.context.runId !== row.local_run_id ||
+      canonicalHash(record.context.execution) !== canonicalHash(row.execution)
+    )
+      throw new RequestError(409, "Missing Phase source attestation");
+    try {
+      const expected = previewRunDecision(
+        record.context,
+        record.id,
+        decision.answer,
+        {
+          ...decision.reviewer,
+          authorities: [...decision.reviewer.authorities],
+        },
+        decision.expiresAt,
+      );
+      validateHumanDecision(
+        decision,
+        expected.decision,
+        new Date(decision.attestation.acceptedAt),
+      );
+      if (
+        receipt.choiceId !== expected.submission.choiceId ||
+        receipt.decisionId !== expected.submission.decisionId ||
+        canonicalHash(receipt.scope ?? null) !==
+          canonicalHash(expected.submission.scope ?? null) ||
+        canonicalHash(receipt.reviewer) !==
+          canonicalHash(expected.submission.reviewer)
+      )
+        throw Error("Decision mismatch");
+    } catch {
+      throw new RequestError(409, "Invalid Phase source attestation");
+    }
+    proofs.push(decision.attestation.hash);
+  }
+  return canonicalHash({
+    registrationId: row.id,
+    publicationId: row.publication_id,
+    packageHash: row.package_hash,
+    continuation: current,
+    attestations: proofs.sort(),
+  });
 }
 const view = (r: Row) => ({
   id: r.id,
@@ -773,7 +874,10 @@ export async function handleRuns(input: AuthorizedRequest) {
         return error;
       }
     }
-    if (match[2] === "access") return { run: view(row) };
+    if (match[2] === "access")
+      return input.url.searchParams.get("phaseSource") === "1"
+        ? { run: view(row), proofHash: await phaseSourceProof(tx, row) }
+        : { run: view(row) };
     const after = input.url.searchParams.get("afterSequence") ?? "0";
     if (!/^\d+$/u.test(after) || !Number.isSafeInteger(Number(after)))
       throw new RequestError(

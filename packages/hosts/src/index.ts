@@ -634,7 +634,9 @@ export async function previewUninstall(
 }
 
 /** Re-read the entire reviewed target before the first persistent write. */
-export async function commitHostPlan(
+import { instrument } from "@realityjunky/badger/telemetry";
+export const commitHostPlan = instrument("host", "commit", commitPlan);
+async function commitPlan(
   plan: HostPlan,
   confirmation: { digest: string; confirmed: boolean },
 ): Promise<{

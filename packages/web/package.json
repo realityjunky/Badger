@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "catalog": "node generate-catalog.mjs",
+    "build": "node generate-catalog.mjs --check && tsc --noEmit && vite build",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

@@ -1,4 +1,4 @@
-import { apiUrl } from "../app/paths.js";
+import { ContractError, request } from "./client.js";
 import type { Group, InvitationDelivery } from "./organization.js";
 import type { ScriptEffects } from "./skills.js";
 import type { SourceStudy } from "./source-study.js";
@@ -226,21 +226,22 @@ export async function read<T>(
   signal?: AbortSignal,
 ): Promise<ReadResult<T>> {
   try {
-    const response = await fetch(apiUrl(basePath, path), {
-      credentials: "same-origin",
-      signal,
-    });
-    if (response.status === 403 || response.status === 401)
-      return { kind: "denied" };
-    if (response.status === 404) return { kind: "missing" };
-    if (!response.ok) return { kind: "failed" };
-    return { kind: "ok", value: (await response.json()) as T };
-  } catch {
-    return { kind: "failed" };
+    return {
+      kind: "ok",
+      value: await request<T>(basePath, path, "GET", undefined, signal),
+    };
+  } catch (error) {
+    const status = error instanceof ContractError ? error.status : 0;
+    return {
+      kind:
+        status === 403 || status === 401
+          ? "denied"
+          : status === 404
+            ? "missing"
+            : "failed",
+    };
   }
 }
-
-/** Conflicts carry the current revision, without retrying the person's write. */
 export async function write<T>(
   basePath: string,
   method: string,
@@ -248,31 +249,23 @@ export async function write<T>(
   body: unknown,
 ): Promise<WriteResult<T>> {
   try {
-    const response = await fetch(apiUrl(basePath, path), {
-      method,
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const value = await response.json();
-    if (response.ok) return { kind: "ok", value: value as T };
+    return {
+      kind: "ok",
+      value: await request<T>(basePath, path, method, body),
+    };
+  } catch (error) {
+    if (!(error instanceof ContractError))
+      return { kind: "failed", message: "" };
     return {
       kind:
-        response.status === 409
+        error.status === 409
           ? "conflict"
-          : response.status === 403 || response.status === 401
+          : error.status === 401 || error.status === 403
             ? "denied"
             : "failed",
-      message:
-        typeof value.error?.message === "string" ? value.error.message : "",
-      currentRevision:
-        value.label?.labelRevision ??
-        value.workflow?.revision ??
-        value.binding?.revision ??
-        value.record?.revision,
+      message: error.message,
+      currentRevision: error.currentRevision,
     };
-  } catch {
-    return { kind: "failed", message: "" };
   }
 }
 

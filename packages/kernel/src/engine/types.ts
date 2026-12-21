@@ -82,7 +82,12 @@ export interface WorkflowVisitState {
 }
 
 export interface WorkflowRuntimeState {
-  phaseStart?: { entryPointId: string; sources: string[]; previewHash: string };
+  phaseStart?: {
+    entryPointId: string;
+    sources: string[];
+    previewHash: string;
+    requestHash?: string;
+  };
   revision: number;
   nextVisitOrdinal: number;
   currentAttempt: WorkflowAttemptState | null;

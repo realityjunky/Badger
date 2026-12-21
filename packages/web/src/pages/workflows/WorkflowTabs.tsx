@@ -1,3 +1,4 @@
+import { stages, stageTab, stageOrder } from "./stages.js";
 import { Tabs, type TabsProps } from "antd";
 import { EllipsisOutlined } from "@ant-design/icons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -16,22 +17,7 @@ export function WorkflowTabs({
   const navigate = useNavigate();
   const requestedTab = selectedWorkflowTab(location);
   const mapped = items.some((item) => item.key === "mapping");
-  const parentTab =
-    mapped && ["source-study", "dossier"].includes(requestedTab)
-      ? "mapping"
-      : mapped &&
-          [
-            "plan",
-            "proposal",
-            "package",
-            "review-publication",
-            "plan-proposal",
-            "evaluation",
-          ].includes(requestedTab)
-        ? "release"
-        : requestedTab === "proposal"
-          ? "plan"
-          : requestedTab;
+  const parentTab = stageTab(requestedTab, mapped);
   const panels = [...items, linkedPanel];
   const activeTab =
     panels.find((item) => item.key === parentTab)?.key ?? items[0]?.key;
@@ -87,7 +73,16 @@ export function WorkflowTabs({
             trigger: "click",
             icon: <EllipsisOutlined aria-label={t("workflow.moreTabs")} />,
           }}
-          items={items.map((item) => ({ ...item, children: null }))}
+          items={[...items]
+            .sort((left, right) => stageOrder(left.key) - stageOrder(right.key))
+            .map((item) => {
+              const stage = stages.find((entry) => entry.id === item.key);
+              return {
+                ...item,
+                label: stage ? t(stage.title) : item.label,
+                children: null,
+              };
+            })}
         />
       </div>
       <Tabs

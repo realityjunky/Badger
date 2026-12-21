@@ -26,7 +26,8 @@ import {
   mcpPhaseEvidence,
   type EvaluationsView,
 } from "../api/evaluations.js";
-import { questionnaireRequest } from "../api/questionnaire.js";
+import { releaseClient } from "../api/client.js";
+import { workflowRoutes, operationPath } from "@realityjunky/badger/operations";
 import { readBasePath } from "../app/paths.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { StageReviewGuidance } from "../components/StageReviewGuidance.js";
@@ -84,7 +85,7 @@ export function EvaluationsPage() {
   }, [demoMode, catalog, detail, workflowId, versionId, setParameters]);
   const route =
     workflowId && versionId
-      ? `/workflows/${encodeURIComponent(workflowId)}/versions/${encodeURIComponent(versionId)}/evaluations`
+      ? operationPath(workflowRoutes.evaluations, { workflowId, versionId })
       : null;
   useEffect(() => {
     const controller = new AbortController();
@@ -129,11 +130,11 @@ export function EvaluationsPage() {
     view?.reports.find((report) => report.id === parameters.get("report")) ??
     view?.reports[0];
   async function start() {
-    if (!confirmation || !route || !view) return;
+    if (!confirmation || !route || !view || !workflowId || !versionId) return;
     setStartFailure(undefined);
     setBusy(true);
     try {
-      await questionnaireRequest(basePath, route, "POST", {
+      await releaseClient(basePath, { workflowId, versionId }).evaluate({
         ...confirmation,
         confirmed: true,
       });

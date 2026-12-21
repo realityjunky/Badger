@@ -82,6 +82,24 @@ async function me(
 }
 
 describe("the audit trail", () => {
+  it("restricts aggregate diagnostics and excludes identifiers", async () => {
+    service = await startTestService(withAdministrator);
+    const route = "/api/v1/audit-events?diagnostics=1";
+    expect((await service.request(route, { as: alice })).status).toBe(403);
+    const response = await service.request(route, { as: administrator });
+    expect(response.status).toBe(200);
+    const diagnostic = await response.json();
+    expect(diagnostic).toMatchObject({
+      schemaRevision: 1,
+      telemetry: { queued: expect.any(Number) },
+      queues: ["workflow", "outbox", "gate"].map((queue) => ({
+        queue,
+        depth: 0,
+        ageMs: 0,
+      })),
+    });
+    expect(JSON.stringify(diagnostic)).not.toContain("example.com");
+  });
   it("projects only the authorized audit page and omits raw identities", async () => {
     service = await startTestService(withAdministrator);
     await me(alice);
