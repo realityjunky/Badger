@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { choiceEligibilityBlockers } from "../src/workflow-runtime/approval-requirements.js";
+import { readRunState } from "../src/engine/state.js";
+import { collectPhaseInputs } from "../src/workflow-runtime/phase-admission.js";
 import { runProvenance } from "../src/run-provenance.js";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -340,6 +345,103 @@ async function source(id: string, input = definition()) {
   }
   expect(current.disposition).toBe("done");
 }
+it("rejects a replacement policy, missing producer or retired seal before import", async () => {
+  await source("producer");
+  const protocol = normalizeWorkflow(definition()).protocol;
+  const request = {
+    protocol,
+    location: location("reuser"),
+    sources: ["producer"],
+  };
+  const report = (await runtime.readReport(location("producer")))!;
+  const runRoot = root("producer");
+  const state = await readRunState(runRoot);
+  const before = await hashDirectory(runRoot);
+  const verify = async () =>
+    collectPhaseInputs(
+      request,
+      report.continuation.execution.protocolHash,
+      host,
+      async () => ({ report, state, runRoot }),
+      true,
+    );
+  await expect(verify()).resolves.toHaveProperty("preview");
+  const original = structuredClone(state.workflowRuntime!);
+  const version = original.artifactVersions.find(
+    (item) => item.artifactId === "seal.data",
+  )!;
+  expect(version).toBeDefined();
+  state.workflowRuntime!.visits = original.visits.filter(
+    (visit) => visit.attemptId !== version.producer.attemptId,
+  );
+  await expect(verify()).rejects.toThrow(/sealed artifact/);
+  state.workflowRuntime = structuredClone(original);
+  state.workflowRuntime.decisionReceipts.at(-1)!.upstreamReturn = {
+    destination: "draft",
+    remaining: 0,
+    supersededAttempts: [version.producer.attemptId],
+  } as NonNullable<
+    (typeof original.decisionReceipts)[number]["upstreamReturn"]
+  >;
+  await expect(verify()).rejects.toThrow(/sealed artifact/);
+  state.workflowRuntime = structuredClone(original);
+  const sealed = state.workflowRuntime.visits.find(
+    (item) => item.attemptId === version.producer.attemptId,
+  )!;
+  delete sealed.outcomes.at(-1)!.evidence!.phaseSeals;
+  await expect(verify()).rejects.toThrow(/native Phase seal/);
+  state.workflowRuntime = structuredClone(original);
+  request.protocol.phaseHandoffs!.intake.maxBytes -= 1;
+  await expect(verify()).rejects.toThrow(/seal/);
+  expect(await hashDirectory(runRoot)).toBe(before);
+});
+it("keeps the fresh return budget on the source side of admission", async () => {
+  await source("original");
+  const protocol = normalizeWorkflow(definition()).protocol;
+  const request = {
+    protocol,
+    location: location("consumer"),
+    sources: ["original"],
+  };
+  const { previewHash } = await previewPhaseHandoff(request, host);
+  const initial = await runtime.start({
+    ...request,
+    handoff: { sources: request.sources, previewHash },
+  });
+  const combined = await step(await step(initial));
+  const state = await readRunState(root("consumer"));
+  const decision = {
+    id: "return-to-draft",
+    label: "Correct original draft",
+    to: "draft",
+  };
+  const blocked = await choiceEligibilityBlockers(
+    root("consumer"),
+    protocol,
+    state.runtimeIdentity!.nodeToStep,
+    "accept",
+    decision,
+    state.workflowRuntime,
+  );
+  expect(blocked).toEqual([
+    "Imported evidence must be corrected in a new source Run",
+  ]);
+  expect((await runtime.inspect(request.location))?.revision).toBe(
+    combined.revision,
+  );
+  for (const target of ["dispatch", "admit", "combine", "accept"]) {
+    const invalid = structuredClone(protocol);
+    invalid.edges.push({
+      from: "authorize",
+      to: target,
+      condition: "success",
+      maxReturns: 1,
+    });
+    const { validatePhaseHandoffs } =
+      await import("../src/workflow/phase-handoffs.js");
+    expect(() => validatePhaseHandoffs(invalid)).toThrow(/bypass|dispatch/);
+  }
+});
 it("requires a review before every route to a boundary", () => {
   const input = definition();
   input.routing!.transitions.push({
@@ -490,6 +592,92 @@ it("fences retries, interrupted admission and local candidate changes", async ()
     ),
   ).toBe(false);
 });
+
+function journalProfile(): WorkflowInput["capabilities"] {
+  return {
+    version: 3,
+    features: [
+      "conditional-routing",
+      "revisioned-attempts",
+      "versioned-artifacts",
+      "decision-nodes",
+      "verified-phase-handoffs",
+    ],
+    durability: {
+      version: 1,
+      capabilities: ["revision-fences", "transition-journal"],
+      bounds: {
+        runStateBytes: 262144,
+        pendingActionBytes: 262144,
+        trajectoryBytes: 8388608,
+        artifactsBytes: 1048576,
+        claimBytes: 16384,
+        transitionJournalBytes: 1048576,
+      },
+      schemaVersions: {
+        runState: 1,
+        pendingAction: 1,
+        trajectory: 1,
+        artifacts: 1,
+        revisionClaim: 1,
+        transitionJournal: 1,
+      },
+      findingCatalogVersion: 1,
+    },
+  };
+}
+it.each(["journal-prepared", "commit-evidence-written", "journal-cleared"])(
+  "recovers after SIGKILL at %s with the source offline",
+  async (phase) => {
+    const input = definition();
+    input.capabilities = journalProfile();
+    await source("crash-source", input);
+    const protocol = normalizeWorkflow(input).protocol;
+    const request = {
+      protocol,
+      location: location("crash-target"),
+      sources: ["crash-source"],
+    };
+    const preview = await previewPhaseHandoff(request, host);
+    const protocolPath = path.join(projectRoot, "phase-crash-protocol.json");
+    await fs.writeFile(protocolPath, JSON.stringify(protocol));
+    const fixturePath = fileURLToPath(
+      new URL("./fixtures/phase-admission-crash.mjs", import.meta.url),
+    );
+    const child = spawn(
+      process.execPath,
+      [
+        fixturePath,
+        projectRoot,
+        protocolPath,
+        "crash-source",
+        preview.previewHash,
+        phase,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    const output: string[] = [];
+    child.stderr.on("data", (chunk) => output.push(String(chunk)));
+    child.stdout.on("data", (chunk) => output.push(String(chunk)));
+    const result = await new Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+    }>((resolve) =>
+      child.once("exit", (code, signal) => resolve({ code, signal })),
+    );
+    expect(result.signal, output.join("")).toBe("SIGKILL");
+    await fs.rename(root("crash-source"), root("offline"));
+    const recovered = await runtime.recover(request.location);
+    expect(recovered.currentNode).toBe("combine");
+    expect(recovered.artifactVersions).toHaveLength(1);
+    expect(recovered.artifactVersions[0].producer).toMatchObject({
+      runId: "crash-target",
+      nodeId: "admit",
+    });
+    await expect(runtime.recover(request.location)).resolves.toEqual(recovered);
+  },
+  30000,
+);
 it.each([
   "journal-prepared",
   "commit-evidence-written",
@@ -498,37 +686,7 @@ it.each([
   "recovers the single admitted producer after %s",
   async (phase) => {
     const input = definition();
-    input.capabilities = {
-      version: 3,
-      features: [
-        "conditional-routing",
-        "revisioned-attempts",
-        "versioned-artifacts",
-        "decision-nodes",
-        "verified-phase-handoffs",
-      ],
-      durability: {
-        version: 1,
-        capabilities: ["revision-fences", "transition-journal"],
-        bounds: {
-          runStateBytes: 262144,
-          pendingActionBytes: 262144,
-          trajectoryBytes: 8388608,
-          artifactsBytes: 1048576,
-          claimBytes: 16384,
-          transitionJournalBytes: 1048576,
-        },
-        schemaVersions: {
-          runState: 1,
-          pendingAction: 1,
-          trajectory: 1,
-          artifacts: 1,
-          revisionClaim: 1,
-          transitionJournal: 1,
-        },
-        findingCatalogVersion: 1,
-      },
-    };
+    input.capabilities = journalProfile();
     await source("original", input);
     const request = {
       protocol: normalizeWorkflow(input).protocol,

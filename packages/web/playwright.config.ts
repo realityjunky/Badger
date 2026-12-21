@@ -1,8 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 4319;
+const PORT = Number(process.env["BADGER_E2E_PORT"] ?? "4319");
 /** The same service under a deployment's base path (e2e/base-path.spec.ts). */
-const BASE_PATH_PORT = 4320;
+const BASE_PATH_PORT = Number(
+  process.env["BADGER_E2E_BASE_PATH_PORT"] ?? "4320",
+);
 
 /**
  * The journeys run against the real service seam: local single-user mode,

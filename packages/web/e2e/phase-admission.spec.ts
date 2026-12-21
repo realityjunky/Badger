@@ -156,9 +156,38 @@ test("selects a sealed source and separately accepts and authorizes target versi
             await fs.mkdir(path.join(runRoot, "files"), { recursive: true });
             await fs.writeFile(
               path.join(runRoot, relative),
-              JSON.stringify({ node, marker: "private-marker" }),
+              JSON.stringify({ node, runId, marker: "private-marker" }),
             );
             artifacts[node + ".data"] = relative;
+          }
+          let evidence;
+          if (node === "combine" && current.phaseEntry?.count === 2) {
+            await page.goto(initial.runUrl);
+            await page.getByTestId("language-switch").click();
+            await page
+              .getByRole("menuitem", { name: "English", exact: true })
+              .click();
+            const review = page.getByRole("region", {
+              name: "Source differences",
+            });
+            await expect(review).toBeVisible({ timeout: 15000 });
+            await expect(review).toContainText("original");
+            await expect(review).toContainText("second");
+            await expect(review).not.toContainText("private-marker");
+            const keep = review.getByRole("checkbox", {
+              name: /Keep each version separate/,
+            });
+            const answer = review
+              .locator("code")
+              .filter({ hasText: "phaseDispositions" });
+            await expect(answer).toHaveCount(0);
+            await keep.check();
+            await expect(answer).toBeVisible();
+            await keep.uncheck();
+            await expect(answer).toHaveCount(0);
+            await keep.check();
+            evidence = JSON.parse((await answer.textContent())!);
+            expect(evidence.phaseDispositions[0].variants).toHaveLength(2);
           }
           current = (
             await tool("submit", {
@@ -173,6 +202,7 @@ test("selects a sealed source and separately accepts and authorizes target versi
                 cycleId: current.cycleId,
                 status: "succeeded",
                 summary: node,
+                ...(evidence ? { evidence } : {}),
                 ...(Object.keys(artifacts).length ? { artifacts } : {}),
               },
             })
@@ -230,6 +260,37 @@ test("selects a sealed source and separately accepts and authorizes target versi
       },
     });
     await drive("receiver", started, false);
+    service.clock.advance(61000);
+    await drive(
+      "second",
+      await tool("start", { ...start, projectRoot: root, runId: "second" }),
+      true,
+    );
+    service.clock.advance(61000);
+    await page.goto(service.baseUrl + "/runs");
+    await page
+      .getByText("New Run from reviewed results", { exact: true })
+      .click();
+    await page.getByRole("checkbox", { name: /second/ }).check();
+    await page.getByRole("checkbox", { name: /original/ }).check();
+    const combined = JSON.parse((await output.textContent())!);
+    expect(combined.handoffSources).toEqual(["original", "second"]);
+    const next = { projectRoot: root, runId: "combined" };
+    const multi = await tool("status", { ...combined, ...next });
+    expect(multi.preview.reconciliation.conflicts).toHaveLength(1);
+    await drive(
+      "combined",
+      await tool("start", {
+        ...start,
+        ...next,
+        handoff: {
+          sources: combined.handoffSources,
+          previewHash: multi.preview.previewHash,
+          requestId: "combined-target",
+        },
+      }),
+      false,
+    );
   } finally {
     await client?.close();
     await mcp?.close();

@@ -1,12 +1,12 @@
 import {
   workflowRoutes,
   runRoutes,
-  httpOperations,
+  apiOperations as httpOperations,
 } from "@realityjunky/badger/operations";
 import type { MessageId } from "../../i18n/catalog.js";
 type Operation = (typeof httpOperations)[number];
-function stage(
-  id: string,
+function stage<const Key extends string>(
+  id: Key,
   title: MessageId,
   read: Operation,
   actions: readonly Operation[],
@@ -34,17 +34,24 @@ function stage(
     }),
   };
 }
-function required(suffix: string, method = "GET") {
+function required(
+  suffix: string,
+  method = "GET",
+  prefix = "/workflows/:workflowId/versions/:versionId",
+) {
   const route = httpOperations.find(
     (operation) =>
-      operation.method === method &&
-      operation.path === "/workflows/:workflowId/versions/:versionId" + suffix,
+      operation.method === method && operation.path === prefix + suffix,
   );
   if (!route) throw new Error("Missing stage dependency " + suffix);
   return route;
 }
 export const stages = [
-  stage("sources", "workflow.sources", required("/gates/sources"), []),
+  stage("sources", "workflow.sources", required("/gates/sources"), [
+    required("/pins", "POST"),
+    required("/gates/sources/preview", "POST"),
+    required("/gates/sources/commit", "POST"),
+  ]),
   stage("mapping", "mapping.title", workflowRoutes.dossier, [
     workflowRoutes.editDossier,
   ]),
@@ -52,7 +59,11 @@ export const stages = [
     "release",
     "mapping.release",
     workflowRoutes.review,
-    [workflowRoutes.evaluate],
+    [
+      workflowRoutes.evaluate,
+      required("/review/approve", "POST"),
+      required("/review/publish", "POST"),
+    ],
     ["evaluation", "plan-proposal"],
   ),
   stage(
@@ -83,7 +94,11 @@ export const stages = [
     "package",
     "package.title",
     required("/package"),
-    [workflowRoutes.jobs],
+    [
+      required("/package/generate", "POST"),
+      required("/package/assemble", "POST"),
+      required("/package/authoring-jobs", "POST"),
+    ],
     [],
     "release",
   ),
@@ -99,7 +114,26 @@ export const stages = [
     runRoutes.preview,
     runRoutes.answer,
   ]),
+  stage("version", "workflow.version", required(""), [required("", "PATCH")]),
+  stage(
+    "questionnaire",
+    "page.questionnaire.title",
+    workflowRoutes.questionnaire,
+    [required("/questionnaire/rounds", "POST")],
+  ),
+  stage(
+    "notifications",
+    "notifications.title",
+    required("/channel", "GET", "/workflows/:id/notifications"),
+    [required("/channel", "PUT", "/workflows/:id/notifications")],
+  ),
 ];
+export type RegisteredStage = (typeof stages)[number]["id"];
+export function stageFor(id: string) {
+  const stage = stages.find((entry) => entry.id === id);
+  if (!stage) throw new Error("Missing stage contract " + id);
+  return stage;
+}
 export function stageOrder(id: string) {
   const index = stages.findIndex((entry) => entry.id === id);
   return index < 0 ? stages.length : index;

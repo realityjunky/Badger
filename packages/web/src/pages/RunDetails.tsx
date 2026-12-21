@@ -17,6 +17,7 @@ import { StatusPill, type PillTone } from "../components/StatusPill.js";
 import { useI18n } from "../i18n/I18nContext.js";
 import { RunFlowchart } from "./RunFlowchart.js";
 import { RunGatePanel, useRunGate } from "./RunGatePanel.js";
+import { PhaseReconciliation } from "./PhaseReconciliation.js";
 
 type Projection = NonNullable<Run["projection"]>;
 type PendingAction = NonNullable<Projection["pendingAction"]>;
@@ -247,6 +248,18 @@ export function RunDetails({
               <p>{t("phase.authorize")}</p>
             )}
           </details>
+        )}
+        {run.continuation?.phaseEntry && (
+          <PhaseReconciliation
+            key={
+              run.id +
+              ":" +
+              run.continuation.phaseEntry.previewHash +
+              ":" +
+              run.continuation.revision
+            }
+            run={run.continuation}
+          />
         )}
         <div className="run-overview-top">
           <Space wrap>

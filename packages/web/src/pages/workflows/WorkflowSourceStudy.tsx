@@ -425,6 +425,13 @@ export function WorkflowSourceStudy({
       </div>
     </>
   );
+  if (dossier && dossier.legacy === detail.workflowMapping)
+    return (
+      <Space>
+        <Spin aria-label={t("common.loading")} />
+        <ReloadRecordsButton onClick={onChanged} />
+      </Space>
+    );
   return (
     <WorkflowPanel
       title={t(mapped ? "mapping.title" : "stage.sourceStudy")}

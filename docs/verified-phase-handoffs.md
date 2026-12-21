@@ -14,6 +14,8 @@ The admission action rechecks the sources and writes one indexed target artifact
 
 ### Source proof and conflict review
 
+On a multi-source admission the receiving Run page reads the recorded bounded manifest, validates source ordering against the bundle list and shows every conflicting variant. The person can mark each boundary to keep distinct. The resulting JSON is input for the connected Operator. The dashboard does not write local files or sign a Decision on the person's behalf. A new revision clears unrecorded selections. The kernel validates all dispositions and the two local Decisions independently.
+
 The Operator requests `GET /runs/:runId/access?phaseSource=1` through the authenticated service. A matching registration, completed observation, exact published entry and stored gate attestations are required. The service replays the historical preview at acceptance time and returns a digest. Live authorization remains a separate check on each access. A missing digest, mismatched projection or changed continuation stops export.
 
 For a conflict, compare the variants in the target-owned admission record. The reconciliation submission must supply `evidence.phaseDispositions`, an ordered array containing the exact boundary and variants for every reported conflict and `disposition` equal to `keep-distinct`. An omitted or changed list blocks review. Do not invent a merge. Inspect the reviewed versions before making the separate authorization Decision.

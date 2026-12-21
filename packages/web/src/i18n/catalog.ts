@@ -1319,13 +1319,24 @@ export const catalogs = {
     "page.workflows.description":
       "The workflows you belong to, with their stage tracks and gates.",
     "page.workflows.title": "Workflows",
+    "phase.absent": "No attachment",
     "phase.authorize":
       "Review the local candidate and each conflicting source. Accept it first, then authorize protected use in a separate Decision.",
     "phase.check":
       "Select possible sources from one publication. The connected Operator must verify registration, permission, seals and current bytes on the same installation.",
     "phase.command":
       "Supply these fields to status with a new Run ID and empty output roots. Review the preview hash and every difference before confirming start.",
+    "phase.conflicts": "Source differences",
     "phase.entry": "Phase entry and preview",
+    "phase.forward":
+      "Give this evidence to the Operator for the current reconciliation action. Review and authorization are separate decisions.",
+    "phase.incomplete":
+      "The admission record is incomplete. Refresh the Run before comparing sources.",
+    "phase.keep": "Keep each version separate",
+    "phase.resolve":
+      "Compare the fingerprints with the local versions. Leave a difference unresolved if a source needs correction.",
+    "phase.retained":
+      "The candidate retains separate versions. Check each origin before approval.",
     "phase.select": "New Run from reviewed results",
     "phase.sources": "Source Runs",
     "plan.absent": "(absent)",
@@ -3747,13 +3758,22 @@ export const catalogs = {
     "page.workflows.description":
       "你参与的工作流，以及它们的阶段进度和确认点。",
     "page.workflows.title": "工作流",
+    "phase.absent": "无附件",
     "phase.authorize":
       "核对本地候选结果及每项来源冲突，先接受结果，再通过独立决策授权使用。",
     "phase.check":
       "选择同一发布版本的候选来源。联网的操作员必须在同一安装环境核验注册信息、权限、封存记录和当前内容。",
     "phase.command":
       "将这些字段与新运行 ID 和空输出目录一起交给 status。确认启动前，检查预览哈希和每项差异。",
+    "phase.conflicts": "来源差异",
     "phase.entry": "阶段入口和预览",
+    "phase.forward":
+      "将此证据交给操作员，用于当前核对动作。审核与授权仍需分别决策。",
+    "phase.incomplete": "接收记录不完整，请先刷新运行记录再对比来源。",
+    "phase.keep": "分别保留各个版本",
+    "phase.resolve":
+      "对照本地版本检查摘要。若某个来源需要更正，请将此差异保留为未解决。",
+    "phase.retained": "候选结果分别保留了各个版本。批准前请逐项核对来源。",
     "phase.select": "从已审结果新建运行",
     "phase.sources": "来源运行",
     "plan.absent": "（无此项）",

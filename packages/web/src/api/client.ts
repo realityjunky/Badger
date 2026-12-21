@@ -1,19 +1,16 @@
 import {
   httpOperation,
-  runRoutes,
+  apiOperations,
   workflowRoutes,
   operationInput,
   operationPath,
   type httpOperations,
 } from "@realityjunky/badger/operations";
 import { apiUrl } from "../app/paths.js";
-import { parseRun, type Run, type RunGate } from "./runs.js";
-import type {
-  WorkflowGateAnswer,
-  RunDecisionPreview,
-} from "@realityjunky/badger/workflow-runtime";
-import type { GatePreview } from "./workflows.js";
-import type { PublishedPackageRead, ReviewView } from "./publications.js";
+import { parseRun, type Run } from "./runs.js";
+import { endpoints, type DashboardResponses } from "./responses.js";
+import type { WorkflowGateAnswer } from "@realityjunky/badger/workflow-runtime";
+import type { PublishedPackageRead } from "./publications.js";
 type Route = (typeof httpOperations)[number];
 type Finding = { message: string; code?: string; severity?: string };
 export class ContractError extends Error {
@@ -60,6 +57,16 @@ export function validateRecord(route: Route, value: unknown, path: string) {
           new URLSearchParams(path.split("?")[1]).get("afterSequence") ?? 0,
         ),
       );
+    }
+    if (route === workflowRoutes.published) {
+      const { publication } = value as PublishedPackageRead;
+      const [pathname, query] = path.split("?");
+      const expected = new URLSearchParams(query).get("packageHash");
+      if (
+        publication.id !== decodeURIComponent(pathname.split("/").at(-2)!) ||
+        (expected !== null && publication.packageHash !== expected)
+      )
+        invalid();
     }
     if (route.path.endsWith("/runs"))
       for (const run of (value as { runs: Run[] }).runs) parseRun(run);
@@ -162,6 +169,35 @@ type Confirmation = {
 };
 type Version = { workflowId: string; versionId: string };
 type Release = "approve" | "publish";
+const operations = new Map(
+  apiOperations.map((route) => [route.method + " " + route.path, route]),
+);
+type ParameterNames<Path extends string> =
+  Path extends `${string}:${infer Name}/${infer Rest}`
+    ? Name | ParameterNames<Rest>
+    : Path extends `${string}:${infer Name}`
+      ? Name
+      : never;
+export function call<Key extends keyof DashboardResponses>(
+  basePath: string,
+  key: Key,
+  params: Record<ParameterNames<Key>, string>,
+  body?: unknown,
+  signal?: AbortSignal,
+  query?: Record<string, string>,
+) {
+  const route = operations.get(key);
+  if (!route) throw new ContractError(400, "Unknown operation");
+  const suffix = query ? "?" + new URLSearchParams(query).toString() : "";
+  return request<DashboardResponses[Key]>(
+    basePath,
+    operationPath(route, params) + suffix,
+    route.method,
+    body,
+    signal,
+  );
+}
+const { runs, workflows, release } = endpoints;
 export const runClient = {
   records(
     basePath: string,
@@ -169,97 +205,58 @@ export const runClient = {
     workflow: string | null,
     afterSequence: string | null,
     signal: AbortSignal,
-  ) {
-    const path = runId
-      ? operationPath(runRoutes.detail, { runId }) +
-        (afterSequence === null
-          ? ""
-          : "?afterSequence=" + encodeURIComponent(afterSequence))
-      : workflow
-        ? operationPath(runRoutes.workflow, { workflowId: workflow })
-        : runRoutes.mine.path;
-    return request<{ run?: Run; runs?: Run[] }>(
-      basePath,
-      path,
-      "GET",
-      undefined,
-      signal,
-    );
+  ): Promise<{ run?: Run; runs?: Run[] }> {
+    if (runId)
+      return call(
+        basePath,
+        runs.detail,
+        { runId },
+        undefined,
+        signal,
+        afterSequence === null ? undefined : { afterSequence },
+      );
+    if (workflow)
+      return call(
+        basePath,
+        runs.workflow,
+        { workflowId: workflow },
+        undefined,
+        signal,
+      );
+    return call(basePath, runs.mine, {}, undefined, signal);
   },
   gates: (basePath: string, runId: string, signal: AbortSignal) =>
-    call<{ gates: RunGate[] }>(
-      basePath,
-      runRoutes.gates,
-      { runId },
-      undefined,
-      signal,
-    ),
+    call(basePath, runs.gates, { runId }, undefined, signal),
   preview: (basePath: string, gate: Gate, answer: WorkflowGateAnswer) =>
-    call<{ preview: RunDecisionPreview }>(
-      basePath,
-      runRoutes.preview,
-      gate,
-      answer,
-    ),
+    call(basePath, runs.preview, gate, answer),
   answer: (
     basePath: string,
     gate: Gate,
     body: WorkflowGateAnswer & Confirmation,
-  ) =>
-    call<{ answer: NonNullable<RunGate["answer"]> }>(
-      basePath,
-      runRoutes.answer,
-      gate,
-      body,
-    ),
+  ) => call(basePath, runs.answer, gate, body),
 };
 export function releaseClient(basePath: string, version: Version) {
-  const path = operationPath(workflowRoutes.review, version);
   return {
-    path,
+    path: operationPath(workflowRoutes.review, version),
     read: (signal: AbortSignal) =>
-      call<ReviewView>(
-        basePath,
-        workflowRoutes.review,
-        version,
-        undefined,
-        signal,
-      ),
+      call(basePath, workflows.review, version, undefined, signal),
     preview: (action: Release) =>
-      request<{ preview: GatePreview }>(
-        basePath,
-        path + "/" + action + "-preview",
-        "POST",
-        {},
-      ),
+      call(basePath, release[`${action}-preview`], version, {}),
     confirm: (action: Release, confirmation: Confirmation) =>
-      request(basePath, path + "/" + action, "POST", confirmation),
+      call(basePath, release[action], version, confirmation),
     inspect: (publicationId: string, packageHash: string) =>
-      request<PublishedPackageRead>(
+      call(
         basePath,
-        operationPath(workflowRoutes.published, { ...version, publicationId }) +
-          "?packageHash=" +
-          encodeURIComponent(packageHash),
+        workflows.published,
+        { ...version, publicationId },
+        undefined,
+        undefined,
+        { packageHash },
       ),
     evaluate: (body: {
       packageHash: string;
       requestId: string;
       confirmed: true;
-    }) => call(basePath, workflowRoutes.evaluate, version, body),
+    }) => call(basePath, workflows.evaluate, version, body),
   };
-}
-function call<T>(
-  basePath: string,
-  route: Route,
-  params: Record<string, string>,
-  body?: unknown,
-  signal?: AbortSignal,
-) {
-  return request<T>(
-    basePath,
-    operationPath(route, params),
-    route.method,
-    body,
-    signal,
-  );
 }

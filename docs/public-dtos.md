@@ -187,6 +187,7 @@ The browser uses these local names for HTTP records and supporting types. Inline
 - [`api/proposals.ts`](../packages/web/src/api/proposals.ts) exposes `Proposal`, `ProposalView`.
 - [`api/publications.ts`](../packages/web/src/api/publications.ts) exposes `PublishedPackage`, `PublishedPackageRead`, `ReviewView`.
 - [`api/questionnaire.ts`](../packages/web/src/api/questionnaire.ts) exposes `Answer`, `AnswerAttachment`, `AnswerRevision`, `AnswerType`, `AnswerValue`, `CommentRevision`, `Concern`, `ConcernDecision`, `ConcernOutcome`, `ConcernResolutionPreview`, `ConcernResolutionResult`, `ConfirmedFact`, `Question`, `QuestionComment`, `QuestionContent`, `QuestionnaireSubject`, `QuestionnaireVersion`, `QuestionnaireView`, `Resolution`, `Round`, `RoundPreview`, `SkillQuestionnaireOption`, `SkillQuestionnaireVersion`, `SkillQuestionnaireView`, `WorkflowQuestionnaireView`.
+- [`api/responses.ts`](../packages/web/src/api/responses.ts) exposes `DashboardResponses`.
 - [`api/runs.ts`](../packages/web/src/api/runs.ts) exposes `Run`, `RunGate`.
 - [`api/script-effects.ts`](../packages/web/src/api/script-effects.ts) exposes `EffectRevision`, `ScriptEffectPanel`, `ScriptEffectReviewRow`, `ScriptEffectStatus`.
 - [`api/search.ts`](../packages/web/src/api/search.ts) exposes `SearchResult`.

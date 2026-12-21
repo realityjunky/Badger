@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs";
+import { httpOperation } from "@realityjunky/badger/operations";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -305,7 +306,34 @@ export async function startTestService(
     const { as, ...rest } = init;
     const headers = new Headers(rest.headers);
     if (as !== undefined) headers.set(TEST_PERSON_HEADER, personHeader(as));
-    return fetch(new URL(requestPath, baseUrl), { ...rest, headers });
+    const url = new URL(requestPath, baseUrl);
+    const response = await fetch(url, { ...rest, headers });
+    if (
+      response.ok &&
+      rest.method !== "HEAD" &&
+      response.status !== 204 &&
+      response.headers.get("content-type")?.includes("application/json") &&
+      !response.headers.has("content-disposition")
+    ) {
+      const operation = httpOperation(rest.method ?? "GET", url.pathname);
+      if (operation) {
+        const result = operation.output.safeParse(
+          await response.clone().json(),
+        );
+        if (!result.success) {
+          const mismatch = result.error.issues
+            .slice(0, 4)
+            .map((issue) => issue.path.join(".") + " " + issue.code);
+          throw new Error(
+            "Wire contract mismatch " +
+              operation.id +
+              " " +
+              mismatch.join(", "),
+          );
+        }
+      }
+    }
+    return response;
   };
 
   const rawRequest = (input: RawRequestInput): Promise<RawResponse> =>

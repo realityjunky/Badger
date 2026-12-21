@@ -2,6 +2,10 @@
 
 ## Phase 5 campaign
 
+The connected test exercises the exact assembled candidate through fresh Finish and Continue, single and multiple sources, and a second authorization check at admission. Its HTTP fault injector changes one response at a time. Expired access, revoked access, changed proof, wrong runtime build, superseded producer, foreign Decision, stale mirror and missing proof must leave the target's revision, artifacts and Decisions untouched. These are controlled responses on an isolated installation.
+
+The host check installs that publication in disposable project and user directories for each supported adapter. It compares package hashes and script reports and removes each installation. The separate kernel crash test terminates a child process at three journal boundaries, takes the source offline and checks exactly one target producer on replay. This covers local durability independently of service availability.
+
 Build from the root. Run `npm test -w packages/kernel -- test/conformance.test.ts test/workflow-phase-handoffs.test.ts` for deterministic seeds 501 through 512, the capability map and generic Phase fixtures. Reproduce one failure with Vitest's test-name filter and the seed. The map identifies additional durability, repair and rollback suites. Run `npm test -w packages/mcp -- test/runtime-contract-conformance.test.ts test/phase-connected.test.ts` for published script, mirror and connected admission checks. The latter assembles, evaluates, approves and publishes a disposable workflow through HTTP and drives the Operator. It advances the isolated service clock across token windows. Run `npm test -w packages/web -- test/runtime-contract.test.ts test/contracts.test.ts` for browser consumers.
 
 | Package | New execution | Retention |

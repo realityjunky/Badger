@@ -1,4 +1,16 @@
 import { it, expect } from "vitest";
+import {
+  commitHostPlan,
+  previewInstall,
+  previewUninstall,
+} from "@realityjunky/badger-hosts";
+import {
+  operationHosts,
+  installationScopes,
+} from "@realityjunky/badger/operations";
+import { workflowRuntimePin } from "@realityjunky/badger/workflow-runtime";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -35,10 +47,24 @@ it("admits an exact reviewed publication over a connected Operator installation"
       },
       phaseDefinition().customNodes.map((node) => node.id),
     );
-    let fault: "revoked" | "foreign" | "stale" | "missing" | undefined;
+    let fault:
+      | "expired"
+      | "policy"
+      | "pin"
+      | "superseded"
+      | "revoked"
+      | "foreign"
+      | "stale"
+      | "missing"
+      | undefined;
     server = createBadgerMcp({
       fetch: async (url, init) => {
         if (!fault || !url.endsWith("?phaseSource=1")) return fetch(url, init);
+        if (fault === "expired")
+          return Response.json(
+            { error: { code: "unauthenticated", message: "Expired" } },
+            { status: 401 },
+          );
         if (fault === "revoked")
           return Response.json(
             { error: { code: "denied", message: "Access revoked" } },
@@ -47,6 +73,10 @@ it("admits an exact reviewed publication over a connected Operator installation"
         const response = await fetch(url, init);
         if (!response.ok) return response;
         const report = await response.json();
+        if (fault === "policy") report.proofHash = "f".repeat(64);
+        if (fault === "pin") report.run.execution.runtimeBuildId = "retired";
+        if (fault === "superseded")
+          report.run.projection.currentArtifactVersions = {};
         if (fault === "missing") delete report.proofHash;
         if (fault === "foreign")
           report.run.continuation.decisionReceipts[0].runId = "foreign";
@@ -79,6 +109,21 @@ it("admits an exact reviewed publication over a connected Operator installation"
       if (result.isError) throw Error(text);
       return JSON.parse(text);
     };
+    const release = await fixture.call(
+      "/workflows/" +
+        published.workflowId +
+        "/publications/" +
+        published.publicationId +
+        "/package?packageHash=" +
+        published.packageHash,
+      "GET",
+      undefined,
+      operator,
+    );
+    expect(release.snapshot.packageHash).toBe(fixture.assembled.packageHash);
+    expect(release.publication.runtimeCompatibility).toEqual(
+      workflowRuntimePin(2),
+    );
     const start = { ...published, confirmed: true, hostLabel: "Phase host" };
     const root = (runId: string) =>
       path.join(projectRoot, ".badger", "runs", runId);
@@ -159,6 +204,40 @@ it("admits an exact reviewed publication over a connected Operator installation"
             summary: node,
             ...(Object.keys(artifacts).length ? { artifacts } : {}),
           };
+          if (node === "admit" && runId === "receiver") {
+            const location = {
+              kind: "standalone" as const,
+              projectRoot,
+              runId,
+            };
+            const localRuntime = createWorkflowRuntime();
+            for (const failure of [
+              "expired",
+              "revoked",
+              "policy",
+              "pin",
+              "superseded",
+              "foreign",
+              "stale",
+              "missing",
+            ] as const) {
+              fault = failure;
+              await expect(
+                call("submit", runId, { submission }),
+              ).rejects.toThrow();
+              fault = undefined;
+              expect(await localRuntime.inspect(location)).toMatchObject({
+                revision: current.revision,
+                currentNode: "admit",
+                artifactVersions: [],
+                decisionReceipts: [],
+              });
+              await expect(
+                fs.stat(path.join(root(runId), "files/admit.json")),
+              ).rejects.toMatchObject({ code: "ENOENT" });
+            }
+            service.clock.advance(61_000);
+          }
           if (conflicts.length) {
             await expect(call("submit", runId, { submission })).rejects.toThrow(
               /reconciliation/i,
@@ -342,6 +421,67 @@ it("admits an exact reviewed publication over a connected Operator installation"
     expect(await sourceEvidence()).toEqual(digest);
     service.clock.advance(61_000);
     await drive("continued", await call("start", "continued", start), false);
+    const originalReport = await createWorkflowRuntime().readReport({
+      kind: "standalone",
+      projectRoot,
+      runId: "receiver",
+    });
+    for (const host of operationHosts)
+      for (const scope of installationScopes) {
+        const homeRoot = path.join(projectRoot, host, scope, "home");
+        const installRoot = path.join(projectRoot, host, scope, "project");
+        for (const directory of [homeRoot, installRoot])
+          await fs.mkdir(directory, { recursive: true });
+        const target = { host, scope, homeRoot, projectRoot: installRoot };
+        const plan = await previewInstall({
+          target,
+          publication: published,
+          snapshot: release.snapshot,
+          deploymentUrl: service.baseUrl,
+          command: process.execPath,
+          args: ["badger-mcp"],
+        });
+        expect(plan.preview.runtimeCompatibility).toEqual(
+          workflowRuntimePin(2),
+        );
+        await expect(
+          commitHostPlan(plan, { digest: "0".repeat(64), confirmed: true }),
+        ).rejects.toThrow();
+        await commitHostPlan(plan, {
+          digest: plan.preview.digest,
+          confirmed: true,
+        });
+        const directory = plan.preview.packageDirectory;
+        expect(await hashDirectory(directory)).toBe(published.packageHash);
+        const script = path.join(directory, "scripts/workflow-state.mjs");
+        const result = await promisify(execFile)(
+          process.execPath,
+          [
+            script,
+            "report",
+            "--project",
+            projectRoot,
+            "--run-id",
+            "receiver",
+            "--json",
+          ],
+          { maxBuffer: 16 * 1024 * 1024 },
+        );
+        expect(JSON.parse(result.stdout)).toEqual(
+          JSON.parse(JSON.stringify(originalReport)),
+        );
+        const uninstall = await previewUninstall({
+          target,
+          workflowId: published.workflowId,
+        });
+        await commitHostPlan(uninstall, {
+          confirmed: true,
+          digest: uninstall.preview.digest,
+        });
+        await expect(fs.stat(directory)).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      }
   } finally {
     await client.close();
     await server?.close();

@@ -10,7 +10,7 @@ import {
 } from "./fixtures/working-dossier-session.js";
 import { textContent, textSkill } from "./fixtures/working-dossier-content.js";
 
-const origin = "http://127.0.0.1:4320";
+const origin = `http://127.0.0.1:${process.env["BADGER_E2E_BASE_PATH_PORT"] ?? "4320"}`;
 const base = `${origin}/badger`;
 
 async function api<Result>(

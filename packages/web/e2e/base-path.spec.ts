@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // A deployment behind a reverse proxy serves the dashboard under a prefix. Its
 // document has to point the app's code and routes there: when it did not, the
 // page stayed blank while health and the API still answered (#39).
-const PREFIX = "http://127.0.0.1:4320/badger";
+const PREFIX = `http://127.0.0.1:${process.env["BADGER_E2E_BASE_PATH_PORT"] ?? "4320"}/badger`;
 
 test("the dashboard loads under a base path, at its root and on a deep link", async ({
   page,

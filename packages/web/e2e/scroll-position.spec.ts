@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-const base = "http://127.0.0.1:4320/badger";
+const base = `http://127.0.0.1:${process.env["BADGER_E2E_BASE_PATH_PORT"] ?? "4320"}/badger`;
 
 function scrollPosition(page: Page, container?: Locator) {
   return container === undefined

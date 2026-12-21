@@ -1440,6 +1440,13 @@ union all select 'gate',count(*)::integer,min(created_at) from run_gates where s
           options.logger?.info({
             event: "request",
             requestId: correlation(requestId),
+            traffic:
+              path === "/health"
+                ? "health"
+                : path.startsWith("/api/")
+                  ? "api"
+                  : "other",
+            outcome,
             operation: operation?.id,
             status,
             durationMs,

@@ -4,7 +4,7 @@ test("copies expert MCP configuration for each host under the deployment base pa
   page,
   context,
 }, testInfo) => {
-  const base = "http://127.0.0.1:4320/badger";
+  const base = `http://127.0.0.1:${process.env["BADGER_E2E_BASE_PATH_PORT"] ?? "4320"}/badger`;
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(`${base}/settings/tokens`);
   await page.getByTestId("language-switch").click();

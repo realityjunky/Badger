@@ -432,6 +432,10 @@ tab holds the version picker and the action to start a new version.
   an execution that differs from the published package. Auditors see the
   same.
 
+## Contract checks
+
+After building the kernel, run `npm run responses -w packages/web` and `npm run catalog -w packages/web` from the root when changing API contracts or messages. The web build checks both outputs. Add stage dependencies and labels in `src/pages/workflows/stages.ts`. See [dashboard contracts](../../docs/dashboard-contracts.md) for registry ownership, recovery and explicit replay.
+
 ## Commands
 
 ```bash

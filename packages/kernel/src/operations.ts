@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { serviceResponse } from "./service-responses.js";
+export { serviceResponses } from "./service-responses.js";
 import { SKILL_SCRIPT_SIDE_EFFECTS } from "./types.js";
 import type { WorkflowRuntime } from "./workflow-runtime/types.js";
 import {
@@ -1148,7 +1150,7 @@ function route(
     "http." + method + " " + path,
     "service",
     input,
-    output,
+    output === envelope ? serviceResponse(method, path) : output,
     permission,
     confirmation,
     replay,
@@ -1172,6 +1174,45 @@ const human = (
     output,
   );
 const recordIdentity = z.string().min(1).max(512);
+export const admissionObservation = z
+  .object({
+    previewHash: hash,
+    entryPointId: id,
+    sha256: hash,
+    sources: z
+      .array(z.object({ runId: recordIdentity, bundleHash: hash }))
+      .min(1)
+      .max(32),
+    reconciliation: z.object({
+      policy: z.literal("keep-distinct-v1"),
+      orderedBundles: z.array(hash).min(1).max(32),
+      conflicts: z
+        .array(
+          z.object({
+            boundary: recordIdentity,
+            variants: z.array(hash.nullable()).min(2).max(32),
+          }),
+        )
+        .max(128),
+    }),
+  })
+  .refine(
+    ({ sources, reconciliation }) =>
+      sources.length === reconciliation.orderedBundles.length &&
+      new Set(sources.map((source) => source.bundleHash)).size ===
+        sources.length &&
+      sources.every(
+        (source, index) =>
+          source.bundleHash === reconciliation.orderedBundles[index],
+      ) &&
+      new Set(reconciliation.conflicts.map((conflict) => conflict.boundary))
+        .size === reconciliation.conflicts.length &&
+      reconciliation.conflicts.every(
+        (conflict) =>
+          conflict.variants.length === sources.length &&
+          new Set(conflict.variants).size > 1,
+      ),
+  );
 const lineage = z.looseObject({
   schemaRevision: z.literal(1),
   truncated: z.boolean(),
@@ -1186,7 +1227,102 @@ const lineage = z.looseObject({
     )
     .max(128),
 });
+const publishedRecord = z.looseObject({
+  id: recordIdentity,
+  workflowVersionId: recordIdentity,
+  versionNumber: z.number().int().positive(),
+  versionName: z.string(),
+  semanticVersion: z.string().nullable().optional(),
+  reviewId: recordIdentity,
+  packageId: recordIdentity,
+  packageHash: hash,
+  publisherId: recordIdentity,
+  publisherName: z.string(),
+  publishedAt: recordIdentity,
+  fileCount: z.number().int().nonnegative(),
+});
+const packageFileRecord = z.looseObject({
+  path: z.string().min(1).max(4096),
+  bytes: z.number().int().nonnegative(),
+  owner: z.enum(["auto", "source", "authored"]),
+  sha256: hash,
+});
+const runtimePinRecord = z.strictObject({
+  runtimeBuildId: recordIdentity,
+  runtimeContractVersion: z.literal(1),
+  protocolSchemaVersion: z.union([z.literal(1), z.literal(2)]),
+  packageSchemaVersion: z.literal(1),
+  compatibilityPolicy: z.literal("pinned-v1"),
+});
+const publishedSnapshot = z
+  .object({
+    publication: publishedRecord.extend({
+      runtimeCompatibility: runtimePinRecord.nullable().optional(),
+    }),
+    snapshot: z.looseObject({
+      packageHash: hash,
+      inventory: z.array(packageFileRecord).min(1),
+      files: z
+        .array(
+          z.looseObject({
+            path: z.string().min(1).max(4096),
+            content: z.string(),
+          }),
+        )
+        .min(1),
+    }),
+  })
+  .refine(({ publication, snapshot }) => {
+    if (
+      publication.packageHash !== snapshot.packageHash ||
+      snapshot.inventory.length !== publication.fileCount ||
+      snapshot.files.length !== publication.fileCount
+    )
+      return false;
+    const paths = new Set(snapshot.inventory.map((file) => file.path));
+    return (
+      paths.size === snapshot.inventory.length &&
+      snapshot.files.every((file) => paths.delete(file.path))
+    );
+  });
+const statusRecord = z.looseObject({
+  id: recordIdentity,
+  status: z.enum(["queued", "running", "failed", "succeeded", "cancelled"]),
+});
+const jobResult = z.object({ job: statusRecord });
+const readySection = z.looseObject({
+  state: recordIdentity,
+  blockers: z.array(z.string()),
+});
+const composite = readySection.extend({
+  authoring: readySection,
+  runtime: readySection,
+  publication: readySection,
+});
+const releaseHashes = z.looseObject({ package: hash });
+const signOffPreview = z.object({
+  preview: z.looseObject({
+    confirmationHash: hash,
+    boundHashes: releaseHashes,
+    workflowVersionId: recordIdentity,
+    gate: recordIdentity,
+    runtimeCompatibility: runtimePinRecord.nullable().optional(),
+  }),
+});
+const signOff = z.object({
+  confirmation: z.looseObject({
+    id: recordIdentity,
+    confirmationHash: hash,
+    boundHashes: releaseHashes,
+  }),
+});
 export const dashboardRecords = {
+  publication: publishedRecord,
+  publications: z.object({ publications: z.array(publishedRecord) }),
+  publishedPackage: publishedSnapshot,
+  jobResult,
+  signOffPreview,
+  signOff,
   run: z.looseObject({
     id: recordIdentity,
     workflowId: recordIdentity,
@@ -1230,20 +1366,35 @@ export const dashboardRecords = {
     passingReportId: recordIdentity.nullable(),
     approvalId: recordIdentity.nullable(),
     canPublish: z.boolean(),
-    reviews: z.array(z.looseObject({ id: recordIdentity, packageHash: hash })),
-    publications: z.array(
-      z.looseObject({ id: recordIdentity, packageHash: hash }),
+    readiness: composite.nullable(),
+    reviews: z.array(
+      z.looseObject({
+        id: recordIdentity,
+        packageHash: hash,
+        reviewerName: z.string(),
+        approvedAt: recordIdentity,
+        invalidatedAt: z.string().nullable(),
+      }),
     ),
+    publications: z.array(publishedRecord),
     provenance: lineage.optional(),
   }),
   evaluations: z.looseObject({
     canEvaluate: z.boolean(),
+    jobs: z.array(statusRecord),
+    passingReportId: recordIdentity.nullable(),
+    readiness: composite.nullable(),
     currentPackageHash: hash.nullable(),
     reports: z.array(
       z.looseObject({
         id: recordIdentity,
         packageHash: hash,
-        report: envelope,
+        report: z.looseObject({
+          passed: z.boolean(),
+          checks: z.array(
+            z.looseObject({ id: recordIdentity, passed: z.boolean() }),
+          ),
+        }),
       }),
     ),
   }),
@@ -1255,10 +1406,10 @@ export const dashboardRecords = {
         id: recordIdentity,
         scaffoldHash: hash,
         assembledHash: hash.nullable(),
-        files: z.array(envelope),
+        files: z.array(packageFileRecord),
       })
       .nullable(),
-    jobs: z.array(envelope),
+    jobs: z.array(statusRecord),
   }),
 };
 const runView = z.object({ run: dashboardRecords.run });
@@ -1388,11 +1539,19 @@ export const workflowRoutes = {
     "GET",
     "/workflows/:workflowId/publications",
     "readPublished",
+    "none",
+    "read",
+    noBody,
+    dashboardRecords.publications,
   ),
   published: route(
     "GET",
     "/workflows/:workflowId/publications/:publicationId/package",
     "readPublished",
+    "none",
+    "read",
+    noBody,
+    dashboardRecords.publishedPackage,
   ),
   evaluations: route(
     "GET",
@@ -1411,6 +1570,7 @@ export const workflowRoutes = {
       requestId: confirmation.requestId,
       packageHash: hash,
     }),
+    jobResult,
   ),
   dossier: route("GET", versionPath + "/working-dossier", "read"),
   editDossier: route(
@@ -1642,8 +1802,13 @@ const otherRoutes = [
     ),
   ),
   ...["approve", "publish"].flatMap((action) => [
-    human(review + "/" + action + "-preview", "read"),
-    human(review + "/" + action, "request-id", z.strictObject(confirmation)),
+    human(review + "/" + action + "-preview", "read", envelope, signOffPreview),
+    human(
+      review + "/" + action,
+      "request-id",
+      z.strictObject(confirmation),
+      signOff,
+    ),
   ]),
   ...[
     "sources",

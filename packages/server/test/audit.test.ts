@@ -82,6 +82,38 @@ async function me(
 }
 
 describe("the audit trail", () => {
+  it("separates health probes and completed requests without logging paths or query values", async () => {
+    service = await startTestService(withAdministrator);
+    const health = await service.request("/health?sample=private-probe");
+    expect(health.status).toBe(200);
+    await health.json();
+    const account = await service.request("/api/v1/me?sample=private-account", {
+      as: alice,
+      headers: { "x-request-id": "private-request" },
+    });
+    expect(account.status).toBe(200);
+    await account.json();
+    const records = service.logs.filter((entry) => entry.event === "request");
+    expect(records).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          traffic: "health",
+          status: 200,
+          outcome: "returned",
+          durationMs: expect.any(Number),
+        }),
+        expect.objectContaining({
+          traffic: "api",
+          operation: "http.GET /me",
+          status: 200,
+          outcome: "returned",
+        }),
+      ]),
+    );
+    expect(JSON.stringify(records)).not.toMatch(
+      /private-|alice@example|sample=/u,
+    );
+  });
   it("restricts aggregate diagnostics and excludes identifiers", async () => {
     service = await startTestService(withAdministrator);
     const route = "/api/v1/audit-events?diagnostics=1";

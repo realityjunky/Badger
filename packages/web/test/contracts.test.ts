@@ -1,6 +1,8 @@
 import { expect, it, vi, afterEach } from "vitest";
 import { request, ContractError } from "../src/api/client.js";
-import { stages, stageTab } from "../src/pages/workflows/stages.js";
+import { stages, stageFor, stageTab } from "../src/pages/workflows/stages.js";
+import { endpoints } from "../src/api/responses.js";
+import { call } from "../src/api/client.js";
 import { catalogs } from "../src/i18n/catalog.js";
 import {
   httpOperation,
@@ -14,6 +16,8 @@ it("maps stage dependencies and legacy navigation to registered operations", () 
     for (const route of [stage.read, ...stage.actions])
       expect(httpOperations).toContain(route);
   }
+  expect(() => stageFor("unregistered")).toThrow("Missing stage contract");
+  for (const stage of stages) expect(stageFor(stage.id)).toBe(stage);
   expect(stageTab("proposal", true)).toBe("release");
   expect(stageTab("proposal", false)).toBe("plan");
   for (const operation of httpOperations)
@@ -51,4 +55,89 @@ it("preserves conflict identity and never retries writes", async () => {
     findings: [{ code: "stale" }],
   });
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+it("rejects malformed publication and package records at the shared boundary", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json({ publications: [{ id: "publication" }] }),
+    );
+  vi.stubGlobal("fetch", fetch);
+  await expect(
+    request("", "/workflows/workflow/publications"),
+  ).rejects.toBeInstanceOf(ContractError);
+
+  vi.mocked(fetch).mockResolvedValue(
+    Response.json({
+      publication: { id: "publication", packageHash: "a".repeat(64) },
+      snapshot: { packageHash: "a".repeat(64), files: [] },
+    }),
+  );
+  await expect(
+    request("", "/workflows/workflow/publications/publication/package"),
+  ).rejects.toBeInstanceOf(ContractError);
+});
+it("rejects absent records across the registered API", () => {
+  for (const operation of httpOperations) {
+    expect(operation.output.safeParse({}).success, operation.id).toBe(false);
+    expect(operation.output.safeParse(null).success, operation.id).toBe(false);
+  }
+});
+it("uses the registered path and rejects incomplete authoring views", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(Response.json({ editable: true, revision: 1 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(
+    call("", endpoints.workflows.dossier, {
+      workflowId: "two words",
+      versionId: "v1",
+    }),
+  ).rejects.toMatchObject({ status: 502 });
+  expect(fetch.mock.calls[0][0]).toContain(
+    "/workflows/two%20words/versions/v1/working-dossier",
+  );
+});
+it("blocks malformed job records and stale publication identities", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ jobs: [{ id: "job" }] }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(
+    call("", endpoints.workflows.jobs, {
+      workflowId: "workflow",
+      versionId: "v1",
+    }),
+  ).rejects.toMatchObject({ status: 502 });
+  const hash = "a".repeat(64);
+  const publication = {
+    id: "different",
+    workflowVersionId: "version",
+    versionNumber: 1,
+    versionName: "v1",
+    reviewId: "review",
+    packageId: "package",
+    packageHash: hash,
+    publisherId: "person",
+    publisherName: "Reviewer",
+    publishedAt: "2026-01-01",
+    fileCount: 1,
+  };
+  const snapshot = {
+    packageHash: hash,
+    inventory: [{ path: "file", bytes: 1, owner: "auto", sha256: hash }],
+    files: [{ path: "file", content: "x" }],
+  };
+  const route = httpOperation(
+    "GET",
+    "/api/v1/workflows/workflow/publications/expected/package",
+  )!;
+  expect(route.output.safeParse({ publication, snapshot }).success).toBe(true);
+  fetch.mockResolvedValueOnce(Response.json({ publication, snapshot }));
+  await expect(
+    call("", endpoints.workflows.published, {
+      workflowId: "workflow",
+      publicationId: "expected",
+    }),
+  ).rejects.toMatchObject({ status: 502 });
 });

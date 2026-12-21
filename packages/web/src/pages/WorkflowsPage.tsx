@@ -355,7 +355,6 @@ export function WorkflowsPage() {
             key={`${detail.workflow.id}:${selectedVersion?.id ?? "missing"}`}
             linkedPanel={{
               key: "notifications",
-              label: t("notifications.title"),
               children: (
                 <WorkflowNotifications
                   key={detail.workflow.id}
@@ -368,7 +367,6 @@ export function WorkflowsPage() {
             items={[
               {
                 key: "version",
-                label: t("workflow.version"),
                 children: (
                   <WorkflowPanel
                     id="version"
@@ -466,7 +464,6 @@ export function WorkflowsPage() {
                 ? [
                     {
                       key: "sources",
-                      label: t("workflow.sources"),
                       children: (
                         <WorkflowSources
                           key={`sources-${selectedVersion.id}`}
@@ -486,7 +483,6 @@ export function WorkflowsPage() {
                       ? [
                           {
                             key: "mapping",
-                            label: t("mapping.title"),
                             children: (
                               <WorkflowSourceStudy
                                 key={selectedVersion.id}
@@ -498,7 +494,6 @@ export function WorkflowsPage() {
                           },
                           {
                             key: "release",
-                            label: t("mapping.release"),
                             children: (
                               <WorkflowRelease
                                 key={selectedVersion.id}
@@ -512,7 +507,6 @@ export function WorkflowsPage() {
                       : [
                           {
                             key: "source-study",
-                            label: t("stage.sourceStudy"),
                             children: (
                               <WorkflowSourceStudy
                                 key={selectedVersion.id}
@@ -524,7 +518,6 @@ export function WorkflowsPage() {
                           },
                           {
                             key: "dossier",
-                            label: t("dossier.title"),
                             children: (
                               <WorkflowDossier
                                 key={`dossier-${selectedVersion.id}`}
@@ -536,7 +529,6 @@ export function WorkflowsPage() {
                           },
                           {
                             key: "plan",
-                            label: t("stage.planProposal"),
                             children: (
                               <WorkflowPlan
                                 basePath={basePath}
@@ -547,7 +539,6 @@ export function WorkflowsPage() {
                           },
                           {
                             key: "package",
-                            label: t("package.title"),
                             children: (
                               <WorkflowPackage
                                 key={`package-${selectedVersion.id}`}
@@ -559,7 +550,6 @@ export function WorkflowsPage() {
                           },
                           {
                             key: "review-publication",
-                            label: t("publication.title"),
                             children: (
                               <WorkflowPublication
                                 key={`publication-${selectedVersion.id}`}

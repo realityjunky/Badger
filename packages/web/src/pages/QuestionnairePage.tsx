@@ -668,18 +668,8 @@ export function QuestionnairePage() {
                   }
                 />
               )}
-              <Tooltip
-                title={
-                  <>
-                    {t("ledger.recordsHelp")}
-                    {workingDossier?.legacy && (
-                      <p>{t("ledger.legacyDescription")}</p>
-                    )}
-                  </>
-                }
-                placement="bottomRight"
-                trigger={["hover", "focus", "click"]}
-              >
+              {workingDossier?.legacy && <p>{t("ledger.legacyDescription")}</p>}
+              <Tooltip title={t("ledger.recordsHelp")}>
                 <Button
                   type="text"
                   className="questionnaire-records-help"

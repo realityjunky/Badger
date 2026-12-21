@@ -1,16 +1,18 @@
-import { stages, stageTab, stageOrder } from "./stages.js";
+import { stageFor, stageTab, stageOrder } from "./stages.js";
 import { Tabs, type TabsProps } from "antd";
 import { EllipsisOutlined } from "@ant-design/icons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useI18n } from "../../i18n/I18nContext.js";
 
+type Panel = Omit<NonNullable<TabsProps["items"]>[number], "label">;
+
 export function WorkflowTabs({
   items,
   linkedPanel,
 }: {
-  items: NonNullable<TabsProps["items"]>;
-  linkedPanel: NonNullable<TabsProps["items"]>[number];
+  items: Panel[];
+  linkedPanel: Panel;
 }) {
   const { t } = useI18n();
   const location = useLocation();
@@ -18,7 +20,10 @@ export function WorkflowTabs({
   const requestedTab = selectedWorkflowTab(location);
   const mapped = items.some((item) => item.key === "mapping");
   const parentTab = stageTab(requestedTab, mapped);
-  const panels = [...items, linkedPanel];
+  const panels = [...items, linkedPanel].map((item) => ({
+    ...item,
+    label: t(stageFor(item.key).title),
+  }));
   const activeTab =
     panels.find((item) => item.key === parentTab)?.key ?? items[0]?.key;
   const [topOffset, setTopOffset] = useState<number>();
@@ -73,16 +78,10 @@ export function WorkflowTabs({
             trigger: "click",
             icon: <EllipsisOutlined aria-label={t("workflow.moreTabs")} />,
           }}
-          items={[...items]
+          items={panels
+            .slice(0, -1)
             .sort((left, right) => stageOrder(left.key) - stageOrder(right.key))
-            .map((item) => {
-              const stage = stages.find((entry) => entry.id === item.key);
-              return {
-                ...item,
-                label: stage ? t(stage.title) : item.label,
-                children: null,
-              };
-            })}
+            .map((item) => ({ ...item, children: null }))}
         />
       </div>
       <Tabs

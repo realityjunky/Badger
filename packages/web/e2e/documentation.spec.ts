@@ -341,7 +341,8 @@ for (const theme of ["light", "dark"] as const) {
         unexpectedRequests.push(`${request.method()} ${pathname}`);
     });
     const demoPrefix =
-      process.env["BADGER_DEMO_TEST_PREFIX"] ?? "http://127.0.0.1:4320/badger";
+      process.env["BADGER_DEMO_TEST_PREFIX"] ??
+      `http://127.0.0.1:${process.env["BADGER_E2E_BASE_PATH_PORT"] ?? "4320"}/badger`;
     await page.goto(`${demoPrefix}/demo/settings/appearance`);
     await page
       .getByText(theme === "light" ? "Light" : "Dark", { exact: true })

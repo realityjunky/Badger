@@ -170,7 +170,8 @@ test("demo links and assets keep the deployment base path", async ({
   page,
 }) => {
   const prefix =
-    process.env["BADGER_DEMO_TEST_PREFIX"] ?? "http://127.0.0.1:4320/badger";
+    process.env["BADGER_DEMO_TEST_PREFIX"] ??
+    `http://127.0.0.1:${process.env["BADGER_E2E_BASE_PATH_PORT"] ?? "4320"}/badger`;
   await page.goto(`${prefix}/demo/questionnaire/questions/demo-question`);
   await expect(page.getByTestId("demo-banner")).toBeVisible();
   await expect(page.getByTestId("page-questionnaire")).toBeVisible();

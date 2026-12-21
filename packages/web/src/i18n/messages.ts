@@ -9,6 +9,17 @@ import { promptsEn, promptsZh } from "./prompts.js";
  */
 export const en = {
   "phase.select": "New Run from reviewed results",
+  "phase.conflicts": "Source differences",
+  "phase.incomplete":
+    "The admission record is incomplete. Refresh the Run before comparing sources.",
+  "phase.absent": "No attachment",
+  "phase.keep": "Keep each version separate",
+  "phase.resolve":
+    "Compare the fingerprints with the local versions. Leave a difference unresolved if a source needs correction.",
+  "phase.retained":
+    "The candidate retains separate versions. Check each origin before approval.",
+  "phase.forward":
+    "Give this evidence to the Operator for the current reconciliation action. Review and authorization are separate decisions.",
   "phase.check":
     "Select possible sources from one publication. The connected Operator must verify registration, permission, seals and current bytes on the same installation.",
   "phase.command":
@@ -1975,6 +1986,15 @@ export type MessageId = keyof typeof en;
 
 export const zh: Record<MessageId, string> = {
   "phase.select": "从已审结果新建运行",
+  "phase.conflicts": "来源差异",
+  "phase.incomplete": "接收记录不完整，请先刷新运行记录再对比来源。",
+  "phase.absent": "无附件",
+  "phase.keep": "分别保留各个版本",
+  "phase.resolve":
+    "对照本地版本检查摘要。若某个来源需要更正，请将此差异保留为未解决。",
+  "phase.retained": "候选结果分别保留了各个版本。批准前请逐项核对来源。",
+  "phase.forward":
+    "将此证据交给操作员，用于当前核对动作。审核与授权仍需分别决策。",
   "phase.check":
     "选择同一发布版本的候选来源。联网的操作员必须在同一安装环境核验注册信息、权限、封存记录和当前内容。",
   "phase.command":

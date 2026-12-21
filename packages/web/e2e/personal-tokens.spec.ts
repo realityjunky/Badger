@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("a person creates a token, saves its secret once, and revokes it under a base path", async ({
   page,
 }, testInfo) => {
-  const base = "http://127.0.0.1:4320/badger";
+  const base = `http://127.0.0.1:${process.env["BADGER_E2E_BASE_PATH_PORT"] ?? "4320"}/badger`;
   const headers = { origin: new URL(base).origin };
   const groupName = "Token " + Date.now();
   const group = await (

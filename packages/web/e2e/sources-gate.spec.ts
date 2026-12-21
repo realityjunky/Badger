@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 // The base-path server keeps this journey's records out of the main server's
 // visual checks, and proves the inbox's deep links resolve under a prefix.
-const origin = "http://127.0.0.1:4320";
+const origin = `http://127.0.0.1:${process.env["BADGER_E2E_BASE_PATH_PORT"] ?? "4320"}`;
 const base = `${origin}/badger`;
 
 /** Calls the API the dashboard uses, as the signed-in page. */
