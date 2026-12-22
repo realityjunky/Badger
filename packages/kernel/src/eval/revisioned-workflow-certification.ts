@@ -19,14 +19,14 @@ import type {
 } from "../workflow-runtime/public.js";
 import { hashDirectory, stableValue } from "../util.js";
 import {
-  WORKFLOW_RUNTIME_PHASE3_NEGATIVE_CASES,
+  WORKFLOW_RUNTIME_REVISIONED_NEGATIVE_CASES,
   type FactoryPlan,
   type FactoryProposal,
   type NodeProtocol,
   type WorkflowInput,
   type WorkflowProtocol,
-  type WorkflowRuntimePhase3CertificationEvidence,
-  type WorkflowRuntimePhase3NegativeCase,
+  type WorkflowRuntimeRevisionedCertificationEvidence,
+  type WorkflowRuntimeRevisionedNegativeCase,
 } from "../types.js";
 
 const ZERO_HASH = "0".repeat(64);
@@ -44,8 +44,8 @@ interface AwaitingDecision {
   prepareArtifactPaths: Record<string, string>;
 }
 
-interface Phase3CertificationResult {
-  evidence: WorkflowRuntimePhase3CertificationEvidence;
+interface RevisionedWorkflowCertificationResult {
+  evidence: WorkflowRuntimeRevisionedCertificationEvidence;
   blockers: string[];
 }
 
@@ -74,7 +74,7 @@ function machineNode(
   };
 }
 
-function phase3Workflow(): WorkflowInput {
+function revisionedWorkflow(): WorkflowInput {
   return {
     kind: "workflow-kernel",
     name: "phase3-certification-workflow",
@@ -233,7 +233,7 @@ function certificationProposal(
 }
 
 async function createFixture(root: string): Promise<GeneratedFixture> {
-  const input = phase3Workflow();
+  const input = revisionedWorkflow();
   const protocol = normalizeWorkflow(input).protocol;
   const paths = certificationProposal(protocol, input);
   const generated = await generatePackage({
@@ -579,19 +579,19 @@ async function assertUnchanged(
 }
 
 function negativeCaseRecord(): Record<
-  WorkflowRuntimePhase3NegativeCase,
+  WorkflowRuntimeRevisionedNegativeCase,
   boolean
 > {
   return Object.fromEntries(
-    WORKFLOW_RUNTIME_PHASE3_NEGATIVE_CASES.map((name) => [name, false]),
-  ) as Record<WorkflowRuntimePhase3NegativeCase, boolean>;
+    WORKFLOW_RUNTIME_REVISIONED_NEGATIVE_CASES.map((name) => [name, false]),
+  ) as Record<WorkflowRuntimeRevisionedNegativeCase, boolean>;
 }
 
 async function decisionNegatives(
   runtime: WorkflowRuntime,
   fixture: GeneratedFixture,
   root: string,
-  negativeCases: Record<WorkflowRuntimePhase3NegativeCase, boolean>,
+  negativeCases: Record<WorkflowRuntimeRevisionedNegativeCase, boolean>,
 ): Promise<void> {
   const location: WorkflowRunLocation = {
     kind: "manual",
@@ -605,7 +605,7 @@ async function decisionNegatives(
   );
   const base = decisionSubmission(awaiting.awaiting, "repeat");
   const cases: Array<
-    [WorkflowRuntimePhase3NegativeCase, Partial<typeof base>]
+    [WorkflowRuntimeRevisionedNegativeCase, Partial<typeof base>]
   > = [
     ["stale-revision", { revision: awaiting.awaiting.revision - 1 }],
     ["unrelated-action", { actionId: "unrelated-action" }],
@@ -698,7 +698,7 @@ async function routeNegatives(
   runtime: WorkflowRuntime,
   fixture: GeneratedFixture,
   root: string,
-  negativeCases: Record<WorkflowRuntimePhase3NegativeCase, boolean>,
+  negativeCases: Record<WorkflowRuntimeRevisionedNegativeCase, boolean>,
 ): Promise<void> {
   const ambiguous = structuredClone(fixture.protocol);
   ambiguous.edges.splice(2, 0, {
@@ -785,7 +785,7 @@ async function exhaustedCycleNegative(
   runtime: WorkflowRuntime,
   fixture: GeneratedFixture,
   root: string,
-  negativeCases: Record<WorkflowRuntimePhase3NegativeCase, boolean>,
+  negativeCases: Record<WorkflowRuntimeRevisionedNegativeCase, boolean>,
 ): Promise<void> {
   const protocol = structuredClone(fixture.protocol);
   protocol.cycles![0].maxInstances = 1;
@@ -1076,7 +1076,7 @@ async function generatedContractCheck(
 
 function initialEvidence(
   generatedPackageHash: string,
-): WorkflowRuntimePhase3CertificationEvidence {
+): WorkflowRuntimeRevisionedCertificationEvidence {
   return {
     status: "failed",
     fixtureName: "phase3-certification-workflow",
@@ -1161,14 +1161,14 @@ function initialEvidence(
   };
 }
 
-export async function certifyPhase3Workflow(options: {
+export async function certifyRevisionedWorkflowFixture(options: {
   generatedPackageHash: string;
-}): Promise<Phase3CertificationResult> {
+}): Promise<RevisionedWorkflowCertificationResult> {
   await certificationProgress("phase-3");
   const temporaryRoot = await fs.mkdtemp(
     path.join(
       certificationTemporaryDirectory(),
-      "badger-phase3-certification-",
+      "badger-revisioned-workflow-certification-",
     ),
   );
   const evidence = initialEvidence(options.generatedPackageHash);
@@ -1578,9 +1578,10 @@ export async function certifyPhase3Workflow(options: {
         (continuation) => continuation.disposition === "blocked",
       );
 
-    evidence.allNegativeCases = WORKFLOW_RUNTIME_PHASE3_NEGATIVE_CASES.every(
-      (name) => negativeCases[name],
-    );
+    evidence.allNegativeCases =
+      WORKFLOW_RUNTIME_REVISIONED_NEGATIVE_CASES.every(
+        (name) => negativeCases[name],
+      );
     evidence.completed =
       evidence.observedVisitOrder.length ===
         evidence.expectedVisitOrder.length &&
@@ -1627,10 +1628,12 @@ export async function certifyPhase3Workflow(options: {
       evidence.allNegativeCases;
     evidence.status = evidence.completed ? "certified" : "failed";
     if (!evidence.completed)
-      blockers.push("Synthetic Phase 3 lifecycle evidence is incomplete");
+      blockers.push(
+        "Synthetic revisioned workflow lifecycle evidence is incomplete",
+      );
   } catch (error) {
     blockers.push(
-      `Synthetic Phase 3 certification failed: ${
+      `Synthetic revisioned workflow certification failed: ${
         error instanceof Error ? error.message : String(error)
       }`,
     );

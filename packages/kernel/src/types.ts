@@ -1482,8 +1482,8 @@ export interface WorkflowRuntimeCertificationEvidence {
   freshProcessRecovered: boolean;
   publicRuntimeCompleted: boolean;
   reverseAdapterCompleted: boolean;
-  phase3?: WorkflowRuntimePhase3CertificationEvidence;
-  phase4?: WorkflowRuntimePhase4CertificationEvidence;
+  phase3?: WorkflowRuntimeRevisionedCertificationEvidence;
+  phase4?: WorkflowRuntimeDurabilityCertificationEvidence;
   artifactReceipts?: WorkflowRuntimeArtifactReceiptCertificationEvidence;
   workflowExecution?: WorkflowExecutionEvidence;
 }
@@ -1552,7 +1552,7 @@ export interface WorkflowRuntimeArtifactReceiptCertificationEvidence {
   sourceIntegrity: boolean;
 }
 
-export const WORKFLOW_RUNTIME_PHASE4_NEGATIVE_CASES = [
+export const WORKFLOW_RUNTIME_DURABILITY_NEGATIVE_CASES = [
   "stale-local-lock",
   "unknown-lock",
   "changed-journal-identity",
@@ -1568,10 +1568,10 @@ export const WORKFLOW_RUNTIME_PHASE4_NEGATIVE_CASES = [
   "legacy-run-compatibility",
 ] as const;
 
-export type WorkflowRuntimePhase4NegativeCase =
-  (typeof WORKFLOW_RUNTIME_PHASE4_NEGATIVE_CASES)[number];
+export type WorkflowRuntimeDurabilityNegativeCase =
+  (typeof WORKFLOW_RUNTIME_DURABILITY_NEGATIVE_CASES)[number];
 
-export interface WorkflowRuntimePhase4CertificationEvidence {
+export interface WorkflowRuntimeDurabilityCertificationEvidence {
   status: "certified" | "failed";
   fixtureName: string;
   generatedPackageHash: string;
@@ -1653,7 +1653,7 @@ export interface WorkflowRuntimePhase4CertificationEvidence {
     finalizationReceipt: boolean;
     generatedPackageTree: boolean;
   };
-  negativeCases: Record<WorkflowRuntimePhase4NegativeCase, boolean>;
+  negativeCases: Record<WorkflowRuntimeDurabilityNegativeCase, boolean>;
   allNegativeCases: boolean;
   generatedAdaptersThin: boolean;
   legacyRunUnchanged: boolean;
@@ -1661,7 +1661,7 @@ export interface WorkflowRuntimePhase4CertificationEvidence {
   completed: boolean;
 }
 
-export const WORKFLOW_RUNTIME_PHASE3_NEGATIVE_CASES = [
+export const WORKFLOW_RUNTIME_REVISIONED_NEGATIVE_CASES = [
   "stale-revision",
   "unrelated-action",
   "wrong-node",
@@ -1680,21 +1680,21 @@ export const WORKFLOW_RUNTIME_PHASE3_NEGATIVE_CASES = [
   "exhausted-cycle",
 ] as const;
 
-export type WorkflowRuntimePhase3NegativeCase =
-  (typeof WORKFLOW_RUNTIME_PHASE3_NEGATIVE_CASES)[number];
+export type WorkflowRuntimeRevisionedNegativeCase =
+  (typeof WORKFLOW_RUNTIME_REVISIONED_NEGATIVE_CASES)[number];
 
-export interface WorkflowRuntimePhase3IdentityEvidence extends WorkflowRuntimeIdentityEvidence {
+export interface WorkflowRuntimeRevisionedIdentityEvidence extends WorkflowRuntimeIdentityEvidence {
   capabilityVersion: 3;
   resolverHash: string;
 }
 
-export interface WorkflowRuntimePhase3CertificationEvidence {
+export interface WorkflowRuntimeRevisionedCertificationEvidence {
   status: "certified" | "failed";
   fixtureName: string;
   generatedPackageHash: string;
   evaluatedPackageHash: string;
   fixturePackageHash: string;
-  identity: WorkflowRuntimePhase3IdentityEvidence;
+  identity: WorkflowRuntimeRevisionedIdentityEvidence;
   expectedVisitOrder: string[];
   observedVisitOrder: string[];
   runId: string;
@@ -1752,7 +1752,7 @@ export interface WorkflowRuntimePhase3CertificationEvidence {
     publicToGenerated: boolean;
     manualStandalone: boolean;
   };
-  negativeCases: Record<WorkflowRuntimePhase3NegativeCase, boolean>;
+  negativeCases: Record<WorkflowRuntimeRevisionedNegativeCase, boolean>;
   allNegativeCases: boolean;
   generatedAdaptersThin: boolean;
   identityReconciled: boolean;
@@ -1760,6 +1760,16 @@ export interface WorkflowRuntimePhase3CertificationEvidence {
   sourceIntegrity: boolean;
   completed: boolean;
 }
+
+export {
+  WORKFLOW_RUNTIME_REVISIONED_NEGATIVE_CASES as WORKFLOW_RUNTIME_PHASE3_NEGATIVE_CASES,
+  WORKFLOW_RUNTIME_DURABILITY_NEGATIVE_CASES as WORKFLOW_RUNTIME_PHASE4_NEGATIVE_CASES,
+  type WorkflowRuntimeRevisionedNegativeCase as WorkflowRuntimePhase3NegativeCase,
+  type WorkflowRuntimeRevisionedIdentityEvidence as WorkflowRuntimePhase3IdentityEvidence,
+  type WorkflowRuntimeRevisionedCertificationEvidence as WorkflowRuntimePhase3CertificationEvidence,
+  type WorkflowRuntimeDurabilityNegativeCase as WorkflowRuntimePhase4NegativeCase,
+  type WorkflowRuntimeDurabilityCertificationEvidence as WorkflowRuntimePhase4CertificationEvidence,
+};
 
 export interface WorkflowDecisionReceipt {
   upstreamReturn?: {

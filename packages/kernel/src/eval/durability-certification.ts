@@ -60,10 +60,10 @@ import type {
   WorkflowDurabilityProfile,
   WorkflowInput,
   WorkflowProtocol,
-  WorkflowRuntimePhase4CertificationEvidence,
-  WorkflowRuntimePhase4NegativeCase,
+  WorkflowRuntimeDurabilityCertificationEvidence,
+  WorkflowRuntimeDurabilityNegativeCase,
 } from "../types.js";
-import { WORKFLOW_RUNTIME_PHASE4_NEGATIVE_CASES } from "../types.js";
+import { WORKFLOW_RUNTIME_DURABILITY_NEGATIVE_CASES } from "../types.js";
 
 const ZERO_HASH = "0".repeat(64);
 const HASH_PATTERN = /^[a-f0-9]{64}$/u;
@@ -106,7 +106,7 @@ const repairPolicy = {
   maxOverrideRationaleBytes: 256,
 };
 
-const phase4Profile: WorkflowDurabilityProfile = {
+const certificationProfile: WorkflowDurabilityProfile = {
   version: 1,
   capabilities: [
     "mutation-locks",
@@ -202,8 +202,8 @@ interface FinalizationReadyRun {
   >;
 }
 
-export interface Phase4CertificationResult {
-  evidence: WorkflowRuntimePhase4CertificationEvidence;
+export interface DurabilityCertificationResult {
+  evidence: WorkflowRuntimeDurabilityCertificationEvidence;
   blockers: string[];
 }
 
@@ -228,9 +228,9 @@ function machineNode(
   };
 }
 
-function phase4Workflow(
+function durabilityWorkflow(
   name = "phase4-certification-workflow",
-  profile = phase4Profile,
+  profile = certificationProfile,
 ): WorkflowInput {
   return {
     kind: "workflow-kernel",
@@ -407,7 +407,7 @@ function proposalFor(
 }
 
 async function createFixture(root: string): Promise<GeneratedFixture> {
-  const input = phase4Workflow();
+  const input = durabilityWorkflow();
   const protocol = normalizeWorkflow(input).protocol;
   const generated = await generatePackage({
     ...proposalFor(protocol, input),
@@ -463,7 +463,8 @@ async function materializeArtifacts(
   const artifacts: Record<string, string> = {};
   for (const schemaId of node.outputSchemas) {
     const schema = protocol.outputSchemas.find((item) => item.id === schemaId);
-    if (!schema) throw new Error(`Missing Phase 4 schema: ${schemaId}`);
+    if (!schema)
+      throw new Error(`Missing durability fixture schema: ${schemaId}`);
     for (const artifact of schema.artifacts) {
       if (!artifact.required || !artifact.paths[0]) continue;
       const relative = concretePath(artifact.paths[0], attemptId);
@@ -491,7 +492,8 @@ function evidenceFor(
   const schemaEvidence: Record<string, string> = {};
   for (const schemaId of node.outputSchemas) {
     const schema = protocol.outputSchemas.find((item) => item.id === schemaId);
-    if (!schema) throw new Error(`Missing Phase 4 schema: ${schemaId}`);
+    if (!schema)
+      throw new Error(`Missing durability fixture schema: ${schemaId}`);
     for (const evidence of schema.evidence) {
       if (evidence.required) {
         schemaEvidence[`${schema.id}.${evidence.id}`] = `phase4-${node.id}`;
@@ -855,7 +857,7 @@ async function completeThroughGenerated(
   let repeated = false;
   for (let iteration = 0; current.pendingAction; iteration += 1) {
     if (iteration > 20)
-      throw new Error("Phase 4 generated adapter did not finish");
+      throw new Error("Generated durability adapter did not finish");
     if (current.pendingAction.finalization) {
       current = await runGeneratedState(fixture.packageRoot, [
         "decide",
@@ -883,9 +885,12 @@ async function completeThroughGenerated(
       continue;
     }
     if (!current.currentNode)
-      throw new Error("Phase 4 generated action has no Node");
+      throw new Error("Generated durability action has no Node");
     const node = nodeFor(fixture.protocol, current.currentNode);
-    if (!node) throw new Error(`Missing Phase 4 Node: ${current.currentNode}`);
+    if (!node)
+      throw new Error(
+        `Missing durability fixture Node: ${current.currentNode}`,
+      );
     if (current.repair?.pendingDecision) {
       current = await runGeneratedState(fixture.packageRoot, [
         "decide",
@@ -965,7 +970,7 @@ async function completeThroughGenerated(
 async function runMainLifecycle(
   fixture: GeneratedFixture,
   temporaryRoot: string,
-  evidence: WorkflowRuntimePhase4CertificationEvidence,
+  evidence: WorkflowRuntimeDurabilityCertificationEvidence,
 ): Promise<WorkflowContinuation> {
   const runtime = createWorkflowRuntime();
   const location: WorkflowRunLocation = {
@@ -1173,7 +1178,7 @@ async function contentSnapshotIdentity(
   const manifest = await readWorkflowContentSnapshot(
     locationRoot(location),
     reference.hash,
-    phase4Profile.bounds.runStateBytes,
+    certificationProfile.bounds.runStateBytes,
   );
   return Boolean(
     manifest &&
@@ -1196,7 +1201,7 @@ async function verificationReceiptIdentity(
         readWorkflowVerificationReceipt(
           locationRoot(location),
           passed.receiptHash,
-          phase4Profile,
+          certificationProfile,
         ),
     );
   return Boolean(
@@ -1216,7 +1221,7 @@ async function finalizationReceiptIdentity(
   const receipt = await readWorkflowFinalizationReceipt(
     locationRoot(location),
     reference.receiptHash,
-    phase4Profile,
+    certificationProfile,
   );
   return Boolean(
     receipt &&
@@ -1233,13 +1238,13 @@ async function checkpointIdentity(
 ): Promise<boolean> {
   const index = await readWorkflowCheckpointIndex(
     locationRoot(location),
-    phase4Profile,
+    certificationProfile,
   );
   if (!index || index.runId !== current.runId || index.records.length === 0)
     return false;
   const inspections = await inspectWorkflowCheckpointCandidates(
     locationRoot(location),
-    phase4Profile,
+    certificationProfile,
     { expectedRunId: current.runId, expectedExecution: current.execution },
   );
   const latest = inspections
@@ -1256,7 +1261,7 @@ async function checkpointIdentity(
 async function runReverseAdapterLifecycle(
   fixture: GeneratedFixture,
   temporaryRoot: string,
-  evidence: WorkflowRuntimePhase4CertificationEvidence,
+  evidence: WorkflowRuntimeDurabilityCertificationEvidence,
 ): Promise<WorkflowContinuation> {
   const runtime = createWorkflowRuntime();
   const location: WorkflowRunLocation = {
@@ -1297,7 +1302,10 @@ async function checkpointNegativeCase(
     runRoot,
     runId: "phase4-checkpoint-mismatch",
   });
-  const index = await readWorkflowCheckpointIndex(runRoot, phase4Profile);
+  const index = await readWorkflowCheckpointIndex(
+    runRoot,
+    certificationProfile,
+  );
   const latest = index?.records[0];
   if (!latest) return false;
   const manifestPath = path.join(
@@ -1314,7 +1322,7 @@ async function checkpointNegativeCase(
   await fs.writeFile(manifestPath, JSON.stringify(manifest) + "\n", "utf8");
   const inspections = await inspectWorkflowCheckpointCandidates(
     runRoot,
-    phase4Profile,
+    certificationProfile,
     { expectedRunId: started.runId, expectedExecution: started.execution },
   );
   const invalid = inspections.some((inspection) => inspection.error);
@@ -1449,7 +1457,7 @@ async function contentDriftNegativeCase(
   );
   if (blocked.disposition !== "blocked") {
     throw new Error(
-      `Phase 4 content drift probe did not block: ${blocked.disposition}`,
+      `Durability content drift probe did not block: ${blocked.disposition}`,
     );
   }
   const afterState = await readRunState(locationRoot(location));
@@ -1961,7 +1969,7 @@ async function transitionBoundaryMatrix(
       try {
         const prepare = nodeFor(fixture.protocol, "prepare");
         if (!prepare)
-          throw new Error("Phase 4 transition fixture lacks prepare Node");
+          throw new Error("Durability transition fixture lacks prepare Node");
         await createWorkflowRuntime().submit(
           runRoot,
           machineSubmission(
@@ -2093,7 +2101,7 @@ async function concurrencyCase(
   root: string,
   conflicting: boolean,
 ): Promise<
-  WorkflowRuntimePhase4CertificationEvidence["concurrency"]["identical"]
+  WorkflowRuntimeDurabilityCertificationEvidence["concurrency"]["identical"]
 > {
   const runRoot = path.join(
     root,
@@ -2109,7 +2117,7 @@ async function concurrencyCase(
   });
   const prepare = nodeFor(fixture.protocol, "prepare");
   if (!prepare)
-    throw new Error("Phase 4 concurrency fixture lacks prepare Node");
+    throw new Error("Durability concurrency fixture lacks prepare Node");
   const artifacts = await materializeArtifacts(
     runRoot,
     fixture.protocol,
@@ -2128,10 +2136,12 @@ async function concurrencyCase(
   );
   const verifyActionId = prepared.pendingAction?.id;
   if (!verifyActionId) {
-    throw new Error("Phase 4 concurrency fixture has no verification action");
+    throw new Error(
+      "Durability concurrency fixture has no verification action",
+    );
   }
   if (!nodeFor(fixture.protocol, "verify")) {
-    throw new Error("Phase 4 concurrency fixture lacks verify Node");
+    throw new Error("Durability concurrency fixture lacks verify Node");
   }
   const firstSubmission = conflicting
     ? machineSubmission(
@@ -2261,7 +2271,7 @@ async function transitionRecoverySettled(
     for (const entry of entries) {
       if (!entry.isFile() || !entry.name.endsWith(".json")) {
         throw new Error(
-          `Phase 4 transition recovery claim entry is invalid for ${phase}: ${entry.name}`,
+          `Durability transition recovery claim entry is invalid for ${phase}: ${entry.name}`,
         );
       }
       const claim = JSON.parse(
@@ -2269,7 +2279,7 @@ async function transitionRecoverySettled(
       ) as { status?: unknown };
       if (claim.status !== "committed") {
         throw new Error(
-          `Phase 4 transition recovery claim is unsettled for ${phase}: ${String(claim.status)}`,
+          `Durability transition recovery claim is unsettled for ${phase}: ${String(claim.status)}`,
         );
       }
     }
@@ -2304,7 +2314,7 @@ function falseEvidencePaths(value: unknown, prefix = ""): string[] {
 
 function initialEvidence(
   generatedPackageHash: string,
-): WorkflowRuntimePhase4CertificationEvidence {
+): WorkflowRuntimeDurabilityCertificationEvidence {
   return {
     status: "failed",
     fixtureName: "phase4-certification-workflow",
@@ -2317,9 +2327,9 @@ function initialEvidence(
       snapshotHash: ZERO_HASH,
       nodeToStep: {},
       findingCatalogVersion: 1,
-      durabilityProfile: structuredClone(phase4Profile),
+      durabilityProfile: structuredClone(certificationProfile),
     },
-    declaredCapabilities: [...phase4Profile.capabilities],
+    declaredCapabilities: [...certificationProfile.capabilities],
     runId: `phase4-${generatedPackageHash.slice(0, 16)}`,
     reverseRunId: `phase4-${generatedPackageHash.slice(0, 16)}-reverse`,
     manualRunId: `phase4-${generatedPackageHash.slice(0, 16)}-manual`,
@@ -2395,8 +2405,8 @@ function initialEvidence(
       generatedPackageTree: false,
     },
     negativeCases: Object.fromEntries(
-      WORKFLOW_RUNTIME_PHASE4_NEGATIVE_CASES.map((name) => [name, false]),
-    ) as Record<WorkflowRuntimePhase4NegativeCase, boolean>,
+      WORKFLOW_RUNTIME_DURABILITY_NEGATIVE_CASES.map((name) => [name, false]),
+    ) as Record<WorkflowRuntimeDurabilityNegativeCase, boolean>,
     allNegativeCases: false,
     generatedAdaptersThin: false,
     legacyRunUnchanged: false,
@@ -2415,20 +2425,20 @@ async function exists(file: string): Promise<boolean> {
 }
 
 function certificationFailure(error: unknown): string {
-  return `Synthetic Phase 4 certification failed: ${
+  return `Synthetic durability certification failed: ${
     error instanceof Error ? error.message : String(error)
   }`;
 }
 
-export async function certifyPhase4Workflow(options: {
+export async function certifyDurabilityFixture(options: {
   generatedPackageHash: string;
   packageRoot: string;
-}): Promise<Phase4CertificationResult> {
+}): Promise<DurabilityCertificationResult> {
   await certificationProgress("phase-4");
   const temporaryRoot = await fs.mkdtemp(
     path.join(
       certificationTemporaryDirectory(),
-      "badger-phase4-certification-",
+      "badger-durability-certification-",
     ),
   );
   const evidence = initialEvidence(options.generatedPackageHash);
@@ -2436,20 +2446,20 @@ export async function certifyPhase4Workflow(options: {
   try {
     if (isProtectedPath(options.packageRoot)) {
       throw new Error(
-        "Phase 4 certification package root is inside a protected source path",
+        "Durability certification package root is inside a protected source path",
       );
     }
     const evaluatedPackageRoot = await fs.realpath(options.packageRoot);
     if (isProtectedPath(evaluatedPackageRoot)) {
       throw new Error(
-        "Phase 4 certification package root resolves inside a protected source path",
+        "Durability certification package root resolves inside a protected source path",
       );
     }
     const evaluatedPackageHash = await hashDirectory(evaluatedPackageRoot);
     evidence.evaluatedPackageHash = evaluatedPackageHash;
     if (evaluatedPackageHash !== options.generatedPackageHash) {
       throw new Error(
-        "Phase 4 certification package hash does not match the current package",
+        "Durability certification package hash does not match the current package",
       );
     }
     const fixture = await createFixture(temporaryRoot);
@@ -2470,7 +2480,7 @@ export async function certifyPhase4Workflow(options: {
       evidence,
     );
     evidence.declaredCapabilities = [
-      ...parseWorkflowDurabilityProfile(phase4Profile).capabilities,
+      ...parseWorkflowDurabilityProfile(certificationProfile).capabilities,
     ];
     evidence.locations.manual = terminal.disposition === "done";
     evidence.locations.standalone = reverse.disposition === "done";
@@ -2491,7 +2501,7 @@ export async function certifyPhase4Workflow(options: {
     evidence.identities.durabilityProfile =
       JSON.stringify(stableValue(evidence.identity.durabilityProfile)) ===
       JSON.stringify(
-        stableValue(parseWorkflowDurabilityProfile(phase4Profile)),
+        stableValue(parseWorkflowDurabilityProfile(certificationProfile)),
       );
     const schemaVersions = Object.values(
       evidence.identity.durabilityProfile?.schemaVersions ?? {},
@@ -2560,9 +2570,10 @@ export async function certifyPhase4Workflow(options: {
     evidence.negativeCases["legacy-run-compatibility"] =
       evidence.negativeCases["legacy-run-compatibility"] &&
       evidence.sourceIntegrity;
-    evidence.allNegativeCases = WORKFLOW_RUNTIME_PHASE4_NEGATIVE_CASES.every(
-      (name) => evidence.negativeCases[name],
-    );
+    evidence.allNegativeCases =
+      WORKFLOW_RUNTIME_DURABILITY_NEGATIVE_CASES.every(
+        (name) => evidence.negativeCases[name],
+      );
     evidence.sourceIntegrity =
       evidence.sourceIntegrity &&
       evidence.fixturePackageHash ===
@@ -2600,7 +2611,7 @@ export async function certifyPhase4Workflow(options: {
     if (!evidence.completed) {
       const falsePaths = falseEvidencePaths(evidence);
       blockers.push(
-        `Synthetic Phase 4 lifecycle evidence is incomplete${
+        `Synthetic durability lifecycle evidence is incomplete${
           falsePaths.length > 0 ? `: ${falsePaths.join(", ")}` : ""
         }`,
       );

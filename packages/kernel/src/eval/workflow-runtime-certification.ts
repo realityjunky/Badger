@@ -14,8 +14,8 @@ import type {
 } from "../types.js";
 import { createCompletionPlan } from "../workflow-runtime/completion.js";
 import { createWorkflowRuntime } from "../workflow-runtime/public.js";
-import { certifyPhase3Workflow } from "./phase3-certification.js";
-import { certifyPhase4Workflow } from "./phase4-certification.js";
+import { certifyRevisionedWorkflowFixture } from "./revisioned-workflow-certification.js";
+import { certifyDurabilityFixture } from "./durability-certification.js";
 import { certifyArtifactReceipts } from "./artifact-receipt-certification.js";
 import { certifyWorkflowExecution } from "./workflow-execution.js";
 import type {
@@ -286,7 +286,7 @@ async function certifyRevisionedWorkflow(options: {
   generatedPackageHash: string;
   packageRoot: string;
 }): Promise<WorkflowRuntimeCertificationResult> {
-  const phase3 = await certifyPhase3Workflow({
+  const revisioned = await certifyRevisionedWorkflowFixture({
     generatedPackageHash: options.generatedPackageHash,
   });
   await certificationProgress("runtime-certification");
@@ -345,17 +345,17 @@ async function certifyRevisionedWorkflow(options: {
       freshProcessRecovered: false,
       publicRuntimeCompleted: false,
       reverseAdapterCompleted: false,
-      phase3: phase3.evidence,
+      phase3: revisioned.evidence,
     };
-    const phase4 = options.protocol.capabilities?.durability
-      ? await certifyPhase4Workflow(options)
+    const durability = options.protocol.capabilities?.durability
+      ? await certifyDurabilityFixture(options)
       : undefined;
-    if (phase4) evidence.phase4 = phase4.evidence;
+    if (durability) evidence.phase4 = durability.evidence;
     return {
       evidence,
       blockers: [
-        ...phase3.blockers,
-        ...(phase4?.blockers ?? []),
+        ...revisioned.blockers,
+        ...(durability?.blockers ?? []),
         ...(evidence.entryAdapterStarted
           ? []
           : [
@@ -369,7 +369,7 @@ async function certifyRevisionedWorkflow(options: {
         authority: "WorkflowRuntime",
         phase2Applicable: false,
         generatedPackageHash: options.generatedPackageHash,
-        identity: structuredClone(phase3.evidence.identity),
+        identity: structuredClone(revisioned.evidence.identity),
         declaredNodeOrder: [],
         compiledNodeOrder: [],
         observedNodeOrder: [],
@@ -386,9 +386,9 @@ async function certifyRevisionedWorkflow(options: {
         freshProcessRecovered: false,
         publicRuntimeCompleted: false,
         reverseAdapterCompleted: false,
-        phase3: phase3.evidence,
+        phase3: revisioned.evidence,
       },
-      blockers: [certificationFailure(error), ...phase3.blockers],
+      blockers: [certificationFailure(error), ...revisioned.blockers],
     };
   } finally {
     await fs.rm(temporaryRoot, { recursive: true, force: true });
@@ -596,15 +596,15 @@ async function certifyWorkflowRuntimePhases(options: {
       evidence.identityConsistent && reverse.identityConsistent;
 
     const blockers: string[] = [];
-    const phase3 = await certifyPhase3Workflow({
+    const revisioned = await certifyRevisionedWorkflowFixture({
       generatedPackageHash: options.generatedPackageHash,
     });
-    evidence.phase3 = phase3.evidence;
-    blockers.push(...phase3.blockers);
+    evidence.phase3 = revisioned.evidence;
+    blockers.push(...revisioned.blockers);
     if (options.protocol.capabilities?.durability) {
-      const phase4 = await certifyPhase4Workflow(options);
-      evidence.phase4 = phase4.evidence;
-      blockers.push(...phase4.blockers);
+      const durability = await certifyDurabilityFixture(options);
+      evidence.phase4 = durability.evidence;
+      blockers.push(...durability.blockers);
     }
     if (!sameStrings(declared, compiled)) {
       blockers.push("Declared Node order does not match compiled Node order");

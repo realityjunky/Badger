@@ -25848,7 +25848,7 @@ function sameStableValue4(left, right) {
 function sameExecutionIdentity(left, right) {
   return sameStableValue4(left, right);
 }
-function samePhase4ExecutionIdentity(left, right) {
+function sameDurableExecutionIdentity(left, right) {
   return sameExecutionIdentity(left, right) && left.capabilityVersion === 3 && right.capabilityVersion === 3 && left.resolverHash !== void 0 && right.resolverHash !== void 0 && left.resolverHash === right.resolverHash && left.findingCatalogVersion === WORKFLOW_FINDING_CATALOG_VERSION && right.findingCatalogVersion === WORKFLOW_FINDING_CATALOG_VERSION && left.durabilityProfile !== void 0 && right.durabilityProfile !== void 0;
 }
 function durabilityReadOptions(state, key) {
@@ -28034,22 +28034,22 @@ var WorkflowRevisionConflictError = class extends Error {
   verified;
   finding;
 };
-function phase4SubmissionConflict(verified, submission) {
+function durableSubmissionConflict(verified, submission) {
   if (verified.identity.durabilityProfile === void 0) return void 0;
   const runtimeState = verified.state.workflowRuntime;
   if (!runtimeState) {
-    throw new Error("Phase 4 WorkflowRuntime state is missing");
+    throw new Error("Durable WorkflowRuntime state is missing");
   }
   if (!submission.runId) {
-    throw new Error("Phase 4 submission runId is required");
+    throw new Error("Durable submission runId is required");
   }
   if (submission.revision === void 0) {
-    throw new Error("Phase 4 submission revision is required");
+    throw new Error("Durable submission revision is required");
   }
   if (!submission.execution) {
-    throw new Error("Phase 4 submission execution identity is required");
+    throw new Error("Durable submission execution identity is required");
   }
-  let identityMatches = samePhase4ExecutionIdentity(
+  let identityMatches = sameDurableExecutionIdentity(
     submission.execution,
     verified.identity
   );
@@ -28069,8 +28069,8 @@ function phase4SubmissionConflict(verified, submission) {
   }
   return void 0;
 }
-function throwOnPhase4SubmissionConflict(verified, submission) {
-  const finding = phase4SubmissionConflict(verified, submission);
+function throwOnDurableSubmissionConflict(verified, submission) {
+  const finding = durableSubmissionConflict(verified, submission);
   if (finding) throw new WorkflowRevisionConflictError(verified, finding);
 }
 async function assertRevisionFence(location, input, checkPendingAction = true) {
@@ -28456,7 +28456,7 @@ function repairFindings(state) {
 async function prepareWorkflowSubmission(target, submission) {
   const location = resolveWorkflowRunLocation(target);
   const verified = await verifyStoredRun(location);
-  throwOnPhase4SubmissionConflict(verified, submission);
+  throwOnDurableSubmissionConflict(verified, submission);
   if (submission.runId !== void 0 && submission.runId !== verified.state.runId)
     throw new Error("Submission runId does not match Run");
   if (!isDecisionSubmission(submission) && submission.revision !== void 0 && submission.revision !== (verified.state.workflowRuntime?.revision ?? 0))

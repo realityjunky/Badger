@@ -188,11 +188,11 @@ plan identities. The Run state retains the logical revision, current Cycle,
 current Attempt, Cycle ledger, visit ledger, retry context, immutable artifact
 version ledger, and append-only selection ledger.
 
-Phase 4 packages additionally carry a versioned durability profile containing
-enabled capabilities, record bounds, record schema versions, and the finding
-catalog version. That profile is included in the protocol hash, compiled
-package metadata, resolver-plan hash, and execution identity. Phase 4 machine
-and decision submissions must include the observed Run id, logical revision,
+Packages can declare a versioned durability profile containing enabled
+capabilities, record bounds, record schema versions, and the finding catalog
+version. That profile is included in the protocol hash, compiled package
+metadata, resolver-plan hash, and execution identity. When the profile is present,
+machine and decision submissions must include the observed Run id, logical revision,
 pending action id, and complete execution identity.
 The optional `mutation-locks` capability binds `runLockBytes` and the `runLock`
 schema version in the same profile; it enables the protected per-Run lock
@@ -202,15 +202,15 @@ The logical revision starts at `0` and advances exactly once for each accepted
 machine outcome or decision response. Rejected, stale, or route-blocked
 submissions leave the revision and pending Attempt unchanged.
 
-For Phase 4 submissions, an exclusive protected revision claim is created for
+For durable submissions, an exclusive protected revision claim is created for
 the expected revision/action and intended next revision. The claim is checked
 again immediately before durable mutation and the Run state write performs a
 second protected compare-and-swap check. A competing, stale, replayed, or
 cross-Run envelope returns a blocked continuation with the current revision,
 current action identity, and a stable `revision-conflict` finding.
 
-Every Phase 4 start, resume-time action materialization, and accepted submission
-is staged through one protected write-ahead transition journal at
+With `transition-journal` enabled, the runtime stages each start, resume-time
+action materialization, and accepted submission in a protected write-ahead journal at
 `.badger/transition-journal.json`. The bounded journal contains canonical
 previous and intended material plus content identities for every affected state,
 pending-action, artifacts, and trajectory record. Records are applied in a
@@ -367,15 +367,22 @@ identity evidence.
 
 ## Certification run
 
-`eval` retains the Phase 2 certification for the generated package and adds
-separate synthetic Phase 3 and Phase 4 certifications. The Phase 3 fixture is
-generated in a disposable
-temporary directory and contains a machine-derived conditional branch, a
+`eval` checks the generated package and runs synthetic workflows. Saved
+evaluation reports retain their original field names and fixture identities.
+
+| Check | Report field | When it runs |
+| --- | --- | --- |
+| [Linear adapter compatibility](../packages/kernel/src/eval/workflow-runtime-certification.ts) | `runtime.phase2Applicable` | Linear packages. A revisioned package instead checks entry adapter startup and workflow execution. |
+| [Revisioned workflow](../packages/kernel/src/eval/revisioned-workflow-certification.ts) | `runtime.phase3` | Every package. |
+| [Durability](../packages/kernel/src/eval/durability-certification.ts) | `runtime.phase4` | Packages that declare a durability profile. |
+
+The revisioned workflow fixture runs in a disposable temporary directory.
+It contains a machine-derived conditional branch, a
 scoped authorized decision, a terminal choice, a declared bounded Cycle, a
 repeated review Node, a rework Attempt, and Attempt- and Run-lifetime artifacts.
 It has no domain inputs, host services, or network access.
 
-The Phase 3 run starts through a generated state adapter and completes through
+The first Run starts through a generated state adapter and completes through
 the public WorkflowRuntime at a manual location. A second Run starts through
 the public runtime and completes through generated adapters at a standalone
 location. Equivalent manual and standalone Runs are also compared. Fresh
@@ -392,7 +399,7 @@ silently substituted for the other. Rejected submissions must preserve the
 committed continuation. Readiness requires all evidence to be complete and
 current for the evaluated package hash.
 
-When durability is declared, Phase 4 generates one disposable synthetic
+When durability is declared, the evaluator generates a separate disposable
 package containing machine work, a persisted decision, versioned artifacts, a
 verification requirement, a content snapshot, a repair episode, a verified
 checkpoint, and local write/remove/move finalization. It exercises the public
@@ -406,16 +413,11 @@ repair, transaction, final receipt, generated package-tree, adapter, location,
 concurrency, and source-integrity identities. Readiness requires all evidence
 to be complete and current for the evaluated package hash.
 
-The Phase 2 linear certification remains the compatibility gate for legacy
-packages. Phase 3 certification remains unchanged. When a package declares a
-durability profile, Phase 4 certification adds one synthetic current-hash
-stop/go scenario covering every declared durability capability, both Run
-locations, both adapter directions, fresh-process crash boundaries, child-
-process contention, negative cases, and source-integrity boundaries. Phase 4
-certification does not publish or install generated Skills or authorize
-domain execution.
+Durability certification checks both Run locations and both adapter directions.
+It covers negative cases for every required capability. Certification does
+not publish or install generated Skills or authorize domain execution.
 
-## Phase 4 conformance
+## Evidence and operation conformance
 
 Run `npm test -w packages/kernel -- test/operations.test.ts test/provenance.test.ts test/workflow-phase-handoffs.test.ts` to check the public methods, script inventory, recorded digests, historical reports, admission and dependency handling. Run `npm test -w packages/mcp -- test/operations.test.ts test/runtime-contract-conformance.test.ts` for tool discovery and a real mirrored Run with gate delivery, identical replay and conflicting request ID. See [the operation guide](operation-registry.md) for the normalization step. The [provenance index](evidence-provenance.md) reports observations only. Certification still checks the original verifier results, package and execution pin.
 

@@ -65,10 +65,10 @@ function revisionedWorkflow(): WorkflowInput {
   };
 }
 
-function phase4Workflow(): WorkflowInput {
+function durabilityWorkflow(): WorkflowInput {
   const input = revisionedWorkflow();
-  input.name = "phase4-host-workflow";
-  input.goal = "Exercise the Phase 4 certification gate.";
+  input.name = "durability-host-workflow";
+  input.goal = "Exercise the durability certification gate.";
   input.capabilities = {
     ...input.capabilities!,
     durability: {
@@ -98,7 +98,7 @@ function phase4Workflow(): WorkflowInput {
   return input;
 }
 
-describe("WorkflowRuntime Phase 3 certification", () => {
+describe("WorkflowRuntime certification", () => {
   let root: string;
 
   beforeEach(async () => {
@@ -230,7 +230,7 @@ describe("WorkflowRuntime Phase 3 certification", () => {
     });
   }, 15_000);
 
-  it("keeps revisioned generated packages on the Phase 3 gate", async () => {
+  it("skips linear checks for revisioned packages and certifies the revisioned workflow", async () => {
     const input = revisionedWorkflow();
     const protocol = normalizeWorkflow(input).protocol;
     const generated = await generatePackage({
@@ -274,8 +274,8 @@ describe("WorkflowRuntime Phase 3 certification", () => {
     });
   }, 15_000);
 
-  it("exposes a complete current-hash Phase 4 certification", async () => {
-    const input = phase4Workflow();
+  it("exposes a complete current-hash durability certification", async () => {
+    const input = durabilityWorkflow();
     const protocol = normalizeWorkflow(input).protocol;
     const generated = await generatePackage({
       proposal: {
@@ -283,7 +283,7 @@ describe("WorkflowRuntime Phase 3 certification", () => {
         name: protocol.name,
         goal: protocol.goal,
         intent: "new-skill",
-        planHash: "phase4-certification-plan",
+        planHash: "durability-certification-plan",
         workflow: protocol,
         candidates: [],
         blockers: [],
@@ -298,7 +298,7 @@ describe("WorkflowRuntime Phase 3 certification", () => {
         workflow: input,
         defaultLocale: "en",
       },
-      destination: path.join(root, "phase4-generated"),
+      destination: path.join(root, "durability-generated"),
       projectRoot: root,
     });
 
@@ -384,7 +384,7 @@ describe("WorkflowRuntime Phase 3 certification", () => {
       status: "evaluated",
       projectRoot: root,
       planPath: path.join(root, "plan.json"),
-      planHash: "phase4-certification-plan",
+      planHash: "durability-certification-plan",
       draftPath: generated.packageRoot,
       currentHash: generatedPackageHash,
       candidates: [],
@@ -405,38 +405,38 @@ describe("WorkflowRuntime Phase 3 certification", () => {
       "Legacy deterministic scaffold is scaffold-only; migrate before authoring or publication",
     );
 
-    const missingPhase4 = structuredClone(state);
-    delete missingPhase4.eval!.runtime!.phase4;
-    expect(reviewState(missingPhase4).blockers).toContain(
-      "WorkflowRuntime Phase 4 certification evidence is missing",
+    const missingDurabilityEvidence = structuredClone(state);
+    delete missingDurabilityEvidence.eval!.runtime!.phase4;
+    expect(reviewState(missingDurabilityEvidence).blockers).toContain(
+      "WorkflowRuntime durability certification evidence is missing",
     );
 
-    const stalePhase4 = structuredClone(state);
-    stalePhase4.eval!.runtime!.phase4!.evaluatedPackageHash = "0".repeat(64);
-    expect(reviewState(stalePhase4).blockers).toContain(
-      "WorkflowRuntime Phase 4 evidence is stale for the generated package",
+    const staleDurabilityEvidence = structuredClone(state);
+    staleDurabilityEvidence.eval!.runtime!.phase4!.evaluatedPackageHash =
+      "0".repeat(64);
+    expect(reviewState(staleDurabilityEvidence).blockers).toContain(
+      "WorkflowRuntime durability evidence is stale for the generated package",
     );
 
-    const incompletePhase4 = structuredClone(state);
-    incompletePhase4.eval!.runtime!.phase4!.lifecycle.contentDrift = false;
-    expect(reviewState(incompletePhase4).blockers).toContain(
-      "WorkflowRuntime Phase 4 lifecycle evidence is missing: contentDrift",
+    const incompleteDurabilityEvidence = structuredClone(state);
+    incompleteDurabilityEvidence.eval!.runtime!.phase4!.lifecycle.contentDrift = false;
+    expect(reviewState(incompleteDurabilityEvidence).blockers).toContain(
+      "WorkflowRuntime durability lifecycle evidence is missing: contentDrift",
     );
 
-    const wrongPackagePhase4 = structuredClone(state);
-    wrongPackagePhase4.eval!.runtime!.phase4!.generatedPackageHash = "1".repeat(
-      64,
-    );
-    expect(reviewState(wrongPackagePhase4).blockers).toContain(
-      "WorkflowRuntime Phase 4 evidence is stale for the generated package",
+    const wrongPackageDurabilityEvidence = structuredClone(state);
+    wrongPackageDurabilityEvidence.eval!.runtime!.phase4!.generatedPackageHash =
+      "1".repeat(64);
+    expect(reviewState(wrongPackageDurabilityEvidence).blockers).toContain(
+      "WorkflowRuntime durability evidence is stale for the generated package",
     );
 
-    const malformedPhase4 = structuredClone(state);
-    malformedPhase4.eval!.runtime!.phase4 = {} as NonNullable<
-      typeof malformedPhase4.eval.runtime.phase4
+    const malformedDurabilityEvidence = structuredClone(state);
+    malformedDurabilityEvidence.eval!.runtime!.phase4 = {} as NonNullable<
+      typeof malformedDurabilityEvidence.eval.runtime.phase4
     >;
-    expect(reviewState(malformedPhase4).blockers).toContain(
-      "WorkflowRuntime Phase 4 certification is incomplete",
+    expect(reviewState(malformedDurabilityEvidence).blockers).toContain(
+      "WorkflowRuntime durability certification is incomplete",
     );
   }, 120_000);
 });

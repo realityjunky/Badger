@@ -681,7 +681,7 @@ export function durabilityProfileForProtocol(
     : parseWorkflowDurabilityProfile(durability);
 }
 
-export function isPhase4WorkflowProtocol(protocol: WorkflowProtocol): boolean {
+export function isDurableWorkflowProtocol(protocol: WorkflowProtocol): boolean {
   return protocol.capabilities?.durability !== undefined;
 }
 

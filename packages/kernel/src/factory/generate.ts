@@ -419,9 +419,9 @@ The state document at \`${proposal.workflow.state.statePath}\` is a derived comp
 ## Certification boundary
 
 \`badger eval\` runs current-hash WorkflowRuntime checks, including a
-synthetic Phase 3 decision-and-cycle lifecycle. Passing evaluation proves only
-deterministic runtime and adapter behavior; it does not authorize domain
-execution or package installation.
+synthetic revisioned workflow with a decision and a bounded Cycle. Passing
+evaluation proves only deterministic runtime and adapter behavior. It grants
+no permission to execute a domain workflow or install a package.
 
 ## Runtime Contract
 

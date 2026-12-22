@@ -231,26 +231,29 @@ describe("standalone Creator lifecycle", () => {
         expect.stringMatching(/Source evidence hashes conflict/iu),
       ]),
     );
-    const missingPhase3 = structuredClone(
+    const missingRevisionedEvidence = structuredClone(
       await readState(project, initial.name),
     );
-    delete missingPhase3.eval!.runtime!.phase3;
-    expect(reviewState(missingPhase3).blockers).toContain(
-      "WorkflowRuntime Phase 3 certification evidence is missing",
+    delete missingRevisionedEvidence.eval!.runtime!.phase3;
+    expect(reviewState(missingRevisionedEvidence).blockers).toContain(
+      "WorkflowRuntime revisioned workflow certification evidence is missing",
     );
-    const malformedPhase3 = structuredClone(
+    const malformedRevisionedEvidence = structuredClone(
       await readState(project, initial.name),
     );
-    malformedPhase3.eval!.runtime!.phase3 = {} as NonNullable<
-      typeof malformedPhase3.eval.runtime.phase3
+    malformedRevisionedEvidence.eval!.runtime!.phase3 = {} as NonNullable<
+      typeof malformedRevisionedEvidence.eval.runtime.phase3
     >;
-    expect(reviewState(malformedPhase3).blockers).toContain(
-      "WorkflowRuntime Phase 3 certification evidence is invalid",
+    expect(reviewState(malformedRevisionedEvidence).blockers).toContain(
+      "WorkflowRuntime revisioned workflow certification evidence is invalid",
     );
-    const stalePhase3 = structuredClone(await readState(project, initial.name));
-    stalePhase3.eval!.runtime!.phase3!.generatedPackageHash = "0".repeat(64);
-    expect(reviewState(stalePhase3).blockers).toContain(
-      "WorkflowRuntime Phase 3 evidence is stale for the generated package",
+    const staleRevisionedEvidence = structuredClone(
+      await readState(project, initial.name),
+    );
+    staleRevisionedEvidence.eval!.runtime!.phase3!.generatedPackageHash =
+      "0".repeat(64);
+    expect(reviewState(staleRevisionedEvidence).blockers).toContain(
+      "WorkflowRuntime revisioned workflow evidence is stale for the generated package",
     );
     const stale = structuredClone(await readState(project, initial.name));
     stale.eval!.runtime!.identity.packageHash = "0".repeat(64);

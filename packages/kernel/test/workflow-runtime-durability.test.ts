@@ -51,13 +51,13 @@ const transitionJournalProfile = {
   },
 } as const;
 
-type Phase4Protocol = WorkflowProtocol & {
+type DurableProtocol = WorkflowProtocol & {
   capabilities: NonNullable<WorkflowProtocol["capabilities"]> & {
     durability: typeof durabilityProfile;
   };
 };
 
-type Phase4JournalProtocol = WorkflowProtocol & {
+type JournalProtocol = WorkflowProtocol & {
   capabilities: NonNullable<WorkflowProtocol["capabilities"]> & {
     durability: typeof transitionJournalProfile;
   };
@@ -80,10 +80,10 @@ function node(id: string): WorkflowInput["customNodes"][number] {
   };
 }
 
-function phase4Protocol(): Phase4Protocol {
+function durableProtocol(): DurableProtocol {
   return normalizeWorkflow({
     kind: "workflow-kernel",
-    name: "phase-four-workflow",
+    name: "durable-workflow",
     goal: "Run a protected revision workflow.",
     customNodes: [node("prepare"), node("finish")],
     capabilities: {
@@ -91,22 +91,22 @@ function phase4Protocol(): Phase4Protocol {
       features: ["conditional-routing", "revisioned-attempts"],
       durability: structuredClone(durabilityProfile),
     },
-  }).protocol as Phase4Protocol;
+  }).protocol as DurableProtocol;
 }
 
-function phase4JournalProtocol(): Phase4JournalProtocol {
-  const protocol = phase4Protocol();
+function journalProtocol(): JournalProtocol {
+  const protocol = durableProtocol();
   protocol.capabilities = {
     ...protocol.capabilities!,
     durability: structuredClone(transitionJournalProfile),
-  } as Phase4JournalProtocol["capabilities"];
-  return protocol as Phase4JournalProtocol;
+  } as JournalProtocol["capabilities"];
+  return protocol as JournalProtocol;
 }
 
-function phase4DecisionProtocol(): Phase4Protocol {
+function durableDecisionProtocol(): DurableProtocol {
   return normalizeWorkflow({
     kind: "workflow-kernel",
-    name: "phase-four-decision",
+    name: "durable-decision",
     goal: "Run a protected decision workflow.",
     capabilities: {
       version: 3,
@@ -148,10 +148,10 @@ function phase4DecisionProtocol(): Phase4Protocol {
         { from: "finish", to: null, condition: "success" },
       ],
     },
-  }).protocol as Phase4Protocol;
+  }).protocol as DurableProtocol;
 }
 
-describe("WorkflowRuntime Phase 4 revision fences", () => {
+describe("WorkflowRuntime durable revision fences", () => {
   let root: string;
   let runRoot: string;
 
@@ -170,7 +170,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
 
   it("refuses an overlapping stale submission without a durability profile before it can disturb a live commit", async () => {
     const runtime = createWorkflowRuntime();
-    const protocol = phase4Protocol();
+    const protocol = durableProtocol();
     delete protocol.capabilities.durability;
     const started = await runtime.start({
       protocol,
@@ -242,7 +242,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
 
   it("captures the versioned durability profile in package and Run identity", async () => {
     const started = await createWorkflowRuntime().start({
-      protocol: phase4Protocol(),
+      protocol: durableProtocol(),
       runRoot,
       runId: "profile-run",
     });
@@ -257,7 +257,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
   it("retries a public projection across every replacement by a genuine committing writer", async () => {
     const runtime = createWorkflowRuntime();
     const started = await runtime.start({
-      protocol: phase4Protocol(),
+      protocol: durableProtocol(),
       runRoot,
       runId: "journal-reader",
     });
@@ -345,7 +345,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
   it("retries the Run state and trajectory reads that a genuine committing writer replaces", async () => {
     const runtime = createWorkflowRuntime();
     const started = await runtime.start({
-      protocol: phase4Protocol(),
+      protocol: durableProtocol(),
       runRoot,
       runId: "record-reader",
     });
@@ -436,7 +436,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
 
   it("captures an explicit transition-journal capability and bound", async () => {
     const started = await createWorkflowRuntime().start({
-      protocol: phase4JournalProtocol(),
+      protocol: journalProtocol(),
       runRoot,
       runId: "explicit-journal-profile-run",
     });
@@ -469,7 +469,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
       "Unsupported Workflow durability schema version: revisionClaim",
     ],
   ])("rejects %s before creating a Run", async (_name, mutate, message) => {
-    const protocol = phase4Protocol();
+    const protocol = durableProtocol();
     mutate(
       protocol.capabilities!.durability as unknown as Record<string, unknown>,
     );
@@ -487,7 +487,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
   it("accepts one competing submission and returns one non-mutating conflict", async () => {
     const runtime = createWorkflowRuntime();
     const started = await runtime.start({
-      protocol: phase4Protocol(),
+      protocol: durableProtocol(),
       runRoot,
       runId: "concurrent-run",
     });
@@ -549,7 +549,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
   it("requires explicit recovery and rolls forward a crashed transition", async () => {
     const runtime = createWorkflowRuntime();
     const started = await runtime.start({
-      protocol: phase4Protocol(),
+      protocol: durableProtocol(),
       runRoot,
       runId: "journal-run",
     });
@@ -649,7 +649,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
 
     await expect(
       runtime.start({
-        protocol: phase4Protocol(),
+        protocol: durableProtocol(),
         runRoot,
         runId: `fault-${phase}`,
       }),
@@ -670,7 +670,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
   it("blocks recovery on an unknown record identity without guessing", async () => {
     const runtime = createWorkflowRuntime();
     const started = await runtime.start({
-      protocol: phase4Protocol(),
+      protocol: durableProtocol(),
       runRoot,
       runId: "unknown-record-run",
     });
@@ -721,7 +721,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
   it("recovers decision receipts and terminal writes exactly once", async () => {
     const runtime = createWorkflowRuntime();
     const started = await runtime.start({
-      protocol: phase4DecisionProtocol(),
+      protocol: durableDecisionProtocol(),
       runRoot,
       runId: "journal-decision-run",
     });
@@ -810,7 +810,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
   ] as const)("recovers after a fault during %s", async (phase) => {
     const runtime = createWorkflowRuntime();
     const started = await runtime.start({
-      protocol: phase4Protocol(),
+      protocol: durableProtocol(),
       runRoot,
       runId: `recovery-fault-${phase}`,
     });
@@ -857,7 +857,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
 
   it("returns the authoritative continuation for stale and cross-Run submissions", async () => {
     const runtime = createWorkflowRuntime();
-    const protocol = phase4Protocol();
+    const protocol = durableProtocol();
     const first = await runtime.start({
       protocol,
       runRoot,
@@ -920,7 +920,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
   it("fences competing decision responses and records one receipt", async () => {
     const runtime = createWorkflowRuntime();
     const started = await runtime.start({
-      protocol: phase4DecisionProtocol(),
+      protocol: durableDecisionProtocol(),
       runRoot,
       runId: "decision-run",
     });
@@ -957,7 +957,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
 
   it("enforces the same fence through generated adapters", async () => {
     const projectRoot = path.join(root, "generated-project");
-    const protocol = phase4Protocol();
+    const protocol = durableProtocol();
     const generated = await generatePackage({
       proposal: {
         schemaVersion: 1,
@@ -999,7 +999,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
       "--run-root",
       generatedRunRoot,
       "--run-id",
-      "generated-phase4-run",
+      "generated-durable-run",
     ]);
     const submissions = await Promise.all(
       [0, 1].map(() =>
@@ -1040,7 +1040,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
 
   it("recovers a generated child-process interruption through the public runtime", async () => {
     const projectRoot = path.join(root, "generated-journal-project");
-    const protocol = phase4Protocol();
+    const protocol = durableProtocol();
     const generated = await generatePackage({
       proposal: {
         schemaVersion: 1,
@@ -1117,7 +1117,7 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
 
   it("covers commit and recovery evidence boundaries in fresh processes", async () => {
     const projectRoot = path.join(root, "generated-boundary-project");
-    const protocol = phase4Protocol();
+    const protocol = durableProtocol();
     const generated = await generatePackage({
       proposal: {
         schemaVersion: 1,
@@ -1241,9 +1241,9 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
     }
   }, 60000);
 
-  it("binds generated decision adapters to the Phase 4 Run identity", async () => {
+  it("binds generated decision adapters to the durable Run identity", async () => {
     const projectRoot = path.join(root, "generated-decision-project");
-    const protocol = phase4DecisionProtocol();
+    const protocol = durableDecisionProtocol();
     const generated = await generatePackage({
       proposal: {
         schemaVersion: 1,
@@ -1356,13 +1356,13 @@ describe("WorkflowRuntime Phase 4 revision fences", () => {
     const standaloneLocation = {
       kind: "standalone" as const,
       projectRoot: path.join(root, "standalone-project"),
-      runId: "location-phase4-run",
+      runId: "location-durable-run",
     };
-    const protocol = phase4Protocol();
+    const protocol = durableProtocol();
     const manual = await runtime.start({
       protocol,
       location: manualLocation,
-      runId: "location-phase4-run",
+      runId: "location-durable-run",
     });
     const standalone = await runtime.start({
       protocol: structuredClone(protocol),

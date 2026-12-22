@@ -487,7 +487,7 @@ function sameExecutionIdentity(
   return sameStableValue(left, right);
 }
 
-function samePhase4ExecutionIdentity(
+function sameDurableExecutionIdentity(
   left: WorkflowExecutionIdentity,
   right: WorkflowExecutionIdentity,
 ): boolean {
@@ -3424,25 +3424,25 @@ class WorkflowRevisionConflictError extends Error {
   }
 }
 
-function phase4SubmissionConflict(
+function durableSubmissionConflict(
   verified: VerifiedWorkflowRun,
   submission: WorkflowSubmission,
 ): WorkflowFinding | undefined {
   if (verified.identity.durabilityProfile === undefined) return undefined;
   const runtimeState = verified.state.workflowRuntime;
   if (!runtimeState) {
-    throw new Error("Phase 4 WorkflowRuntime state is missing");
+    throw new Error("Durable WorkflowRuntime state is missing");
   }
   if (!submission.runId) {
-    throw new Error("Phase 4 submission runId is required");
+    throw new Error("Durable submission runId is required");
   }
   if (submission.revision === undefined) {
-    throw new Error("Phase 4 submission revision is required");
+    throw new Error("Durable submission revision is required");
   }
   if (!submission.execution) {
-    throw new Error("Phase 4 submission execution identity is required");
+    throw new Error("Durable submission execution identity is required");
   }
-  let identityMatches = samePhase4ExecutionIdentity(
+  let identityMatches = sameDurableExecutionIdentity(
     submission.execution,
     verified.identity,
   );
@@ -3473,11 +3473,11 @@ function phase4SubmissionConflict(
   return undefined;
 }
 
-function throwOnPhase4SubmissionConflict(
+function throwOnDurableSubmissionConflict(
   verified: VerifiedWorkflowRun,
   submission: WorkflowSubmission,
 ): void {
-  const finding = phase4SubmissionConflict(verified, submission);
+  const finding = durableSubmissionConflict(verified, submission);
   if (finding) throw new WorkflowRevisionConflictError(verified, finding);
 }
 
@@ -4010,7 +4010,7 @@ async function prepareWorkflowSubmission(
 ): Promise<PreparedWorkflowSubmission> {
   const location = resolveWorkflowRunLocation(target);
   const verified = await verifyStoredRun(location);
-  throwOnPhase4SubmissionConflict(verified, submission);
+  throwOnDurableSubmissionConflict(verified, submission);
   if (
     submission.runId !== undefined &&
     submission.runId !== verified.state.runId

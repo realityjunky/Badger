@@ -566,14 +566,14 @@ function ReportChecks({ report }: { report: EvalReport }) {
     });
     if (report.runtime.phase3)
       phases.push({
-        key: "phase3",
-        title: t("evaluation.phase3"),
+        key: "revisionedWorkflow",
+        title: t("evaluation.revisionedWorkflow"),
         evidence: report.runtime.phase3 as unknown as Record<string, unknown>,
       });
     if (report.runtime.phase4)
       phases.push({
-        key: "phase4",
-        title: t("evaluation.phase4"),
+        key: "durability",
+        title: t("evaluation.durability"),
         evidence: report.runtime.phase4 as unknown as Record<string, unknown>,
       });
     if (report.runtime.artifactReceipts)
@@ -719,7 +719,9 @@ function Evidence({
                 <Tag color={item ? "success" : "error"}>
                   {t(item ? "evaluation.passed" : "evaluation.notPassed")}
                 </Tag>
-                {label(prefix + key)}
+                {key === "phase2Applicable"
+                  ? t("evaluation.linearApplicable")
+                  : label(prefix + key)}
               </>
             ) : (
               <details>

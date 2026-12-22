@@ -658,17 +658,17 @@ finding codes, required actions, and `requiresUserDecision` instead of parsing
 messages.
 
 Submissions are bound to the pending action with `actionId` and may identify
-the expected Workflow Node with `nodeId`. Phase 4 submissions additionally
-carry the observed `runId`, logical `revision`, and complete `execution`
+the expected Workflow Node with `nodeId`. When the workflow declares durability,
+submissions must also carry the observed `runId`, logical `revision`, and complete `execution`
 identity. The runtime checks those values before validation and again at the
 protected compare-and-swap boundary; a conflicting submission returns the
 current continuation with a structured `revision-conflict` finding and does
-not change committed Run records. Each accepted Phase 4 transition leaves a
+not change committed Run records. Each accepted durable transition leaves a
 protected transition-addressed revision claim, so replaying the same transition
 cannot advance the Run twice. Output Schema evidence is supplied
 under `evidence`, while required Skill-call, augmentation, and guardrail proof
 may use the corresponding check identifiers in `evidence.completedChecks`.
-Phase 4 mutations are first staged behind a protected write-ahead journal at
+The `transition-journal` capability stages mutations in a protected write-ahead journal at
 `.badger/transition-journal.json`. The journal records the operation, execution
 identity, revision/action boundary, and exact previous and intended material for
 each affected Run record. `resume` and `submit` return a `recovery-required`
@@ -752,16 +752,16 @@ Generated state and guard adapters may forward `status: "failed"` outcomes and
 repair decision payloads; they do not evaluate budgets, signatures, overrides,
 or stop conditions.
 
-`eval` runs the Phase 2 certification over the generated package and separate
-synthetic Phase 3 and Phase 4 lifecycle certifications. A durability-declaring
-package receives the Phase 4 stop/go matrix over one generated synthetic
-package. The report binds the evaluated package hash to the normalized
+`eval` checks the generated package's adapters and runs a synthetic revisioned
+workflow. Linear packages also undergo the full linear compatibility checks.
+When the package declares a durability profile, a separate synthetic workflow
+exercises durability and recovery. The report binds the evaluated package hash to the normalized
 protocol, compiled package, immutable Engine snapshot, resolver-plan,
 capability, Node/action, route, Cycle, Attempt, artifact, decision, snapshot,
 receipt, checkpoint, repair, transaction, final-receipt, projection,
 fresh-process, concurrency, and source-integrity evidence. Evaluated-package
 and synthetic-fixture tree hashes remain distinct. Review readiness fails closed
-on missing, stale, mismatched, truncated, or incomplete Phase 4 evidence.
+on missing, stale, mismatched, truncated, or incomplete durability evidence.
 The fixtures use only disposable synthetic files and do not authorize domain
 execution or package installation.
 

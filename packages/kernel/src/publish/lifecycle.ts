@@ -2,8 +2,8 @@ import { promises as fs } from "node:fs";
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import {
-  WORKFLOW_RUNTIME_PHASE3_NEGATIVE_CASES,
-  WORKFLOW_RUNTIME_PHASE4_NEGATIVE_CASES,
+  WORKFLOW_RUNTIME_REVISIONED_NEGATIVE_CASES,
+  WORKFLOW_RUNTIME_DURABILITY_NEGATIVE_CASES,
   type CompositeReadiness,
   type CreatorState,
   type PublicationReadinessEvidence,
@@ -474,15 +474,21 @@ function runtimeEvidenceBlockers(state: CreatorState): string[] {
   return blockers;
 }
 
-function phase3EvidenceBlockersUnchecked(state: CreatorState): string[] {
+function revisionedWorkflowEvidenceBlockersUnchecked(
+  state: CreatorState,
+): string[] {
   const runtime = state.eval?.runtime?.phase3;
   if (!runtime) {
-    return ["WorkflowRuntime Phase 3 certification evidence is missing"];
+    return [
+      "WorkflowRuntime revisioned workflow certification evidence is missing",
+    ];
   }
   const blockers: string[] = [];
   const hashPattern = /^[a-f0-9]{64}$/u;
   if (runtime.status !== "certified" || runtime.completed !== true) {
-    blockers.push("WorkflowRuntime Phase 3 certification is incomplete");
+    blockers.push(
+      "WorkflowRuntime revisioned workflow certification is incomplete",
+    );
   }
   if (
     !hashPattern.test(runtime.generatedPackageHash) ||
@@ -492,7 +498,7 @@ function phase3EvidenceBlockersUnchecked(state: CreatorState): string[] {
     runtime.evaluatedPackageHash !== state.currentHash
   ) {
     blockers.push(
-      "WorkflowRuntime Phase 3 evidence is stale for the generated package",
+      "WorkflowRuntime revisioned workflow evidence is stale for the generated package",
     );
   }
   if (
@@ -508,14 +514,18 @@ function phase3EvidenceBlockersUnchecked(state: CreatorState): string[] {
       (stepId) => typeof stepId !== "string" || stepId.length === 0,
     )
   ) {
-    blockers.push("WorkflowRuntime Phase 3 identity evidence is invalid");
+    blockers.push(
+      "WorkflowRuntime revisioned workflow identity evidence is invalid",
+    );
   } else if (runtime.identity.packageHash !== runtime.identity.snapshotHash) {
     blockers.push(
-      "WorkflowRuntime Phase 3 package and snapshot identities differ",
+      "WorkflowRuntime revisioned workflow package and snapshot identities differ",
     );
   }
   if (!sameStrings(runtime.expectedVisitOrder, runtime.observedVisitOrder)) {
-    blockers.push("WorkflowRuntime Phase 3 visit order evidence differs");
+    blockers.push(
+      "WorkflowRuntime revisioned workflow visit order evidence differs",
+    );
   }
   const requiredFlags: Array<[string, boolean]> = [
     ["continue disposition", runtime.dispositions.continue],
@@ -566,7 +576,7 @@ function phase3EvidenceBlockersUnchecked(state: CreatorState): string[] {
   ];
   for (const [label, passed] of requiredFlags) {
     if (passed !== true) {
-      blockers.push(`WorkflowRuntime Phase 3 ${label} is missing`);
+      blockers.push(`WorkflowRuntime revisioned workflow ${label} is missing`);
     }
   }
   if (
@@ -574,23 +584,27 @@ function phase3EvidenceBlockersUnchecked(state: CreatorState): string[] {
     runtime.cycle.repeatedNodeVisits !== 2 ||
     runtime.decisions.receiptCount !== 2
   ) {
-    blockers.push("WorkflowRuntime Phase 3 ledger counts are incomplete");
+    blockers.push(
+      "WorkflowRuntime revisioned workflow ledger counts are incomplete",
+    );
   }
-  for (const name of WORKFLOW_RUNTIME_PHASE3_NEGATIVE_CASES) {
+  for (const name of WORKFLOW_RUNTIME_REVISIONED_NEGATIVE_CASES) {
     if (runtime.negativeCases[name] !== true) {
       blockers.push(
-        `WorkflowRuntime Phase 3 negative case is missing: ${name}`,
+        `WorkflowRuntime revisioned workflow negative case is missing: ${name}`,
       );
     }
   }
   return blockers;
 }
 
-function phase3EvidenceBlockers(state: CreatorState): string[] {
+function revisionedWorkflowEvidenceBlockers(state: CreatorState): string[] {
   try {
-    return phase3EvidenceBlockersUnchecked(state);
+    return revisionedWorkflowEvidenceBlockersUnchecked(state);
   } catch {
-    return ["WorkflowRuntime Phase 3 certification evidence is invalid"];
+    return [
+      "WorkflowRuntime revisioned workflow certification evidence is invalid",
+    ];
   }
 }
 
@@ -614,7 +628,7 @@ function isProtectedPath(candidate: string): boolean {
   return segments.includes("raw_data") || segments.includes("raw_skills");
 }
 
-function phase4DeclaredByPackage(state: CreatorState): boolean {
+function packageDeclaresDurability(state: CreatorState): boolean {
   if (state.eval?.runtime?.identity?.durabilityProfile !== undefined) {
     return true;
   }
@@ -648,20 +662,20 @@ function phase4DeclaredByPackage(state: CreatorState): boolean {
   }
 }
 
-function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
-  if (!phase4DeclaredByPackage(state)) return [];
+function durabilityEvidenceBlockersUnchecked(state: CreatorState): string[] {
+  if (!packageDeclaresDurability(state)) return [];
   const runtime = state.eval?.runtime;
   const raw = runtime?.phase4 as unknown;
   if (!isRecord(raw)) {
-    return ["WorkflowRuntime Phase 4 certification evidence is missing"];
+    return ["WorkflowRuntime durability certification evidence is missing"];
   }
   const blockers: string[] = [];
   const hashPattern = /^[a-f0-9]{64}$/u;
   if (raw.fixtureName !== "phase4-certification-workflow") {
-    blockers.push("WorkflowRuntime Phase 4 fixture identity is invalid");
+    blockers.push("WorkflowRuntime durability fixture identity is invalid");
   }
   if (raw.status !== "certified" || raw.completed !== true) {
-    blockers.push("WorkflowRuntime Phase 4 certification is incomplete");
+    blockers.push("WorkflowRuntime durability certification is incomplete");
   }
   for (const [label, value] of [
     ["generatedPackageHash", raw.generatedPackageHash],
@@ -669,7 +683,7 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
     ["fixturePackageHash", raw.fixturePackageHash],
   ] as const) {
     if (typeof value !== "string" || !hashPattern.test(value)) {
-      blockers.push(`WorkflowRuntime Phase 4 ${label} is invalid`);
+      blockers.push(`WorkflowRuntime durability ${label} is invalid`);
     }
   }
   if (
@@ -678,18 +692,18 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
     raw.evaluatedPackageHash !== state.currentHash
   ) {
     blockers.push(
-      "WorkflowRuntime Phase 4 evidence is stale for the generated package",
+      "WorkflowRuntime durability evidence is stale for the generated package",
     );
   }
   if (!runtime || raw.generatedPackageHash !== runtime.generatedPackageHash) {
     blockers.push(
-      "WorkflowRuntime Phase 4 evidence is not bound to the runtime report",
+      "WorkflowRuntime durability evidence is not bound to the runtime report",
     );
   }
 
   const identity = raw.identity;
   if (!isRecord(identity)) {
-    blockers.push("WorkflowRuntime Phase 4 execution identity is missing");
+    blockers.push("WorkflowRuntime durability execution identity is missing");
   } else {
     for (const [label, value] of [
       ["protocolHash", identity.protocolHash],
@@ -698,12 +712,14 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
       ["resolverHash", identity.resolverHash],
     ] as const) {
       if (typeof value !== "string" || !hashPattern.test(value)) {
-        blockers.push(`WorkflowRuntime Phase 4 identity ${label} is invalid`);
+        blockers.push(
+          `WorkflowRuntime durability identity ${label} is invalid`,
+        );
       }
     }
     if (identity.packageHash !== identity.snapshotHash) {
       blockers.push(
-        "WorkflowRuntime Phase 4 package and snapshot identities differ",
+        "WorkflowRuntime durability package and snapshot identities differ",
       );
     }
     if (
@@ -715,11 +731,13 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
         (stepId) => typeof stepId !== "string" || stepId.length === 0,
       )
     ) {
-      blockers.push("WorkflowRuntime Phase 4 Node-to-step identity is invalid");
+      blockers.push(
+        "WorkflowRuntime durability Node-to-step identity is invalid",
+      );
     }
     const profile = identity.durabilityProfile;
     if (!isRecord(profile)) {
-      blockers.push("WorkflowRuntime Phase 4 durability profile is missing");
+      blockers.push("WorkflowRuntime durability profile is missing");
     } else {
       const rawCapabilities = profile.capabilities;
       const capabilities = Array.isArray(rawCapabilities)
@@ -754,7 +772,7 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
           JSON.stringify([...declaredCapabilities].sort())
       ) {
         blockers.push(
-          "WorkflowRuntime Phase 4 declared capabilities do not match the profile",
+          "WorkflowRuntime durability declared capabilities do not match the profile",
         );
       }
       if (
@@ -762,12 +780,10 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
           (capability) => !capabilities.includes(capability),
         )
       ) {
-        blockers.push(
-          "WorkflowRuntime Phase 4 durability capabilities are incomplete",
-        );
+        blockers.push("WorkflowRuntime durability capabilities are incomplete");
       }
       if (profile.findingCatalogVersion !== 1) {
-        blockers.push("WorkflowRuntime Phase 4 catalog identity is invalid");
+        blockers.push("WorkflowRuntime durability catalog identity is invalid");
       }
       const schemaVersions = profile.schemaVersions;
       const requiredSchemaVersions = [
@@ -790,7 +806,9 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
         !isRecord(schemaVersions) ||
         requiredSchemaVersions.some((key) => schemaVersions[key] !== 1)
       ) {
-        blockers.push("WorkflowRuntime Phase 4 schema identity is incomplete");
+        blockers.push(
+          "WorkflowRuntime durability schema identity is incomplete",
+        );
       }
     }
   }
@@ -811,12 +829,12 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
         "finalizationConfirmed",
         "finalReceipt",
       ],
-      "WorkflowRuntime Phase 4 lifecycle",
+      "WorkflowRuntime durability lifecycle",
     ),
     ...requiredTrueFields(
       raw.locations,
       ["manual", "standalone", "equivalent"],
-      "WorkflowRuntime Phase 4 location",
+      "WorkflowRuntime durability location",
     ),
     ...requiredTrueFields(
       raw.adapters,
@@ -826,7 +844,7 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
         "thin",
         "projectionsConsistent",
       ],
-      "WorkflowRuntime Phase 4 adapter",
+      "WorkflowRuntime durability adapter",
     ),
     ...requiredTrueFields(
       raw.freshProcess,
@@ -839,7 +857,7 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
         "crashBoundaries",
         "converged",
       ],
-      "WorkflowRuntime Phase 4 fresh-process",
+      "WorkflowRuntime durability fresh-process",
     ),
   );
   for (const [label, value] of [
@@ -863,7 +881,7 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
           "noDuplicateReceipt",
           "noDuplicateNextAction",
         ],
-        `WorkflowRuntime Phase 4 ${label} concurrency`,
+        `WorkflowRuntime durability ${label} concurrency`,
       ),
     );
   }
@@ -887,21 +905,23 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
         "finalizationReceipt",
         "generatedPackageTree",
       ],
-      "WorkflowRuntime Phase 4 identity",
+      "WorkflowRuntime durability identity",
     ),
   );
   if (raw.allNegativeCases !== true) {
     blockers.push(
-      "WorkflowRuntime Phase 4 negative-case evidence is incomplete",
+      "WorkflowRuntime durability negative-case evidence is incomplete",
     );
   }
   if (!isRecord(raw.negativeCases)) {
-    blockers.push("WorkflowRuntime Phase 4 negative-case evidence is missing");
+    blockers.push(
+      "WorkflowRuntime durability negative-case evidence is missing",
+    );
   } else {
-    for (const name of WORKFLOW_RUNTIME_PHASE4_NEGATIVE_CASES) {
+    for (const name of WORKFLOW_RUNTIME_DURABILITY_NEGATIVE_CASES) {
       if (raw.negativeCases[name] !== true) {
         blockers.push(
-          `WorkflowRuntime Phase 4 negative case is missing: ${name}`,
+          `WorkflowRuntime durability negative case is missing: ${name}`,
         );
       }
     }
@@ -919,30 +939,34 @@ function phase4EvidenceBlockersUnchecked(state: CreatorState): string[] {
     ],
   ] as const) {
     blockers.push(
-      ...requiredTrueFields(value, fields, `WorkflowRuntime Phase 4 ${label}`),
+      ...requiredTrueFields(
+        value,
+        fields,
+        `WorkflowRuntime durability ${label}`,
+      ),
     );
   }
   if (raw.generatedAdaptersThin !== true) {
     blockers.push(
-      "WorkflowRuntime Phase 4 generated adapter evidence is missing",
+      "WorkflowRuntime durability generated adapter evidence is missing",
     );
   }
   if (raw.legacyRunUnchanged !== true) {
-    blockers.push("WorkflowRuntime Phase 4 legacy Run evidence is missing");
+    blockers.push("WorkflowRuntime durability legacy Run evidence is missing");
   }
   if (raw.sourceIntegrity !== true) {
     blockers.push(
-      "WorkflowRuntime Phase 4 source-integrity evidence is missing",
+      "WorkflowRuntime durability source-integrity evidence is missing",
     );
   }
   return blockers;
 }
 
-function phase4EvidenceBlockers(state: CreatorState): string[] {
+function durabilityEvidenceBlockers(state: CreatorState): string[] {
   try {
-    return phase4EvidenceBlockersUnchecked(state);
+    return durabilityEvidenceBlockersUnchecked(state);
   } catch {
-    return ["WorkflowRuntime Phase 4 certification evidence is invalid"];
+    return ["WorkflowRuntime durability certification evidence is invalid"];
   }
 }
 
@@ -1106,8 +1130,8 @@ export function reviewState(
   runtimeBlockers.push(...packageHash.blockers);
   runtimeBlockers.push(...sourceEvidence.blockers);
   runtimeBlockers.push(...evaluation.blockers);
-  runtimeBlockers.push(...phase3EvidenceBlockers(state));
-  runtimeBlockers.push(...phase4EvidenceBlockers(state));
+  runtimeBlockers.push(...revisionedWorkflowEvidenceBlockers(state));
+  runtimeBlockers.push(...durabilityEvidenceBlockers(state));
   blockers.push(...runtimeBlockers);
   const runtime = {
     state: runtimeBlockers.length === 0 ? "ready" : "blocked",

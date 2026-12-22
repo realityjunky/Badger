@@ -873,7 +873,7 @@ function routingCondition(
   return condition;
 }
 
-function phase3Enabled(input: WorkflowInput): boolean {
+function revisionedAttemptsEnabled(input: WorkflowInput): boolean {
   return Boolean(
     input.phaseHandoffs !== undefined ||
     input.capabilities?.version === 3 ||
@@ -904,7 +904,7 @@ function versionedArtifactsEnabled(input: WorkflowInput): boolean {
 function routingEdges(
   input: WorkflowInput,
   nodes: NodeProtocol[],
-  phase3: boolean,
+  revisioned: boolean,
 ): WorkflowTransition[] {
   if (input.routing?.transitions?.length) {
     const fields = routingFields(
@@ -912,7 +912,7 @@ function routingEdges(
     );
     return input.routing.transitions.map((edge) => ({
       ...edge,
-      ...(phase3 ? { when: routingCondition(edge.when, fields) } : {}),
+      ...(revisioned ? { when: routingCondition(edge.when, fields) } : {}),
     }));
   }
   return defaultEdges(nodes);
@@ -920,9 +920,9 @@ function routingEdges(
 
 function protocolCapabilities(
   input: WorkflowInput,
-  phase3: boolean,
+  revisioned: boolean,
 ): WorkflowProtocolCapabilities | undefined {
-  if (!phase3) return undefined;
+  if (!revisioned) return undefined;
   const features = new Set(input.capabilities?.features ?? []);
   features.add("conditional-routing");
   features.add("revisioned-attempts");
@@ -1059,8 +1059,8 @@ export function normalizeWorkflow(input: WorkflowInput): NormalizedWorkflow {
   const approvalProblems = approvalRequirementProblems(nodes, outputSchemas);
   if (approvalProblems.length)
     throw new Error(approvalProblems.map(({ message }) => message).join("\n"));
-  const phase3 = phase3Enabled(input);
-  const edges = routingEdges(input, nodes, phase3);
+  const revisioned = revisionedAttemptsEnabled(input);
+  const edges = routingEdges(input, nodes, revisioned);
   const routes = routeSummary(input, nodes);
   const protocol: WorkflowProtocol = {
     schemaVersion: input.phaseHandoffs ? 2 : 1,
@@ -1076,10 +1076,10 @@ export function normalizeWorkflow(input: WorkflowInput): NormalizedWorkflow {
     nodes,
     edges,
     outputSchemas,
-    ...(protocolCapabilities(input, phase3)
-      ? { capabilities: protocolCapabilities(input, phase3) }
+    ...(protocolCapabilities(input, revisioned)
+      ? { capabilities: protocolCapabilities(input, revisioned) }
       : {}),
-    ...(phase3
+    ...(revisioned
       ? {
           routing: {
             transitions: structuredClone(edges),
