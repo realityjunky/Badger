@@ -55,7 +55,10 @@ export function RunFlowchart({
   );
   const edges: DiagramEdge[] = (flow?.edges ?? []).map((edge, index) => ({
     ...edge,
-    label: `${edge.from} → ${edge.to} · ${edge.label}`,
+    label:
+      edge.from === edge.to
+        ? edge.label
+        : `${edge.from} → ${edge.to} · ${edge.label}`,
     kind: "route",
     id: String(index),
     variant:

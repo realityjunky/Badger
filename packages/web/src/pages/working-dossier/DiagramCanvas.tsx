@@ -4,6 +4,8 @@ import {
   MinusOutlined,
   PlusOutlined,
 } from "@ant-design/icons";
+import type { MapSymbol } from "@realityjunky/badger";
+import { Dropdown } from "antd";
 import {
   useId,
   useLayoutEffect,
@@ -27,6 +29,109 @@ export type DiagramHighlights = Record<EdgeKind | "node", Set<string>>;
 
 const MAX_HEIGHT = 520;
 
+type SelectEdge = (edge: DiagramEdge, symbol?: MapSymbol) => void;
+
+export function SelfLoopIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="diagram-self-loop-icon"
+      width="18"
+      height="18"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M17 11a7 7 0 1 1-2-6l1.5 1.5M16.5 2v4.5H12" />
+    </svg>
+  );
+}
+
+function SelfLoop({
+  edges,
+  nodeLabel,
+  inspectorId,
+  highlighted,
+  muted,
+  onSelect,
+}: {
+  edges: DiagramEdge[];
+  nodeLabel: string;
+  inspectorId: string;
+  highlighted: boolean;
+  muted: boolean;
+  onSelect?: SelectEdge;
+}) {
+  const { t } = useI18n();
+  const icon = (
+    <>
+      <SelfLoopIcon />
+      {edges.length > 1 && edges.length}
+    </>
+  );
+  const appearance = {
+    className: "diagram-self-loop",
+    "data-highlighted": highlighted,
+    "data-muted": muted,
+  };
+  if (!onSelect)
+    return (
+      <span {...appearance} aria-hidden="true">
+        {icon}
+      </span>
+    );
+  const first = edges[0];
+  const multiple = edges.length > 1;
+  const menu = multiple || !!first.symbols?.length;
+  const label = multiple
+    ? t("diagram.selfLoop") + " · " + nodeLabel
+    : first.label;
+  const button = (
+    <button
+      {...appearance}
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-controls={inspectorId}
+      aria-haspopup={menu ? "menu" : undefined}
+      onClick={menu ? undefined : () => onSelect(first)}
+    >
+      {icon}
+    </button>
+  );
+  if (!menu) return button;
+  return (
+    <Dropdown
+      autoFocus
+      trigger={["click"]}
+      menu={{
+        items: edges.flatMap((edge) => {
+          const key = edge.kind + "/" + edge.id;
+          const variant = edge.variant;
+          const kind =
+            variant === "proposed" || variant === "documented"
+              ? t(`workingDossier.interface.${variant}`)
+              : t(`workingDossier.route.${variant}`);
+          const name = multiple ? kind + " · " + edge.id : kind;
+          return [
+            { key, label: name, onClick: () => onSelect(edge) },
+            ...(edge.symbols ?? []).map((symbol) => ({
+              key: key + "/" + symbol,
+              label: t(`mapping.${symbol}`) + " · " + name,
+              onClick: () => onSelect(edge, symbol),
+            })),
+          ];
+        }),
+      }}
+    >
+      {button}
+    </Dropdown>
+  );
+}
+
 export function DiagramCanvas({
   label,
   nodes,
@@ -49,7 +154,7 @@ export function DiagramCanvas({
   highlights?: DiagramHighlights;
   edgeView?: EdgeKind;
   onSelect(id: string): void;
-  onEdgeSelect?(edge: DiagramEdge): void;
+  onEdgeSelect?: SelectEdge;
   renderSymbols?(edge: DiagramEdge): ReactNode;
 }) {
   const { t, format } = useI18n();
@@ -71,6 +176,7 @@ export function DiagramCanvas({
 
   const parallel = new Map<string, number>();
   for (const edge of edges) {
+    if (edge.from === edge.to) continue;
     const key = edge.from + "/" + edge.to;
     parallel.set(key, (parallel.get(key) ?? 0) + 1);
   }
@@ -130,6 +236,13 @@ export function DiagramCanvas({
   const focused =
     highlights && Object.values(highlights).some((ids) => ids.size);
   const filterEdges = edges.some((edge) => edge.kind === edgeView);
+  const isHighlighted = (edge: DiagramEdge) =>
+    highlights?.[edge.kind].has(edge.id) ||
+    selected === edge.from ||
+    selected === edge.to;
+  const isMuted = (edge: DiagramEdge) =>
+    !isHighlighted(edge) &&
+    !!(focused || (filterEdges && edgeView !== edge.kind));
   const count = layout.nodes.filter((item) => item.node.kind === "node").length;
   return (
     <div className="diagram-frame">
@@ -241,21 +354,13 @@ export function DiagramCanvas({
               ))}
               {layout.paths.map((edge) => {
                 const { id, kind, variant, path, hitWidth } = edge;
-                const highlighted =
-                  highlights?.[kind].has(id) ||
-                  selected === edge.from ||
-                  selected === edge.to;
                 return (
                   <g key={kind + "/" + id}>
                     <title>{edge.label}</title>
                     <path
                       className="working-dossier-edge"
-                      data-highlighted={highlighted}
-                      data-muted={
-                        (!highlighted &&
-                          (focused || (filterEdges && edgeView !== kind))) ||
-                        undefined
-                      }
+                      data-highlighted={isHighlighted(edge)}
+                      data-muted={isMuted(edge) || undefined}
                       data-variant={variant}
                       d={path}
                       markerEnd={`url(#${marker})`}
@@ -297,34 +402,61 @@ export function DiagramCanvas({
             {layout.nodes.map(({ id, node, number, x, y }) => {
               const status = statuses?.[id];
               const statusText = status && t(`run.nodeStatus.${status}`);
+              const loops = layout.selfLoops.get(id);
+              const description = t(`workingDossier.kind.${node.kind}`);
+              const loopInfo =
+                loops && !onEdgeSelect
+                  ? [
+                      t("diagram.selfLoop"),
+                      ...loops.map((edge) => edge.label),
+                    ].join(" · ")
+                  : undefined;
               return (
-                <button
-                  type="button"
+                <div
                   key={id}
-                  className="working-dossier-node"
-                  data-kind={node.kind}
-                  data-status={status}
+                  className="diagram-node-slot"
                   style={{
                     left: x,
                     top: y,
                     width: NODE_WIDTH,
                     height: nodeHeight,
                   }}
-                  aria-label={
-                    statusText ? node.label + " " + statusText : node.label
-                  }
-                  aria-description={t(`workingDossier.kind.${node.kind}`)}
-                  aria-current={status === "current" ? "step" : undefined}
-                  aria-controls={inspectorId}
-                  aria-pressed={selected === id}
-                  data-highlighted={highlights?.node.has(id) ?? selected === id}
-                  title={node.label}
-                  onClick={() => onSelect(id)}
                 >
-                  <b aria-hidden="true" data-number={number} />
-                  {statusText && <small>{statusText}</small>}
-                  <span>{node.label}</span>
-                </button>
+                  <button
+                    type="button"
+                    className="working-dossier-node"
+                    data-kind={node.kind}
+                    data-status={status}
+                    aria-label={
+                      statusText ? node.label + " " + statusText : node.label
+                    }
+                    aria-description={
+                      loopInfo ? description + " · " + loopInfo : description
+                    }
+                    aria-current={status === "current" ? "step" : undefined}
+                    aria-controls={inspectorId}
+                    aria-pressed={selected === id}
+                    data-highlighted={
+                      highlights?.node.has(id) ?? selected === id
+                    }
+                    title={loopInfo ? node.label + "\n" + loopInfo : node.label}
+                    onClick={() => onSelect(id)}
+                  >
+                    <b aria-hidden="true" data-number={number} />
+                    {statusText && <small>{statusText}</small>}
+                    <span>{node.label}</span>
+                  </button>
+                  {loops && (
+                    <SelfLoop
+                      edges={loops}
+                      nodeLabel={node.label}
+                      inspectorId={inspectorId}
+                      highlighted={loops.some(isHighlighted)}
+                      muted={loops.every(isMuted)}
+                      onSelect={onEdgeSelect}
+                    />
+                  )}
+                </div>
               );
             })}
           </div>

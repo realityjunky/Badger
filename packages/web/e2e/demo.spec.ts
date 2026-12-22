@@ -1,5 +1,35 @@
 import { expect, test } from "@playwright/test";
 
+test("a Run groups returns without adding a second action to the Node", async ({
+  page,
+}) => {
+  await page.route("**/runs/demo-run/flow", (route) =>
+    route.fulfill({
+      json: {
+        nodes: [
+          { id: "review", label: "Review" },
+          { id: "release", label: "Release" },
+        ],
+        edges: [
+          { from: "review", to: "release", label: "success" },
+          { from: "review", to: "review", label: "retry" },
+          { from: "review", to: "review", label: "revise" },
+        ],
+      },
+    }),
+  );
+  await page.goto("/demo/runs/demo-run");
+  const flow = page.getByRole("group", { name: "Run flow" });
+  const review = flow.getByRole("button", { name: "Review Completed" });
+  await expect(review).toHaveAccessibleDescription(
+    "Node · Returns to this node · retry · revise",
+  );
+  await expect(flow.getByRole("button")).toHaveCount(2);
+  await expect(flow.locator(".diagram-self-loop")).toHaveText("2");
+  await review.click();
+  await expect(review).toHaveAttribute("aria-pressed", "true");
+});
+
 test("browse all seven demo pages and follow fixture records without live requests or writes", async ({
   page,
 }) => {

@@ -399,13 +399,21 @@ body {
   cursor: pointer;
 }
 
-.working-dossier-node {
+.diagram-node-slot {
   position: absolute;
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: max-content 1fr minmax(0, auto);
+  grid-template-rows: 1fr auto auto 1fr;
+  column-gap: 4px;
+}
+
+.working-dossier-node {
+  grid-area: 1 / 1 / -1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
   align-items: center;
-  align-content: center;
-  gap: 4px;
+  min-width: 0;
   padding: 7px 10px;
   font-weight: 600;
   line-height: 1.25;
@@ -438,6 +446,7 @@ body {
 
 .working-dossier-node b,
 .working-dossier-node small {
+  grid-row: 2;
   font-size: min(0.86em, 16px);
   font-variant-numeric: tabular-nums;
   line-height: 1.45;
@@ -445,15 +454,28 @@ body {
 
 .working-dossier-node b {
   padding-inline: 6px;
+  white-space: nowrap;
   border-radius: 5px;
   background: var(--badger-color-accent-soft);
   color: var(--badger-color-accent);
 }
 
 .working-dossier-node small {
+  grid-column: 3;
   justify-self: end;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--badger-color-text-secondary);
+}
+
+.working-dossier-node:has(+ span.diagram-self-loop) b {
+  padding-inline: 4px;
+}
+
+.working-dossier-node:has(+ span.diagram-self-loop) small {
+  font-size: min(0.86em, 13px);
 }
 
 .working-dossier-node[data-status="current"] {
@@ -494,12 +516,57 @@ body {
 
 .working-dossier-node span {
   grid-column: 1 / -1;
+  grid-row: 3;
+  margin-top: 4px;
   display: -webkit-box;
   min-width: 0;
   overflow: hidden;
   text-wrap: balance;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+}
+
+.diagram-self-loop-icon,
+.diagram-self-loop {
+  color: var(--badger-color-warning-text);
+}
+
+.diagram-self-loop {
+  grid-area: 2 / 2;
+  place-self: center start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 24px;
+  height: 24px;
+  margin-block: -3px;
+  padding: 0 1px;
+  border: 2px solid transparent;
+  border-radius: 7px;
+  background: var(--badger-color-warning-soft) padding-box;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1;
+}
+
+span.diagram-self-loop {
+  pointer-events: none;
+}
+
+button.diagram-self-loop {
+  cursor: pointer;
+}
+
+.diagram-self-loop[data-muted="true"] {
+  opacity: 0.65;
+}
+
+.diagram-self-loop[data-highlighted="true"],
+button.diagram-self-loop:is(:hover, :focus-visible, .ant-dropdown-open) {
+  box-shadow: inset 0 0 0 1px currentColor;
+  opacity: 1;
 }
 
 .working-dossier-node:hover,

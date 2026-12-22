@@ -104,7 +104,32 @@ describe("shared workflow diagram", () => {
     expect(layout.paths).toHaveLength(edges.length);
   });
 
-  it("separates parallel arrows, retries, self-loops and jumps over several rows", () => {
+  it("keeps self-loops on their node without changing spacing or folding", () => {
+    const nodes = steps("one", "two", "three");
+    const arrows = [route("one", "two"), route("two", "three")];
+    const loops: DiagramEdge[] = [
+      route("two", "two", "rework"),
+      {
+        ...route("two", "two", "documented"),
+        kind: "interface",
+        symbols: ["artifact", "hook", "pause"],
+      },
+    ];
+    for (const width of [300, 720]) {
+      const layout = layoutDossierDiagram(
+        { nodes },
+        [...arrows, ...loops, route("missing", "missing")],
+        height,
+        width,
+      );
+      expect(layout).toEqual({
+        ...layoutDossierDiagram({ nodes }, arrows, height, width),
+        selfLoops: new Map([["two", loops]]),
+      });
+    }
+  });
+
+  it("separates parallel arrows, retries and jumps over several rows", () => {
     const nodes = steps(
       "one",
       "two",
@@ -120,7 +145,6 @@ describe("shared workflow diagram", () => {
     const edges: DiagramEdge[] = [
       ...ids.slice(1).map((id, index) => route(ids[index], id)),
       { ...route("one", "two", "documented"), kind: "interface" },
-      route("three", "three", "rework"),
       route("eight", "two", "rework"),
       route("one", "eight", "optional"),
       route("nine", "missing"),

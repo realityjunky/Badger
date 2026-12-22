@@ -12,7 +12,11 @@ import type {
   WorkingDossierContent,
 } from "@realityjunky/badger";
 import { useI18n } from "../../i18n/I18nContext.js";
-import { DiagramCanvas, type DiagramHighlights } from "./DiagramCanvas.js";
+import {
+  DiagramCanvas,
+  SelfLoopIcon,
+  type DiagramHighlights,
+} from "./DiagramCanvas.js";
 import type { DiagramEdge, EdgeKind } from "./dossier-diagram-layout.js";
 import { handoffLabel, routeLabel } from "./DossierFields.js";
 
@@ -104,7 +108,7 @@ export function DossierDiagram({
       ? nodes.some(
           (node) => node.parent && content.nodes[node.parent]?.kind === "node",
         )
-      : edges.some((edge) => edge.variant === variant),
+      : edges.some((edge) => edge.from !== edge.to && edge.variant === variant),
   );
 
   return (
@@ -122,8 +126,8 @@ export function DossierDiagram({
             inspectorId={inspectorId}
             selected={selection?.kind === "node" ? selection.id : undefined}
             onSelect={(id) => onSelect({ kind: "node", id })}
-            onEdgeSelect={({ kind, id }) => {
-              setSymbol(undefined);
+            onEdgeSelect={({ kind, id }, symbol) => {
+              setSymbol(symbol);
               onSelect({ kind, id });
             }}
             highlights={highlights}
@@ -178,6 +182,12 @@ export function DossierDiagram({
                   {t(`workingDossier.kind.${kind}`)}
                 </li>
               ))}
+            {edges.some((edge) => edge.from === edge.to) && (
+              <li>
+                <SelfLoopIcon />
+                {t("diagram.selfLoop")}
+              </li>
+            )}
             {edgeLegend.map(([variant, label]) => (
               <li key={variant}>
                 <svg width="28" height="8" aria-hidden="true">

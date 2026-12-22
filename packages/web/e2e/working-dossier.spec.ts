@@ -256,6 +256,13 @@ test("the same Engineer prompt opens a dossier for single and reordered multi-Sk
     condition: "The chosen dates need correction.",
     maxVisits: 2,
   };
+  content.routes!["repeat-render"] = {
+    from: renderer.name,
+    to: renderer.name,
+    kind: "rework",
+    condition: "The notice needs reformatting.",
+    maxVisits: 2,
+  };
   content.nodes["check-dates"] = {
     label: "Check dates",
     order: 2,
@@ -316,6 +323,23 @@ test("the same Engineer prompt opens a dossier for single and reordered multi-Sk
   expect(startBox!.y).toBe(endBox!.y);
   expect(callBox!.x).toBe(endBox!.x);
   expect(callBox!.y).toBeGreaterThan(endBox!.y);
+
+  const repeat = diagram.getByRole("button", {
+    name: `Bounded rework from ${renderLabel} to ${renderLabel}`,
+    exact: true,
+  });
+  const repeatBox = (await repeat.boundingBox())!;
+  expect(repeatBox.x).toBeGreaterThan(endBox!.x);
+  expect(repeatBox.x + repeatBox.width).toBeLessThan(endBox!.x + endBox!.width);
+  expect(repeatBox.y).toBeGreaterThan(endBox!.y);
+  expect(repeatBox.y + repeatBox.height).toBeLessThan(
+    endBox!.y + endBox!.height,
+  );
+  await repeat.press("Enter");
+  await expect(
+    page.getByRole("combobox", { name: "Route", exact: true }),
+  ).toHaveValue("repeat-render");
+  await expect(repeat).toHaveAttribute("data-highlighted", "true");
 
   await page.getByRole("tab", { name: "Handoffs", exact: true }).click();
   const detail = page.getByRole("region", { name: "Dossier details" });

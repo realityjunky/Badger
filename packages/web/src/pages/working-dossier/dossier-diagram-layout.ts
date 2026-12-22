@@ -398,11 +398,22 @@ function layoutRows(
 
 export function layoutDossierDiagram(
   content: { nodes: Record<string, LayoutNode> },
-  edges: DiagramEdge[],
+  allEdges: DiagramEdge[],
   nodeHeight: number,
   availableWidth: number,
   fitHeight?: number,
 ) {
+  const selfLoops = new Map<string, DiagramEdge[]>();
+  const edges: DiagramEdge[] = [];
+  for (const edge of allEdges) {
+    if (edge.from !== edge.to) {
+      edges.push(edge);
+    } else if (Object.hasOwn(content.nodes, edge.from)) {
+      const loops = selfLoops.get(edge.from) ?? [];
+      loops.push(edge);
+      selfLoops.set(edge.from, loops);
+    }
+  }
   const ranks = rankNodes(content.nodes, edges);
   const columnGap = Math.max(
     80,
@@ -430,5 +441,5 @@ export function layoutDossierDiagram(
       if (scale(candidate) > scale(layout)) layout = candidate;
     }
   }
-  return layout;
+  return { ...layout, selfLoops };
 }
