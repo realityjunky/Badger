@@ -20,4 +20,4 @@ Administrators and Auditors can sample GET /api/v1/audit-events?diagnostics=1. I
 
 These are proposed thresholds. Synthetic tests and a point-in-time deployment check establish no production observation window.
 
-The [acceptance matrix](phase5-acceptance-matrix.md) records local exporter saturation, test durations and limits. Report synchronization lag is measured in unacknowledged events. Sample gate age from the server and delivery latency from the receiving host. Clock skew, disconnected hosts and missing observations affect those measurements.
+The [Phase 5 acceptance record](archive/phase5-acceptance-matrix.md) lists local exporter saturation results, test durations and limits. Report synchronization lag is measured in unacknowledged events. Sample gate age from the server and delivery latency from the receiving host. Clock skew, disconnected hosts and missing observations affect those measurements.

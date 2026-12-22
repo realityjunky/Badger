@@ -1,25 +1,20 @@
-# Phase 0 · Contract baseline
+# Run report contract baseline
 
-This is the **Baseline and contract inventory** row of Badger's delivery roadmap, captured
-against `2ad28d2e2c5c6c880b60afdfd567e7f7dbc29136` on 20 December 2026.
-Use the [public data type inventory](public-dtos.md) to find an exported name, its defining
-file, the entry points that expose it and the fields on the main Run records.
+Use the [frozen reports](#frozen-reports) to check a change to serialized Run
+state. The [adapter matrix](#adapter-ownership) and version tables describe
+the [Phase 0 baseline](badger-architecture-history.html#2026-12-21-baseline)
+captured against `2ad28d2e2c5c6c880b60afdfd567e7f7dbc29136` on 20 December 2026.
 [ADR 0070](adr/0070-run-report-baseline.md) records what the comparison protects.
 
-This page preserves the Phase 0 adapter matrix. See [Runtime Contract v1](adr/0071-runtime-contract-and-execution-compatibility.md)
-for current wire formats, execution pins and the cross-adapter checks.
-Phase 2 adds [Job Contract v1](adr/0072-durable-collaboration-jobs.md) and
-[transactional records](adr/0073-transactional-records-and-notifications.md)
-in migrations 0062 and 0063. Phase 3 adds [Human decisions](adr/0074-human-gate-decisions.md)
-in migration 0064 and [Authoring Session commands](adr/0075-authoring-session-commands.md)
-with immutable receipts in migration 0065. The inventory below describes the original baseline.
+For current wire formats and execution pins, see
+[Runtime Contract v1](adr/0071-runtime-contract-and-execution-compatibility.md).
+The generated [public data types](public-dtos.md) and [operation inventory](operation-inventory.md)
+list current declarations, authorities, permissions and replay rules.
 
 **Start with the fact you need to check.** WorkflowRuntime decides whether a Run advanced.
 The server records which signed-in person answered a gate. The MCP can deliver that answer.
 A local Decision Receipt alone cannot prove a dashboard answer, and an answer awaiting
 delivery cannot prove a local transition.
-
-Phase 4 adds the [Evidence envelope and provenance index](evidence-provenance.md) and the [operation registry](operation-registry.md). See the [operation inventory](operation-inventory.md) for current permissions, replay rules and confirmation requirements. The original reports and release bytes retain their identities.
 
 ## Frozen reports
 
@@ -47,7 +42,8 @@ Existing tests cover [linear reports](../packages/kernel/test/workflow-runtime-r
 [interrupted writes](../packages/kernel/test/workflow-runtime-durability.test.ts),
 [MCP delivery](../packages/mcp/test/reporting.test.ts) and
 [service integrity](../packages/server/test/run-integrity.test.ts).
-The three frozen reports are a starting point for cross-adapter tests in Phase 1.
+The [shared fixtures](../packages/kernel/test/fixtures/runtime-contract.ts)
+reuse these reports and account for execution pins.
 
 ## Versions and identities
 
@@ -298,7 +294,9 @@ infer validation rules, detect every type change or generate production schemas.
 The second command compares actual runtime output with the frozen reports.
 Review differences against the owning contract before changing a fixture.
 
-Phase 1 can now compare the same examples across adapters. In particular, preserve
-the distinction between a machine submission and a person's answer, the two package
-hashes, the event cursor and the separate finalization preview when specifying a
-versioned reader. Compatibility ranges and retention policy remain open.
+For a change that affects adapters, run the
+[cross-adapter checks](adr/0071-runtime-contract-and-execution-compatibility.md#conformance).
+Preserve the distinction between a machine submission and a person's answer,
+the two package hashes, the event cursor and the separate finalization preview.
+See [runtime certification](workflow-runtime-certification.md) for build retention
+and the connected handoff checks.

@@ -1,6 +1,6 @@
 # WorkflowRuntime Certification
 
-## Phase 5 campaign
+## Connected Phase admission and recovery
 
 The connected test exercises the exact assembled candidate through fresh Finish and Continue, single and multiple sources, and a second authorization check at admission. Its HTTP fault injector changes one response at a time. Expired access, revoked access, changed proof, wrong runtime build, superseded producer, foreign Decision, stale mirror and missing proof must leave the target's revision, artifacts and Decisions untouched. These are controlled responses on an isolated installation.
 

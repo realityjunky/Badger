@@ -2,7 +2,7 @@
 
 [ADR 0063](adr/0063-verified-phase-handoff-bundles.md) defines the design. The unit of reuse is a reviewed **deliverable**. A package that does not declare this feature retains its existing generated runtime and hashes.
 
-## Phase 5 implementation
+## Same-publication handoffs
 
 [ADR 0081](adr/0081-phase-runtime-and-seals.md) describes the native build. Use `phaseHandoffs.version = 1` with one fresh entry, one intake, one base and optional attached fixed JSON slots. The broader field table below remains a design target. Every target uses this exact publication and installation. There is no arbitrary Node start, imported grant or executable bundle adapter.
 
@@ -10,7 +10,7 @@ The source transition records a seal digest under its successful outcome. The se
 
 Select candidate sources in Runs. Use the suggested arguments with Operator status, a new local Run ID and any required empty output roots. Discovery is provisional. The connected host rechecks registrations and the complete current mirrored observations. Compare the sorted bundle hashes and conflict variants. After personal confirmation call start with the same publication, Run, roots and `handoff: { sources, previewHash, requestId }`. The request ID defaults to the target Run ID for older callers. The binding is local to this target. Retry unchanged after a lost reply. Inspect an ambiguous or incomplete intent before recovery.
 
-The admission action rechecks the sources and writes one indexed target artifact. Retry accepts byte-identical material only. The committed producer is the receiving Attempt. The package's reconciliation Node supplies a candidate. Review covers the admitted and reconciled artifacts. A fresh authorization covers the prepared versions before protected use. A conflicting variant remains visible in the preview under the keep-distinct policy. Consult [the acceptance matrix](phase5-acceptance-matrix.md) before enabling this profile in a deployment.
+The admission action rechecks the sources and writes one indexed target artifact. Retry accepts byte-identical material only. The committed producer is the receiving Attempt. The package's reconciliation Node supplies a candidate. Review covers the admitted and reconciled artifacts. A fresh authorization covers the prepared versions before protected use. A conflicting variant remains visible in the preview under the keep-distinct policy. Consult [the archived Phase 5 checks](archive/phase5-acceptance-matrix.md) before enabling this profile in a deployment.
 
 ### Source proof and conflict review
 

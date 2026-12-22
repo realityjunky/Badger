@@ -1,6 +1,6 @@
 # Reuse completed Phase evidence, never another Run's authority
 
-**Status** · Design accepted 2026-12-14. See [ADR 0081](0081-phase-runtime-and-seals.md) for the implemented subset and [Phase 5 acceptance](../phase5-acceptance-matrix.md) for outstanding release evidence.
+**Status** · Design accepted 2026-12-14. See [ADR 0081](0081-phase-runtime-and-seals.md) for the implemented subset and [the Phase 5 acceptance record](../archive/phase5-acceptance-matrix.md) for the scope of the original checks.
 
 An optional assessment can have two legitimate successors: finish with the
 reviewed deliverable or continue using it. Model this as a Phase boundary with

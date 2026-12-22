@@ -1,6 +1,6 @@
 # Evidence compatibility and lineage
 
-Phase 5 keeps the projection read-only. A Phase source requires the native producer outcome, selected artifact version, seal content, authorized registration and matching service mirror. Only their recorded hashes and local producer links are suitable for tracing. A fresh index alone cannot authorize admission. The receiving artifact retains the original bundle identities after the source becomes unavailable. Stale observation counts in [operational evidence](operational-evidence.md) measure authorized views and can repeat across refreshes.
+The evidence projection is read-only. A Phase source requires the native producer outcome, selected artifact version, seal content, authorized registration and matching service mirror. Only their recorded hashes and local producer links are suitable for tracing. A fresh index alone cannot authorize admission. The receiving artifact retains the original bundle identities after the source becomes unavailable. Stale observation counts in [operational evidence](operational-evidence.md) measure authorized views and can repeat across refreshes.
 
 Read [ADR 0076](adr/0076-evidence-compatibility.md). On a Run, open the evidence tab. In review and publication, expand Evidence lineage. Choose a record to inspect its producer, subject and hashes. Follow a parent to find the direct reason for a stale result. Downstream links include transitive dependents.
 

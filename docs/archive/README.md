@@ -5,6 +5,20 @@ define current behavior. Start with [`../README.md`](../README.md) for current
 documentation and with the linked implementation or ADR when prose conflicts
 with the code.
 
+## December 2026 architecture work
+
+The [completed architecture proposal](../badger-architecture-history.html#sota-2026-12-17)
+links all twelve changes to their delivery records and includes the original
+proposal as a download. The acceptance matrices record what was tested at the
+time and the limits of those results.
+
+- [Phase 4](phase4-acceptance-matrix.md) covers evidence lineage, operation
+  contracts and adapter checks.
+- [Phase 5](phase5-acceptance-matrix.md) covers telemetry, browser contracts,
+  conformance and verified Phase admission.
+
+## Earlier material
+
 - [`badger-interview-memo.html`](badger-interview-memo.html) is the interview
   script extracted from the October 2026 workflow manual.
 - [`llm-configuration.md`](llm-configuration.md) records the retirement of the
