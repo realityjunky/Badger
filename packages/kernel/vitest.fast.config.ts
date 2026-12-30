@@ -46,6 +46,7 @@ export default defineConfig({
       "test/workflow-findings.test.ts",
       "test/workflow-kernel-foundation.test.ts",
       "test/workflow-runtime-checkpoints-surface.test.ts",
+      "test/workflow-runtime-facade.test.ts",
       "test/workflow-runtime-finalization-surface.test.ts",
       "test/workflow-runtime-snapshots-surface.test.ts",
       "test/workflow-upstream-return.test.ts",

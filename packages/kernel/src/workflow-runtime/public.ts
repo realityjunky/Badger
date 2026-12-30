@@ -3,20 +3,26 @@ export {
   previewPhaseHandoff,
   requestWorkflowUpstreamReview,
   reopenWorkflowStage,
+} from "./phase-handoff-flow.js";
+export {
   inspectWorkflowRun,
   listWorkflowRuns,
   projectWorkflowState,
   readWorkflowRunReport,
+} from "./projection.js";
+export {
   recoverWorkflowRun,
-  previewWorkflowFinalization,
   resumeWorkflowRun,
   startWorkflowRun,
   submitWorkflowRun,
-  validateWorkflowMachineVerification,
+} from "./runtime.js";
+export { previewWorkflowFinalization } from "./finalization-flow.js";
+export { validateWorkflowMachineVerification } from "./verification.js";
+export {
   prepareWorkflowGateAnswer,
   workflowGateBinding,
   workflowGatePolicy,
-} from "./index.js";
+} from "./gate.js";
 export type { PhaseHost, PhasePreviewRequest } from "./phase-admission.js";
 
 export {
