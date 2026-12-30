@@ -36,6 +36,7 @@ export default defineConfig({
       "test/questionnaire-record-validation.test.ts",
       "test/questionnaire.test.ts",
       "test/script-effects.test.ts",
+      "test/service-responses.test.ts",
       "test/skill-find.test.ts",
       "test/skill-load.test.ts",
       "test/skill-snapshot.test.ts",

@@ -1,14 +1,4 @@
-export interface RecordOrigin {
-  workflowVersionId: string;
-  recordId: string;
-  revision: number;
-}
-export interface EvidenceChange {
-  skillId: string;
-  path: string;
-  fromVersionHash: string;
-  toVersionHash: string | null;
-  beforeHash: string | null;
-  afterHash: string | null;
-  status: "changed" | "removed" | "unpinned";
-}
+import { evidenceChangeSchema, recordOriginSchema } from "@realityjunky/badger";
+import type { z } from "zod";
+export type RecordOrigin = z.infer<typeof recordOriginSchema>;
+export type EvidenceChange = z.infer<typeof evidenceChangeSchema>;

@@ -48,7 +48,10 @@ it("lists 70 published workflows in one request after capability discovery", asy
       const route = new URL(url).pathname;
       requests.push(route);
       if (route === "/api/v1/me/mcp")
-        return Response.json({ capabilities: { installPublished: true } });
+        return Response.json({
+          capabilities: { installPublished: true },
+          profiles: [],
+        });
       if (route === "/api/v1/publications" || route === "/api/v1/workflows")
         return Response.json({ workflows });
       return Response.json({ publications: [{}] });

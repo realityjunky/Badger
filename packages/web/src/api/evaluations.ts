@@ -1,30 +1,11 @@
-import type {
-  CompositeReadiness,
-  EvalReport,
-  WorkflowMcpCertificationEvidence,
+import {
+  evaluationReportSchema,
+  evaluationsViewSchema,
+  type WorkflowMcpCertificationEvidence,
 } from "@realityjunky/badger";
-import type { WorkflowJob } from "./workflows.js";
-export interface EvaluationReport {
-  id: string;
-  jobId: string;
-  packageId: string;
-  packageHash: string;
-  starterId: string;
-  starterName: string;
-  startedAt: string;
-  finishedAt: string;
-  durationMilliseconds: number;
-  report: EvalReport;
-}
-export interface EvaluationsView {
-  openFindings?: { id: string; problem: string }[];
-  canEvaluate: boolean;
-  currentPackageHash: string | null;
-  passingReportId: string | null;
-  readiness: CompositeReadiness | null;
-  reports: EvaluationReport[];
-  jobs: (WorkflowJob & { progress: { phase: string } | null })[];
-}
+import type { z } from "zod";
+export type EvaluationReport = z.infer<typeof evaluationReportSchema>;
+export type EvaluationsView = z.infer<typeof evaluationsViewSchema>;
 
 /** Checks a report groups with runtime certification rather than package checks. */
 export const isRuntimeCheck = (id: string) =>

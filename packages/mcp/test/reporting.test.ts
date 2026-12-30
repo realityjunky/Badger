@@ -5,7 +5,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { createWorkflowRuntime } from "@realityjunky/badger/workflow-runtime";
+import {
+  createWorkflowRuntime,
+  workflowRuntimeContractOffer,
+} from "@realityjunky/badger/workflow-runtime";
 import { createBadgerMcp } from "../src/index.js";
 import {
   admin,
@@ -56,10 +59,32 @@ it("keeps events when a snapshot is refused, exposes its bound, and resends the 
       agentHost: "Planning Agent",
       profile: "operator",
       fetch: async (url, init) => {
-        if (init.method === "POST" && /\/runs\/[^/]+$/u.test(url) && restored)
+        if (init.method === "POST" && /\/runs\/[^/]+$/u.test(url) && restored) {
+          const body = JSON.parse(String(init.body));
           return Response.json({
-            run: { lastSequence: restoredEvents.length },
+            run: {
+              id: decodeURIComponent(new URL(url).pathname.split("/").at(-1)!),
+              workflowId: body.workflowId,
+              publicationId: body.publicationId,
+              packageHash: body.packageHash,
+              personId: "operator",
+              personName: "Operator",
+              localRunId: body.localRunId,
+              hostLabel: body.hostLabel,
+              agentHost: "Planning Agent",
+              testRun: body.testRun ?? false,
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+              lastSequence: restoredEvents.length,
+              projection: null,
+              continuation: null,
+              needsRecovery: false,
+              integrityFindings: [],
+              recovery: null,
+              runtimeContract: workflowRuntimeContractOffer,
+            },
           });
+        }
         if (init.method === "POST" && url.endsWith("/events")) {
           const body = JSON.parse(String(init.body));
           if (restored) {

@@ -26,7 +26,7 @@ it("refuses an incompatible mirror before installing or creating a Run", async (
         headers: { get: () => null },
         json: async () =>
           url.endsWith("/me/mcp")
-            ? { capabilities: { operateRuns: true } }
+            ? { capabilities: { operateRuns: true }, profiles: [] }
             : {
                 personId: "person",
                 agentHost: "test",
@@ -84,7 +84,7 @@ it.each(["operator", "engineer", "expert", "auto"] as const)(
           ok: true,
           status: 200,
           headers: { get: () => null },
-          json: async () => ({ capabilities: allowed }),
+          json: async () => ({ capabilities: allowed, profiles: [] }),
         };
       },
     });

@@ -1,4 +1,7 @@
 import { deploymentUrl } from "@realityjunky/badger-hosts/configuration";
+import type { z } from "zod";
+import { serviceResponse } from "@realityjunky/badger";
+import { httpOperation } from "@realityjunky/badger/operations";
 
 /** The HTTP seam needs no fetch implementation or WebAssembly-backed globals. */
 export interface BadgerHttpResponse {
@@ -76,6 +79,76 @@ export function isRetryableBadgerFailure(error: unknown): boolean {
 }
 
 const TIMEOUT_SECONDS = 30;
+
+interface ResponseContract {
+  operation: string;
+  schema: z.ZodType;
+}
+
+function responseContract(
+  method: string,
+  path: string,
+): ResponseContract | null {
+  const verb = method.toUpperCase();
+  const pathname = path.split("?")[0] || "/";
+  const apiPath = pathname.startsWith("/api/v1")
+    ? pathname
+    : "/api/v1" + pathname;
+  const operation = httpOperation(verb, apiPath);
+  if (operation)
+    return {
+      operation: operation.id,
+      schema: operation.output,
+    };
+  try {
+    return {
+      operation: verb + " " + pathname,
+      schema: serviceResponse(verb, pathname),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function responseOperation(method: string, path: string) {
+  return (
+    responseContract(method, path)?.operation ??
+    method.toUpperCase() + " " + (path.split("?")[0] || "/")
+  );
+}
+
+/** Resolves the registered operation output schema and validates a response
+ * body against it before any tool reads the value. Returns the original body. */
+export function parseBadgerResponse(
+  method: string,
+  path: string,
+  body: unknown,
+): unknown {
+  const contract = responseContract(method, path);
+  const operation =
+    contract?.operation ??
+    method.toUpperCase() + " " + (path.split("?")[0] || "/");
+  if (!contract)
+    throw new Error(
+      `Badger answered an unregistered operation ${operation}; no response contract exists`,
+    );
+  const parsed = contract.schema.safeParse(body);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .slice(0, 8)
+      .map(
+        (issue) =>
+          (issue.path.length ? issue.path.join(".") : "(root)") +
+          ": " +
+          issue.message,
+      )
+      .join("; ");
+    throw new Error(
+      `Badger returned a malformed response for ${operation}: ${details || "response did not match the operation schema"}`,
+    );
+  }
+  return body;
+}
 
 /** Header values travel as bytes; printable ASCII arrives unchanged. */
 export function validAgentHost(value: string): boolean {
@@ -216,6 +289,14 @@ export class BadgerApi {
           : undefined,
       );
     }
-    return response.json() as Promise<T>;
+    let value: unknown;
+    try {
+      value = await response.json();
+    } catch {
+      throw new Error(
+        `Badger returned an unreadable response for ${responseOperation(method, path)}`,
+      );
+    }
+    return parseBadgerResponse(method, path, value) as T;
   }
 }
