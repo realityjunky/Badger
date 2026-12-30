@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Nightly full runs are opt-in. Uncomment when the runner owner enables
+  # them; full-test then runs on the schedule as well as manual dispatches.
+  # schedule:
+  #   - cron: "30 18 * * *"
 
 permissions:
   contents: read
@@ -56,6 +60,27 @@ jobs:
   build-test:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, badger-ci]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:tiers
+      - run: npm run test:fast
+      - run: npm run format:check
+
+  full-test:
+    name: Full test suite
+    # The full suite runs on pushes to main and manual dispatches; the nightly
+    # schedule is opt-in through the commented trigger at the top.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: [self-hosted, Linux, badger-ci]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +93,6 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - run: npm run format:check
 
   web-e2e:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository

@@ -1,0 +1,63 @@
+import { defineConfig } from "vitest/config";
+import baseConfig from "./vitest.config.js";
+
+// Certification tier: tests that spawn child processes or fresh Node
+// processes, build or bundle packages, exercise the full runtime, or exceed
+// 20 seconds on the self-hosted Linux runner. The workflow-runtime files are
+// also the kernel run-storage suite (npm run test:runs).
+export default defineConfig({
+  ...baseConfig,
+  test: {
+    ...(baseConfig.test ?? {}),
+    include: [
+      "test/authoring-lifecycle.test.ts",
+      "test/authoring-plan.test.ts",
+      "test/authoring-session.test.ts",
+      "test/cli-creator-binding.test.ts",
+      "test/cli-discovery.test.ts",
+      "test/cli-guide.test.ts",
+      "test/cli-questionnaire.test.ts",
+      "test/conformance.test.ts",
+      "test/contained-atomic-write.test.ts",
+      "test/engine-manual-run.test.ts",
+      "test/engine-run-store.test.ts",
+      "test/engine-runtime.test.ts",
+      "test/engine-standalone-run.test.ts",
+      "test/engine-storage-layout.test.ts",
+      "test/evaluation-sandbox.test.ts",
+      "test/lifecycle.test.ts",
+      "test/package-runtime-modes.test.ts",
+      "test/package-sources.test.ts",
+      "test/project-relative-paths.test.ts",
+      "test/questionnaire-preparation.test.ts",
+      "test/race-safe-read.test.ts",
+      "test/release-artifacts.test.ts",
+      "test/workflow-guard-handoff-adapter.test.ts",
+      "test/workflow-phase-handoffs.test.ts",
+      "test/workflow-runtime-artifact-receipt.test.ts",
+      "test/workflow-runtime-artifact.test.ts",
+      "test/workflow-runtime-branch-attempt.test.ts",
+      "test/workflow-runtime-certification.test.ts",
+      "test/workflow-runtime-checkpoint.test.ts",
+      "test/workflow-runtime-concurrent.test.ts",
+      "test/workflow-runtime-contract.test.ts",
+      "test/workflow-runtime-cycle.test.ts",
+      "test/workflow-runtime-decision-scope.test.ts",
+      "test/workflow-runtime-decision.test.ts",
+      "test/workflow-runtime-durability.test.ts",
+      "test/workflow-runtime-finalization.test.ts",
+      "test/workflow-runtime-findings.test.ts",
+      "test/workflow-runtime-large-report.test.ts",
+      "test/workflow-runtime-locations.test.ts",
+      "test/workflow-runtime-lock.test.ts",
+      "test/workflow-runtime-registry.test.ts",
+      "test/workflow-runtime-repair.test.ts",
+      "test/workflow-runtime-report-baseline.test.ts",
+      "test/workflow-runtime-report.test.ts",
+      "test/workflow-runtime-snapshot.test.ts",
+      "test/workflow-runtime-verification-receipt.test.ts",
+      "test/workflow-runtime.test.ts",
+      "test/workflow-state-adapter.test.ts",
+    ],
+  },
+});

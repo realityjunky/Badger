@@ -11,8 +11,11 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present --",
-    "format:check": "prettier --check package.json && npm run format:check --workspaces --if-present",
+    "test": "npm run test:tiers && npm run test --workspaces --if-present --",
+    "test:fast": "npm run test:fast --workspaces --if-present",
+    "test:certification": "npm run test:certification --workspaces --if-present",
+    "test:tiers": "node scripts/check-test-tiers.mjs",
+    "format:check": "prettier --check package.json scripts && npm run format:check --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present"
   },
   "devDependencies": {

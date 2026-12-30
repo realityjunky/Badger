@@ -10,17 +10,48 @@ operator's responsibility. There is no GitHub-hosted runner fallback.
 The default workflow runs on pushes to `main`, pull requests from branches in
 this repository, and manual dispatches:
 
-| Job                | Required labels                     | Checks                                 |
-| ------------------ | ----------------------------------- | -------------------------------------- |
-| `run-storage`      | `self-hosted`, `Linux`, `badger-ci` | Kernel build and run-storage suite     |
-| `build-test`       | `self-hosted`, `Linux`, `badger-ci` | All builds, unit tests, and formatting |
-| `web-e2e`          | `self-hosted`, `Linux`, `badger-ci` | Browser journeys on the runner host    |
-| `service-postgres` | `self-hosted`, `Linux`, `badger-ci` | Server suite against Postgres 17       |
+| Job                | Required labels                     | Checks                                             |
+| ------------------ | ----------------------------------- | -------------------------------------------------- |
+| `run-storage`      | `self-hosted`, `Linux`, `badger-ci` | Kernel build and run-storage suite                 |
+| `build-test`       | `self-hosted`, `Linux`, `badger-ci` | All builds, fast test tier, and formatting         |
+| `full-test`        | `self-hosted`, `Linux`, `badger-ci` | Full test suite on pushes to `main` and dispatches |
+| `web-e2e`          | `self-hosted`, `Linux`, `badger-ci` | Browser journeys on the runner host                |
+| `service-postgres` | `self-hosted`, `Linux`, `badger-ci` | Server suite against Postgres 17                   |
+
+`build-test` runs on pull requests, pushes to `main`, and manual dispatches,
+and runs the fast test tier with a 15-minute timeout. `full-test` runs the
+complete `npm test` suite on pushes to `main` and manual dispatches. The
+nightly schedule is opt-in: uncomment the `schedule` trigger in
+`.github/workflows/ci.yml` once the runner owner enables it.
 
 One Linux runner can process these jobs sequentially. Additional runners with
 the same labels allow parallel jobs. Each runner needs its own installation
 directory and work directory. New runs cancel superseded runs for the same
 branch or pull request; each job also has an explicit timeout.
+
+## Test tiers
+
+Each package keeps two explicit Vitest tiers in `vitest.fast.config.ts` and
+`vitest.certification.config.ts`. Each config lists its test files by path in
+`test.include`; no test-name tags select a tier.
+
+- **Fast** (`npm run test:fast`): in-process unit and service tests that stay
+  within the pull-request budget. `build-test` runs this tier.
+- **Certification** (`npm run test:certification`): tests that spawn child or
+  fresh Node processes, build or bundle packages or the runtime, exercise the
+  full service with workers or Postgres-only paths, or take longer than 20
+  seconds on the self-hosted Linux runner. The kernel's run-storage suite
+  (`npm run test:runs -w packages/kernel`) and the MCP laptop suite
+  (`npm run test:laptop -w packages/mcp`) select files from this tier. The
+  dashboard's browser journeys are Playwright specs in `packages/web/e2e/`;
+  they are the web certification tier and run through
+  `npm run test:e2e -w packages/web` in the `web-e2e` job.
+
+`npm test` runs the full suite in every package. `npm run test:tiers` checks
+that the fast and certification lists are disjoint and together cover every
+`*.test.ts` file in each package; both `npm test` and `build-test` run it, so
+a test file missing from both tiers fails the build. When adding a test file,
+add it to exactly one tier config in its package and run `npm run test:tiers`.
 
 The Postgres service publishes a dynamically allocated port on `127.0.0.1`.
 The test connection uses that assigned port, so CI does not claim a fixed
@@ -73,7 +104,7 @@ Keep machine-specific provisioning files outside this repository.
 5. Confirm that GitHub lists the runner as **Idle** with the required labels.
    Confirm Docker reports `rootless` when invoked as that account with the
    configured `DOCKER_HOST`. Dispatch **CI** on the branch containing this
-   workflow and verify all four Linux jobs, including Postgres and Playwright.
+   workflow and verify the Linux jobs, including Postgres and Playwright.
 
 The workflow gives its token read-only access to repository contents and
 does not leave checkout credentials in Git configuration. Fork pull requests

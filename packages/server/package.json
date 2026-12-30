@@ -20,8 +20,10 @@
     "start": "node dist/src/index.js",
     "start:worker": "node dist/src/worker.js",
     "test": "vitest run",
+    "test:fast": "vitest run --config vitest.fast.config.ts",
+    "test:certification": "vitest run --config vitest.certification.config.ts",
     "test:watch": "vitest",
-    "format:check": "prettier --check src test package.json tsconfig.json tsconfig.test.json vitest.config.ts",
+    "format:check": "prettier --check src test package.json tsconfig.json tsconfig.test.json vitest*.ts",
     "lint": "tsc -p tsconfig.test.json"
   },
   "engines": {

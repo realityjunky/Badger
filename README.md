@@ -75,6 +75,10 @@ npm run format:check
 
 `npm run build` also rebuilds the bundled WorkflowRuntime in
 `packages/kernel/assets/runtime/` and the dashboard in `packages/web/dist/`.
+`npm test` runs the full suite; `npm run test:fast` and
+`npm run test:certification` run the two tiers each package declares in its
+`vitest.*.config.ts` files, and `npm run test:tiers` checks that they cover
+every test file. See [test tiers](docs/self-hosted-ci.md#test-tiers).
 Run one kernel test file with
 `npm test -w packages/kernel -- test/<file>.test.ts`, and the CLI with
 `node packages/kernel/bin/badger.js`.
