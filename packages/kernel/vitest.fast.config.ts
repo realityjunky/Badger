@@ -11,6 +11,7 @@ export default defineConfig({
     ...(baseConfig.test ?? {}),
     include: [
       "test/authoring-cross-validation.test.ts",
+      "test/authoring-lifecycle-surface.test.ts",
       "test/authoring-migration.test.ts",
       "test/authoring-protocol.test.ts",
       "test/authoring-review.test.ts",

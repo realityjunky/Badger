@@ -22,7 +22,7 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 - [`packages/kernel/src/authoring/dispatch.ts`](../packages/kernel/src/authoring/dispatch.ts) exposes `AuthoringHandoff`, `AuthoringProviderCapabilities`, `BuildAuthoringHandoffOptions`, `ManualAuthoringFixtureOptions`.
 - [`packages/kernel/src/authoring/finding-verification.ts`](../packages/kernel/src/authoring/finding-verification.ts) exposes `FindingVerifierBinding`.
 - [`packages/kernel/src/authoring/findings.ts`](../packages/kernel/src/authoring/findings.ts) exposes `FindingDisposition`, `FindingRoute`, `PackageFileChange`, `PackageImplementationFile`, `PriorFindingDisposition`.
-- [`packages/kernel/src/authoring/lifecycle.ts`](../packages/kernel/src/authoring/lifecycle.ts) exposes `AuthoringSessionGateway`.
+- [`packages/kernel/src/authoring/lifecycle/assembly.ts`](../packages/kernel/src/authoring/lifecycle/assembly.ts) exposes `AuthoringSessionGateway`.
 - [`packages/kernel/src/authoring/plan.ts`](../packages/kernel/src/authoring/plan.ts) exposes `BuildAuthoringPlanOptions`.
 - [`packages/kernel/src/authoring/prefix-reuse.ts`](../packages/kernel/src/authoring/prefix-reuse.ts) exposes `PrefixReuse`.
 - [`packages/kernel/src/authoring/prompt-templates.ts`](../packages/kernel/src/authoring/prompt-templates.ts) exposes `PromptTemplate`, `PromptTemplateSnapshot`.
