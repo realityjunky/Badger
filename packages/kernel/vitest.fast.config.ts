@@ -31,6 +31,7 @@ export default defineConfig({
       "test/plan-reconciliation.test.ts",
       "test/prefix-reuse.test.ts",
       "test/provenance.test.ts",
+      "test/public-entry-surface.test.ts",
       "test/questionnaire-record-validation.test.ts",
       "test/questionnaire.test.ts",
       "test/script-effects.test.ts",
