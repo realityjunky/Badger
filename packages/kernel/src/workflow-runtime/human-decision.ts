@@ -1,8 +1,5 @@
-import {
-  createWorkflowRuntime as localRuntime,
-  prepareWorkflowGateAnswer,
-  workflowGateBinding,
-} from "./index.js";
+import { createWorkflowRuntime as localRuntime } from "./runtime.js";
+import { prepareWorkflowGateAnswer, workflowGateBinding } from "./gate.js";
 import type { WorkflowRuntime } from "./types.js";
 import { canonicalHash, canonicalJson } from "../util.js";
 import type {
