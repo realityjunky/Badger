@@ -45,6 +45,7 @@ export default defineConfig({
       "test/workflow-contract.test.ts",
       "test/workflow-findings.test.ts",
       "test/workflow-kernel-foundation.test.ts",
+      "test/workflow-runtime-finalization-surface.test.ts",
       "test/workflow-upstream-return.test.ts",
       "test/working-dossier.test.ts",
       "test/workspace-layout.test.ts",
