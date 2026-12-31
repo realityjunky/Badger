@@ -17,6 +17,7 @@ import {
   publishState,
   reviewState,
 } from "./publish/lifecycle.js";
+import { bundleWorkflow } from "./publish/bundle.js";
 import {
   authoringReadiness,
   authoringSessionGateway,
@@ -455,6 +456,27 @@ program
         await readState(projectRoot(options.project), name),
         options.confirm,
       ),
+      options.json,
+    );
+  });
+
+program
+  .command("bundle <name>")
+  .description("Write a portable .badgerpkg bundle from the published package")
+  .requiredOption("--out <file>", "Output .badgerpkg file")
+  .option("--confirm", "Confirm writing the bundle")
+  .option("--project <dir>", "Project root", ".")
+  .option("--json", "JSON output")
+  .action(async (name, options) => {
+    if (!options.confirm)
+      throw new Error("Bundling requires explicit confirmation");
+    emit(
+      await bundleWorkflow({
+        projectRoot: projectRoot(options.project),
+        name,
+        out: path.resolve(options.out),
+        confirmed: true,
+      }),
       options.json,
     );
   });

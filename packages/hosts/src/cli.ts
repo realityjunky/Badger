@@ -1,14 +1,17 @@
 #!/usr/bin/env node
+import { readWorkflowBundle } from "@realityjunky/badger";
 import {
   hostTargetSchema,
   installationScopes,
 } from "@realityjunky/badger/operations";
 import { parseArgs } from "node:util";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import {
   listHosts,
+  previewBundleInstall,
   previewInstall,
   previewUninstall,
   commitHostPlan,
@@ -25,18 +28,21 @@ const hostIds = listHosts()
   .join("|");
 const help = `badger-hosts agent-install --url URL --workflow ID --publication ID --package-hash SHA256 --host ${hostIds} --scope ${installationScopes.join("|")} --platform windows|posix [--project DIR] [--home DIR] [--skills-dir DIR] [--mcp-json PATH] [--no-open]
 badger-hosts preview-install --url URL --workflow ID --publication ID --package-hash SHA256 --host ${hostIds} --scope ${installationScopes.join("|")} [--project DIR] [--home DIR] [--skills-dir DIR] [--mcp-json PATH] [--command EXECUTABLE] [--arg VALUE ...] [--profile operator|auto|engineer|expert]
+badger-hosts preview-install --bundle FILE.badgerpkg --host ${hostIds} --scope ${installationScopes.join("|")} [--project DIR] [--home DIR] [--skills-dir DIR] [--mcp-json PATH] [--url URL] [--command EXECUTABLE] [--arg VALUE ...] [--profile operator|auto|engineer|expert]
 badger-hosts preview-uninstall --workflow ID --host HOST --scope SCOPE [--project DIR] [--home DIR] [--skills-dir DIR] [--mcp-json PATH]
 badger-hosts commit --plan FILE --digest SHA256 --confirm
 badger-hosts trial --installed DIR --fixture DIR --out REPORT.json [--host HOST] [--agent-command EXECUTABLE [--arg VALUE ...]] [--timeout-seconds N] [--keep] [--json]
 
 agent-install opens a private browser form for the Operator token and installs on submission.
 For manual previews, set BADGER_TOKEN in the local environment. Review every operation, then confirm the exact digest.
-trial runs an installed workflow in a private temporary project through an Agent command and writes a hash-bound report.\n`;
+trial runs an installed workflow in a private temporary project through an Agent command and writes a hash-bound report.
+Previewing a bundle verifies it locally without a token or network. Supply --url to also write a Badger MCP entry; without it the install is skills only.\n`;
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       url: { type: "string" },
+      bundle: { type: "string" },
       workflow: { type: "string" },
       publication: { type: "string" },
       "package-hash": { type: "string" },
@@ -175,7 +181,36 @@ try {
       throw new Error("Preview first; commit is a separate action");
     const selectedTarget = target();
     let plan;
-    if (action === "preview-install") {
+    if (action === "preview-install" && values.bundle !== undefined) {
+      if (
+        values.workflow !== undefined ||
+        values.publication !== undefined ||
+        values["package-hash"] !== undefined
+      )
+        throw new Error(
+          "A bundle carries its own workflow identity; omit --workflow, --publication, and --package-hash",
+        );
+      const bundle = readWorkflowBundle(
+        await fs.readFile(path.resolve(values.bundle)),
+      );
+      plan = await previewBundleInstall({
+        target: selectedTarget,
+        bundle,
+        ...(values.url !== undefined
+          ? {
+              deploymentUrl: values.url,
+              ...(process.platform === "win32" && !values.command
+                ? { platform: "win32" as const }
+                : {}),
+              ...(values.command ? { command: values.command } : {}),
+              ...(values.arg ? { args: values.arg } : {}),
+              ...(values.profile
+                ? { profile: values.profile as McpProfile }
+                : {}),
+            }
+          : {}),
+      });
+    } else if (action === "preview-install") {
       const selectedPublication = publication();
       const url = required("url");
       const snapshot = await downloadPublishedPackage(
@@ -224,7 +259,9 @@ try {
             powershell: shellCommand(commitArgs, "powershell"),
           },
           message:
-            "Review every local operation, then confirm this digest. Set BADGER_TOKEN in the environment that starts your host. Sign-offs stay in the dashboard.",
+            values.bundle !== undefined
+              ? "Review every local operation, then confirm this digest. Bundle installs need no token or network; set the host's Badger token only when an MCP entry is written. Sign-offs stay in the dashboard."
+              : "Review every local operation, then confirm this digest. Set BADGER_TOKEN in the environment that starts your host. Sign-offs stay in the dashboard.",
         },
         null,
         2,

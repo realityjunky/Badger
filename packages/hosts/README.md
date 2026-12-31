@@ -36,6 +36,30 @@ available with `npm link -w packages/hosts -w packages/mcp`, or launch each buil
 `dist/src/cli.js` with Node 22+. Linking is a local setup action, separate from
 package installation. The installer does not download or execute an MCP binary.
 
+## Install a bundle without a server
+
+A deterministic `.badgerpkg` bundle carries a published package and its manifest;
+no deployment, token, or network is needed. Build one from a published package with
+`badger bundle <name> --project <dir> --out <file.badgerpkg> --confirm`, then
+preview and commit it locally:
+
+```sh
+badger-hosts preview-install --bundle workflow.badgerpkg --host codex --scope project
+# Review the preview, then run the returned commit command with its digest.
+```
+
+`preview-install --bundle` verifies `bundleHash`, `packageHash`, the manifest file
+list, and every file hash before it reads any destination; a mismatch or unknown
+file refuses the preview and names the path. The preview, digest, lock,
+atomic-write, conflict, and uninstall rules are the same as publication installs.
+The install record stores `source: "bundle"` and the bundle hash as provenance.
+
+Without MCP options the install is skills only. Supply `--url URL` (and
+`--mcp-json PATH` for the generic host) to also write the Badger MCP entry; the
+entry references the token environment variable like a manual publication install.
+See the [host contract](../../docs/host-contract.md) for what an installed package
+needs from its host.
+
 ## Local preview and confirmation
 
 [The operation registry](../../docs/operation-registry.md) supplies the CLI target choices and confirmation shape. The installer compares the saved digest and rechecks the target under lock. Preview again after a change.
@@ -263,9 +287,11 @@ fixture, with no installer code change.
 
 ## Public adapter and MCP seam
 
-`previewInstall({target, publication, snapshot, deploymentUrl, command?, args?, profile?})`
+`previewInstall({target, publication, snapshot, deploymentUrl, command?, args?, profile?})`,
+`previewBundleInstall({target, bundle, deploymentUrl?, command?, args?, profile?})`,
 and `previewUninstall({target, workflowId})` return a serializable `HostPlan` with
-its `preview`. Every `target` supplies explicit absolute `projectRoot` and
+its `preview`. A bundle install without `deploymentUrl` is skills only and leaves
+MCP configuration untouched. Every `target` supplies explicit absolute `projectRoot` and
 `homeRoot`, a `host` from the descriptor registry, and `scope` (`project`,
 `user`). The `generic` target also supplies `skillsDir` and optionally
 `mcpJson`. The publication identity is

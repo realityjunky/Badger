@@ -745,6 +745,7 @@ const creatorOperations = [
     "generate",
     "approve",
     "publish",
+    "bundle",
     "distribute",
   ].map((name) =>
     contract(
