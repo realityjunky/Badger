@@ -1,4 +1,5 @@
 import { z } from "zod";
+import hostIds from "../host-ids.json" with { type: "json" };
 import { SKILL_SCRIPT_SIDE_EFFECTS } from "../types/authoring.js";
 import { WORKFLOW_RUN_SNAPSHOT_BOUNDS } from "../workflow-runtime/limits.js";
 import { workflowRuntimeSchemas } from "../workflow-runtime/schema.js";
@@ -97,12 +98,10 @@ export function contract(
         : "service-v1",
   };
 }
-export const operationHosts = [
-  "claude",
-  "codex",
-  "workbuddy",
-  "antigravity",
-] as const;
+export const operationHosts = hostIds as unknown as readonly [
+  string,
+  ...string[],
+];
 export const installationScopes = ["project", "user"] as const;
 
 export const hash = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -171,6 +170,8 @@ export const hostTargetSchema = z
     scope: z.enum(installationScopes),
     projectRoot: z.string().min(1).max(4096),
     homeRoot: z.string().min(1).max(4096),
+    skillsDir: z.string().min(1).max(4096).optional(),
+    mcpJson: z.string().min(1).max(4096).optional(),
   })
   .strict();
 

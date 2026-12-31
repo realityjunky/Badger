@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import {
   hostTargetSchema,
-  operationHosts,
   installationScopes,
 } from "@realityjunky/badger/operations";
 import { parseArgs } from "node:util";
@@ -9,6 +8,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import {
+  listHosts,
   previewInstall,
   previewUninstall,
   commitHostPlan,
@@ -19,9 +19,12 @@ import { saveHostPlan, readHostPlan, removeHostPlan } from "./plans.js";
 import { downloadPublishedPackage } from "./publication.js";
 import { installWithAgent } from "./agent-install.js";
 
-const help = `badger-hosts agent-install --url URL --workflow ID --publication ID --package-hash SHA256 --host ${operationHosts.join("|")} --scope ${installationScopes.join("|")} --platform windows|posix [--project DIR] [--home DIR] [--no-open]
-badger-hosts preview-install --url URL --workflow ID --publication ID --package-hash SHA256 --host ${operationHosts.join("|")} --scope ${installationScopes.join("|")} [--project DIR] [--home DIR] [--command EXECUTABLE] [--arg VALUE ...] [--profile operator|auto|engineer|expert]
-badger-hosts preview-uninstall --workflow ID --host HOST --scope SCOPE [--project DIR] [--home DIR]
+const hostIds = listHosts()
+  .map((host) => host.id)
+  .join("|");
+const help = `badger-hosts agent-install --url URL --workflow ID --publication ID --package-hash SHA256 --host ${hostIds} --scope ${installationScopes.join("|")} --platform windows|posix [--project DIR] [--home DIR] [--skills-dir DIR] [--mcp-json PATH] [--no-open]
+badger-hosts preview-install --url URL --workflow ID --publication ID --package-hash SHA256 --host ${hostIds} --scope ${installationScopes.join("|")} [--project DIR] [--home DIR] [--skills-dir DIR] [--mcp-json PATH] [--command EXECUTABLE] [--arg VALUE ...] [--profile operator|auto|engineer|expert]
+badger-hosts preview-uninstall --workflow ID --host HOST --scope SCOPE [--project DIR] [--home DIR] [--skills-dir DIR] [--mcp-json PATH]
 badger-hosts commit --plan FILE --digest SHA256 --confirm
 
 agent-install opens a private browser form for the Operator token and installs on submission.
@@ -42,6 +45,8 @@ try {
       arg: { type: "string", multiple: true },
       profile: { type: "string" },
       platform: { type: "string" },
+      "skills-dir": { type: "string" },
+      "mcp-json": { type: "string" },
       "no-open": { type: "boolean" },
       plan: { type: "string" },
       digest: { type: "string" },
@@ -61,6 +66,12 @@ try {
       scope: required("scope"),
       projectRoot: path.resolve(values.project ?? process.cwd()),
       homeRoot: path.resolve(values.home ?? os.homedir()),
+      ...(values["skills-dir"] !== undefined
+        ? { skillsDir: values["skills-dir"] }
+        : {}),
+      ...(values["mcp-json"] !== undefined
+        ? { mcpJson: values["mcp-json"] }
+        : {}),
     });
   }
   function publication() {

@@ -1,7 +1,10 @@
 import { promises as fs } from "node:fs";
 import { deploymentUrl } from "./configuration.js";
+import { resolveHost } from "./hosts/index.js";
 
-export async function operatorCredential(deployment: string) {
+export async function operatorCredential(deployment: string, host?: string) {
+  if (host !== undefined && resolveHost(host).tokenForwarding === "none")
+    throw new Error("This Agent host does not use the system credential store");
   const url = deploymentUrl(deployment);
   if (
     process.platform === "linux" &&

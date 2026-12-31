@@ -146,17 +146,21 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 
 ## `@realityjunky/badger-hosts`
 
-[Entry point](../packages/hosts/src/index.ts) · 13 named types
+[Entry point](../packages/hosts/src/index.ts) · 17 named types
 
-- [`packages/hosts/src/configuration.ts`](../packages/hosts/src/configuration.ts) exposes `AgentHost`, `CommandShell`, `InstallScope`, `McpConfiguration`, `McpProfile`.
+- [`packages/hosts/src/configuration.ts`](../packages/hosts/src/configuration.ts) exposes `AgentHost`, `McpConfiguration`.
+- [`packages/hosts/src/hosts/types.ts`](../packages/hosts/src/hosts/types.ts) exposes `HostDescriptor`, `HostMcpEntry`, `HostRoots`, `InstallScope`, `McpEntryOptions`.
 - [`packages/hosts/src/index.ts`](../packages/hosts/src/index.ts) exposes `HostOperation`, `HostPlan`, `HostPreview`, `HostTarget`, `InstallInput`, `PublishedIdentity`, `UninstallInput`.
+- [`packages/hosts/src/mcp-options.ts`](../packages/hosts/src/mcp-options.ts) exposes `CommandShell`, `McpProfile`.
 - [`packages/hosts/src/publication.ts`](../packages/hosts/src/publication.ts) exposes `PublishedPackageRead`.
 
 ## `@realityjunky/badger-hosts/configuration`
 
-[Entry point](../packages/hosts/src/configuration.ts) · 5 named types
+[Entry point](../packages/hosts/src/configuration.ts) · 9 named types
 
-- [`packages/hosts/src/configuration.ts`](../packages/hosts/src/configuration.ts) exposes `AgentHost`, `CommandShell`, `InstallScope`, `McpConfiguration`, `McpProfile`.
+- [`packages/hosts/src/configuration.ts`](../packages/hosts/src/configuration.ts) exposes `AgentHost`, `McpConfiguration`.
+- [`packages/hosts/src/hosts/types.ts`](../packages/hosts/src/hosts/types.ts) exposes `HostDescriptor`, `HostMcpEntry`, `HostRoots`, `InstallScope`, `McpEntryOptions`.
+- [`packages/hosts/src/mcp-options.ts`](../packages/hosts/src/mcp-options.ts) exposes `CommandShell`, `McpProfile`.
 
 ## `@realityjunky/badger-server`
 

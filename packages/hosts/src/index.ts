@@ -22,13 +22,12 @@ import {
 } from "@realityjunky/badger";
 import {
   deploymentUrl,
-  hostPaths,
-  mcpEntry,
-  renderMcpConfiguration,
   type AgentHost,
   type InstallScope,
   type McpConfiguration,
 } from "./configuration.js";
+import { hosts, resolveHost } from "./hosts/index.js";
+import type { HostRoots, McpEntryOptions } from "./hosts/types.js";
 export * from "./configuration.js";
 export { readOperatorToken } from "./operator-credential.js";
 export { saveHostPlan, readHostPlan, removeHostPlan } from "./plans.js";
@@ -44,6 +43,10 @@ export interface HostTarget {
   scope: InstallScope;
   projectRoot: string;
   homeRoot: string;
+  /** Generic host: skills directory resolved against the selected root. */
+  skillsDir?: string;
+  /** Generic host: JSON MCP configuration file resolved against the selected root. */
+  mcpJson?: string;
 }
 export interface PublishedIdentity {
   workflowId: string;
@@ -90,7 +93,7 @@ interface InstalledPackage extends PublishedIdentity {
   inventory: PackageSnapshot["inventory"];
 }
 interface ManagedConfiguration {
-  entry: ReturnType<typeof mcpEntry>;
+  entry: Record<string, unknown>;
   addition?: string;
   fileCreated: boolean;
   parentCreated: boolean;
@@ -99,7 +102,7 @@ interface Registry {
   format: "badger-host-registry-v1";
   host: AgentHost;
   scope: InstallScope;
-  configuration: ManagedConfiguration | { deploymentUrl: string };
+  configuration: ManagedConfiguration | { deploymentUrl: string } | null;
   packages: Record<string, InstalledPackage>;
 }
 interface Change {
@@ -111,12 +114,6 @@ const sha = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 const json = (value: unknown) =>
   Buffer.from(JSON.stringify(value, null, 2) + "\n");
-const hostNames: Record<AgentHost, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  workbuddy: "WorkBuddy",
-  antigravity: "Antigravity",
-};
 function identifier(value: string) {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,200}$/u.test(value))
     throw new Error("Invalid published package identity");
@@ -166,13 +163,31 @@ async function read(root: string, target: string): Promise<Buffer | null> {
     await handle.close();
   }
 }
-function rootFor(target: HostTarget): string {
-  hostPaths(target.host, target.scope);
+function hostRoots(target: HostTarget): HostRoots {
+  return {
+    projectRoot: target.projectRoot,
+    homeRoot: target.homeRoot,
+    ...(target.skillsDir !== undefined ? { skillsDir: target.skillsDir } : {}),
+    ...(target.mcpJson !== undefined ? { mcpJson: target.mcpJson } : {}),
+  };
+}
+function hostContext(target: HostTarget) {
+  const descriptor = resolveHost(target.host);
+  if (!descriptor.scopes.includes(target.scope))
+    throw new Error("Select project or user scope");
   if (!path.isAbsolute(target.projectRoot) || !path.isAbsolute(target.homeRoot))
     throw new Error("Use explicit absolute project and home roots");
-  return path.resolve(
+  const root = path.resolve(
     target.scope === "project" ? target.projectRoot : target.homeRoot,
   );
+  const roots = hostRoots(target);
+  const skills = descriptor.skillsDirectory(target.scope, roots);
+  const mcp = descriptor.mcp;
+  const mcpPath = mcp?.configurationPath(target.scope, roots);
+  return { descriptor, root, roots, skills, mcp, mcpPath };
+}
+function rootFor(target: HostTarget): string {
+  return hostContext(target).root;
 }
 function jsonObject(text: string): Record<string, any> {
   const errors: { error: number; offset: number; length: number }[] = [];
@@ -206,18 +221,18 @@ function editJson(text: string, keys: string[], value: unknown) {
   );
 }
 function configValue(
-  host: AgentHost,
+  format: "json" | "toml",
   text: string,
 ): { entry: unknown; parent: unknown } {
   let doc: ReturnType<typeof parseToml> | Record<string, any>;
   try {
-    doc = host === "codex" ? parseToml(text) : jsonObject(text);
+    doc = format === "toml" ? parseToml(text) : jsonObject(text);
   } catch {
     throw new Error(
       "Host configuration is invalid or cannot be edited safely; repair its JSON/TOML before previewing",
     );
   }
-  const parent = doc[host === "codex" ? "mcp_servers" : "mcpServers"];
+  const parent = doc[format === "toml" ? "mcp_servers" : "mcpServers"];
   if (
     parent !== undefined &&
     (parent === null || typeof parent !== "object" || Array.isArray(parent))
@@ -231,9 +246,27 @@ function configValue(
 function matches(a: unknown, b: unknown) {
   return canonicalHash(a ?? null) === canonicalHash(b ?? null);
 }
+function storedEntryOptions(entry: unknown): McpEntryOptions {
+  const value = entry as
+    | {
+        command?: string;
+        args?: string[];
+        env?: Record<string, unknown>;
+      }
+    | undefined;
+  const env = value?.env ?? {};
+  return {
+    deploymentUrl: env["BADGER_URL"] as string,
+    command: value?.command,
+    args: value?.args,
+    profile: env["BADGER_MCP_PROFILE"] as string | undefined,
+    tokenSource:
+      env["BADGER_TOKEN_SOURCE"] === "keyring" ? "keyring" : "environment",
+  };
+}
 function canReuseMcp(entry: unknown, url: string): boolean {
   const mcp = entry as
-    | (Partial<ReturnType<typeof mcpEntry>> & {
+    | (Partial<Record<string, any>> & {
         enabled?: boolean;
         url?: unknown;
       })
@@ -267,11 +300,10 @@ async function compile(
   input: HostPlan["input"],
 ): Promise<{ plan: HostPlan; changes: Change[]; root: string }> {
   const target = input.target;
-  const root = rootFor(target);
+  const { root, roots, skills, mcp, mcpPath } = hostContext(target);
   const rootStat = await inspect(root, root);
   if (!rootStat?.isDirectory())
     throw new Error("The selected host root must already exist");
-  const paths = hostPaths(target.host, target.scope);
   const registryFor = (host: AgentHost) =>
     path.join(root, ".badger", "hosts", `${host}.json`);
   const registryFile = registryFor(target.host);
@@ -283,11 +315,12 @@ async function compile(
       record?.format !== "badger-host-registry-v1" ||
       record.host !== host ||
       record.scope !== target.scope ||
-      !record.configuration ||
-      typeof record.configuration !== "object" ||
-      ("entry" in record.configuration
-        ? !record.configuration.entry
-        : typeof record.configuration.deploymentUrl !== "string") ||
+      (record.configuration !== null &&
+        (typeof record.configuration !== "object" ||
+          Array.isArray(record.configuration) ||
+          ("entry" in record.configuration
+            ? !record.configuration.entry
+            : typeof record.configuration.deploymentUrl !== "string"))) ||
       !record.packages ||
       typeof record.packages !== "object" ||
       Array.isArray(record.packages)
@@ -296,7 +329,7 @@ async function compile(
     return record;
   }
   let registry = await loadRegistry(target.host);
-  const recorded = registry?.configuration;
+  const recorded = registry?.configuration ?? undefined;
   const managed = recorded && "entry" in recorded ? recorded : undefined;
   let reused = recorded && "deploymentUrl" in recorded ? recorded : undefined;
   const workflowId = identifier(
@@ -305,35 +338,50 @@ async function compile(
       : input.workflowId,
   );
   const packageDirectory = path.join(
-    root,
-    paths.skills,
+    path.resolve(root, skills),
     `badger-${workflowId}`,
   );
-  const configurationFile = path.join(root, paths.configuration);
+  const configurationFile =
+    mcp && mcpPath !== undefined ? path.resolve(root, mcpPath) : undefined;
+  if (managed && !configurationFile)
+    throw new Error(
+      "Conflict: the installed Badger MCP configuration needs its configuration path; preview with the same --mcp-json option",
+    );
   const previousConfig =
-    input.action === "install" || managed
+    configurationFile && (input.action === "install" || managed)
       ? await read(root, configurationFile)
       : null;
   const original =
-    previousConfig?.toString("utf8") ?? (target.host === "codex" ? "" : "{}\n");
-  const current = configValue(target.host, original);
+    previousConfig?.toString("utf8") ?? (mcp?.format === "toml" ? "" : "{}\n");
+  const current =
+    mcp && configurationFile
+      ? configValue(mcp.format, original)
+      : { entry: undefined, parent: undefined };
   if (managed) {
     if (!matches(current.entry, managed.entry))
       throw new Error(
         "Conflict: managed Badger MCP configuration was modified",
       );
-  } else if (input.action === "install") {
-    // Claude Code and WorkBuddy share project `.mcp.json`.
-    for (const host of Object.keys(hostNames) as AgentHost[]) {
+  } else if (input.action === "install" && configurationFile && mcp) {
+    // Hosts that share a configuration file, such as Claude Code and WorkBuddy
+    // project `.mcp.json`, own the Badger entry one at a time.
+    for (const other of hosts) {
       if (
-        host === target.host ||
-        hostPaths(host, target.scope).configuration !== paths.configuration
+        other.id === target.host ||
+        !other.scopes.includes(target.scope) ||
+        !other.mcp
       )
         continue;
-      const other = await loadRegistry(host);
-      if (other && "entry" in other.configuration)
+      const otherPath = other.mcp.configurationPath(target.scope, roots);
+      if (
+        otherPath === undefined ||
+        path.resolve(root, otherPath) !== configurationFile
+      )
+        continue;
+      const otherRecord = await loadRegistry(other.id);
+      if (otherRecord?.configuration && "entry" in otherRecord.configuration)
         throw new Error(
-          `Conflict: ${hostNames[host]} manages the Badger MCP entry in ${paths.configuration}; uninstall its Badger workflows there first or use user scope`,
+          `Conflict: ${other.displayName} manages the Badger MCP entry in ${mcpPath}; uninstall its Badger workflows there first or use user scope`,
         );
     }
     if (reused && reused.deploymentUrl !== input.deploymentUrl)
@@ -415,28 +463,29 @@ async function compile(
       throw new Error("A published Skill package must contain SKILL.md");
     publication = { ...input.publication };
     let ownership: Registry["configuration"];
-    if (reused) ownership = reused;
+    if (!configurationFile || !mcp) ownership = null;
+    else if (reused) ownership = reused;
     else {
       const configurationOptions = {
         ...input,
         tokenSource: input.tokenSource ?? ("environment" as const),
       };
-      const entry = mcpEntry(target.host, configurationOptions);
-      configuration = renderMcpConfiguration(target.host, configurationOptions);
+      const entry = mcp.entry(configurationOptions);
+      configuration = entry.render();
       if (
         managed &&
-        !matches(managed.entry, entry) &&
+        !matches(managed.entry, entry.value) &&
         Object.keys(registry!.packages).some((id) => id !== workflowId)
       )
         throw new Error(
           "Conflict: another package uses this Badger MCP configuration",
         );
       const owned = managed ?? {
-        entry,
+        entry: entry.value,
         fileCreated: !previousConfig,
         parentCreated: current.parent === undefined,
       };
-      if (target.host === "codex") {
+      if (mcp.format === "toml") {
         if (owned.addition) {
           if (!nextConfig.includes(owned.addition))
             throw new Error("Conflict: managed TOML block was modified");
@@ -450,10 +499,15 @@ async function compile(
               : "") + configuration;
         nextConfig += addition;
         owned.addition = addition;
-      } else nextConfig = editJson(nextConfig, ["mcpServers", "badger"], entry);
-      if (!matches(configValue(target.host, nextConfig).entry, entry))
+      } else
+        nextConfig = editJson(
+          nextConfig,
+          ["mcpServers", "badger"],
+          entry.value,
+        );
+      if (!matches(configValue(mcp.format, nextConfig).entry, entry.value))
         throw new Error("Host configuration cannot be edited safely");
-      owned.entry = entry;
+      owned.entry = entry.value;
       ownership = owned;
     }
     registry ??= {
@@ -478,7 +532,8 @@ async function compile(
         path.join(packageDirectory, entry.path),
         Buffer.from(entry.content, "base64"),
       );
-    if (!reused) await file(configurationFile, Buffer.from(nextConfig));
+    if (configurationFile && !reused)
+      await file(configurationFile, Buffer.from(nextConfig));
     await file(registryFile, json(registry));
   } else {
     publication = {
@@ -487,29 +542,18 @@ async function compile(
       packageHash: installed!.packageHash,
     };
     if (managed) {
-      const { entry } = managed;
-      configuration = renderMcpConfiguration(target.host, {
-        deploymentUrl: entry.env.BADGER_URL,
-        command: entry.command,
-        args: entry.args,
-        profile: entry.env.BADGER_MCP_PROFILE,
-        tokenSource:
-          "BADGER_TOKEN_SOURCE" in entry.env &&
-          entry.env.BADGER_TOKEN_SOURCE === "keyring"
-            ? "keyring"
-            : "environment",
-      });
+      configuration = mcp!.entry(storedEntryOptions(managed.entry)).render();
     }
     for (const old of installed!.inventory)
       await file(path.join(packageDirectory, old.path), null);
     delete registry!.packages[workflowId];
     if (Object.keys(registry!.packages).length === 0) {
       if (managed) {
-        if (target.host === "codex") {
+        if (mcp!.format === "toml") {
           if (!managed.addition || !nextConfig.includes(managed.addition))
             throw new Error("Conflict: managed TOML block was modified");
           nextConfig = withoutBlock(nextConfig, managed.addition);
-          if (configValue(target.host, nextConfig).entry !== undefined)
+          if (configValue("toml", nextConfig).entry !== undefined)
             throw new Error("Host configuration cannot be edited safely");
         } else {
           nextConfig = editJson(
@@ -525,11 +569,11 @@ async function compile(
             nextConfig = editJson(nextConfig, ["mcpServers"], undefined);
         }
         const empty =
-          target.host === "codex"
+          mcp!.format === "toml"
             ? nextConfig.trim() === ""
             : Object.keys(jsonObject(nextConfig)).length === 0;
         await file(
-          configurationFile,
+          configurationFile!,
           managed.fileCreated && empty ? null : Buffer.from(nextConfig),
         );
       }

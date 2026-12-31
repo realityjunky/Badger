@@ -12,8 +12,9 @@ import {
   commitHostPlan,
   deploymentUrl,
   downloadPublishedPackage,
-  hostPaths,
   previewInstall,
+  resolveHost,
+  type HostRoots,
   type HostTarget,
   type PublishedIdentity,
 } from "./index.js";
@@ -94,7 +95,17 @@ function launchBrowser(url: string) {
 export async function installWithAgent(options: AgentInstall) {
   const url = deploymentUrl(options.url);
   const { target, publication } = options;
-  const paths = hostPaths(target.host, target.scope);
+  const descriptor = resolveHost(target.host);
+  if (!descriptor.scopes.includes(target.scope))
+    throw new Error("Select project or user scope");
+  const roots: HostRoots = {
+    projectRoot: target.projectRoot,
+    homeRoot: target.homeRoot,
+    ...(target.skillsDir !== undefined ? { skillsDir: target.skillsDir } : {}),
+    ...(target.mcpJson !== undefined ? { mcpJson: target.mcpJson } : {}),
+  };
+  const skills = descriptor.skillsDirectory(target.scope, roots);
+  const mcpPath = descriptor.mcp?.configurationPath(target.scope, roots);
   const platform = process.platform === "win32" ? "windows" : "posix";
   if (platform !== options.platform)
     throw new Error("Run the installer on the platform selected in Badger");
@@ -110,8 +121,7 @@ export async function installWithAgent(options: AgentInstall) {
   if (!(await fs.stat(root).catch(() => null))?.isDirectory())
     throw new Error("The selected host root must already exist");
   const destination = path.join(
-    root,
-    paths.skills,
+    path.resolve(root, skills),
     `badger-${publication.workflowId}`,
   );
   const form = `<h1>Install a Badger workflow</h1>
@@ -203,6 +213,7 @@ export async function installWithAgent(options: AgentInstall) {
           { url, token },
           publication,
         );
+        const forwardsCredential = descriptor.tokenForwarding !== "none";
         const plan = await previewInstall({
           target,
           publication,
@@ -210,15 +221,19 @@ export async function installWithAgent(options: AgentInstall) {
           deploymentUrl: url,
           command: process.execPath,
           args: [options.mcpCliPath],
-          tokenSource: "keyring",
+          ...(forwardsCredential ? { tokenSource: "keyring" as const } : {}),
         });
         let credential;
-        if (!plan.preview.reusesExistingMcp) {
+        if (
+          forwardsCredential &&
+          mcpPath !== undefined &&
+          !plan.preview.reusesExistingMcp
+        ) {
           if (!(await fs.stat(options.mcpCliPath).catch(() => null))?.isFile())
             throw new Error(
               "Build the Badger MCP before installing its configuration",
             );
-          credential = await operatorCredential(url).catch(() => {
+          credential = await operatorCredential(url, target.host).catch(() => {
             throw new Error(
               "Open the system credential store on the Run computer",
             );
