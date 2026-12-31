@@ -26,6 +26,7 @@ import {
 import { migrateLegacyDraft } from "./factory/migration.js";
 import { readCreatorGuide } from "./factory/guide.js";
 import { createQuestionnaireHandoff } from "./factory/questionnaire.js";
+import * as quickstart from "./quickstart/commands.js";
 
 const program = new Command();
 program.name("badger").description("Standalone Badger workflow Skill factory");
@@ -505,6 +506,255 @@ program
     });
     emit(handoff, options.json);
     if (handoff.status === "incomplete") process.exitCode = 1;
+  });
+
+const createProgram = program
+  .command("create")
+  .description(
+    "Resumable quickstart commands from a document to a published package",
+  );
+
+createProgram
+  .command("start")
+  .description(
+    "Create the project, copy documents, scaffold a source Skill when needed, and write the first prompt",
+  )
+  .option("--project <dir>", "Project root", ".")
+  .option(
+    "--document <file>",
+    "Document input copied under sources/documents; repeatable",
+    collectRepeated,
+    [],
+  )
+  .option(
+    "--skill <name=dir>",
+    "Existing Skill source declaration; repeatable",
+    collectRepeated,
+    [],
+  )
+  .option("--name <name>", "Project name")
+  .option("--locale <locale>", "Generated prompt statement locale", "en")
+  .addOption(sourceRootOption())
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createStart({
+        project: options.project,
+        documents: options.document,
+        skills: options.skill,
+        ...(options.name ? { name: options.name } : {}),
+        locale: options.locale,
+        sourceRoots: registeredSourceRoots(
+          projectRoot(options.project),
+          options.sourceRoot,
+        ),
+      }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("next")
+  .description(
+    "Report the next phase, prompt path, expected output path, and blockers",
+  )
+  .option("--project <dir>", "Project root", ".")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createNext({ project: options.project }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("status")
+  .description("Report phase, recorded hashes, confirmations, and blockers")
+  .option("--project <dir>", "Project root", ".")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createStatus({ project: options.project }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("plan")
+  .description(
+    "Preview buildProposal output or approve that exact proposal and initialize state",
+  )
+  .requiredOption("--file <plan.json>", "FactoryPlan JSON file")
+  .option("--project <dir>", "Project root", ".")
+  .option("--proposal <hash>", "Approved proposal hash from the preview")
+  .option("--confirm [digest]", "Confirm the exact preview proposal hash")
+  .option("--digest <digest>", "Exact preview proposal hash")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createPlan({
+        project: options.project,
+        file: options.file,
+        ...(options.proposal ? { proposal: options.proposal } : {}),
+        ...(options.confirm !== undefined ? { confirm: options.confirm } : {}),
+        ...(options.digest ? { digest: options.digest } : {}),
+      }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("scaffold")
+  .description("Run generateFromApprovedProposal for the initialized state")
+  .option("--project <dir>", "Project root", ".")
+  .option("--confirm [digest]", "Confirm the exact preview digest")
+  .option("--digest <digest>", "Exact preview digest")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createScaffold({
+        project: options.project,
+        ...(options.confirm !== undefined ? { confirm: options.confirm } : {}),
+        ...(options.digest ? { digest: options.digest } : {}),
+      }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("authoring")
+  .description(
+    "Start or resume the authoring session and write lane prompts in dependency order",
+  )
+  .option("--project <dir>", "Project root", ".")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createAuthoring({ project: options.project }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("record")
+  .description("Record a lane output through the authoring record path")
+  .requiredOption("--lane <lane>", "Authoring lane")
+  .requiredOption("--file <out.json>", "Authoring lane output JSON")
+  .option("--project <dir>", "Project root", ".")
+  .option("--expected-revision <n>", "Expected authoring session revision")
+  .option("--confirm [digest]", "Confirm the exact preview digest")
+  .option("--digest <digest>", "Exact preview digest")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createRecord({
+        project: options.project,
+        lane: options.lane,
+        file: options.file,
+        ...(options.expectedRevision !== undefined
+          ? { expectedRevision: options.expectedRevision }
+          : {}),
+        ...(options.confirm !== undefined ? { confirm: options.confirm } : {}),
+        ...(options.digest ? { digest: options.digest } : {}),
+      }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("assemble")
+  .description("Assemble the authored package")
+  .option("--project <dir>", "Project root", ".")
+  .option("--confirm [digest]", "Confirm the exact preview digest")
+  .option("--digest <digest>", "Exact preview digest")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createAssemble({
+        project: options.project,
+        ...(options.confirm !== undefined ? { confirm: options.confirm } : {}),
+        ...(options.digest ? { digest: options.digest } : {}),
+      }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("evaluate")
+  .description("Run evaluatePackage and print readiness")
+  .option("--project <dir>", "Project root", ".")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createEvaluate({ project: options.project }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("approve")
+  .description("Record the named reviewer's approval of the current package")
+  .option("--project <dir>", "Project root", ".")
+  .option("--reviewer <id>", "Reviewer identity")
+  .option("--confirm [digest]", "Confirm the exact preview digest")
+  .option("--digest <digest>", "Exact preview digest")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createApprove({
+        project: options.project,
+        ...(options.reviewer ? { reviewer: options.reviewer } : {}),
+        ...(options.confirm !== undefined ? { confirm: options.confirm } : {}),
+        ...(options.digest ? { digest: options.digest } : {}),
+      }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("publish")
+  .description("Publish the approved package")
+  .option("--project <dir>", "Project root", ".")
+  .option("--confirm [digest]", "Confirm the exact preview digest")
+  .option("--digest <digest>", "Exact preview digest")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createPublish({
+        project: options.project,
+        ...(options.confirm !== undefined ? { confirm: options.confirm } : {}),
+        ...(options.digest ? { digest: options.digest } : {}),
+      }),
+      options.json,
+    );
+  });
+
+createProgram
+  .command("install")
+  .description(
+    "Preview, then install the published package through badger-hosts",
+  )
+  .requiredOption("--host <id>", "Agent host")
+  .requiredOption("--scope <scope>", "Install scope: project or user")
+  .option("--project <dir>", "Project root", ".")
+  .option("--url <url>", "Badger deployment URL for MCP configuration")
+  .option("--home <dir>", "Home root for user-scope installs")
+  .option("--confirm [digest]", "Confirm the exact host preview digest")
+  .option("--digest <digest>", "Exact host preview digest")
+  .option("--json", "JSON output")
+  .action(async (options) => {
+    emit(
+      await quickstart.createInstall({
+        project: options.project,
+        host: options.host,
+        scope: options.scope,
+        ...(options.url ? { url: options.url } : {}),
+        ...(options.home ? { home: options.home } : {}),
+        ...(options.confirm !== undefined ? { confirm: options.confirm } : {}),
+        ...(options.digest ? { digest: options.digest } : {}),
+      }),
+      options.json,
+    );
   });
 
 await program.parseAsync();

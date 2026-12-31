@@ -372,6 +372,79 @@ node packages/kernel/bin/badger.js migrate prepared-workflow --confirm --project
 
 `badger review <name> --json` reports distinct authoring, runtime, and publication readiness. The `skill-review` lane records quick or full authoring evidence; full review requires three independent voter records and all four review lenses. Deterministic self-consistency and WorkflowProtocol cross-validation findings never replace provider findings or WorkflowRuntime certification. `badger approve` records only human publication approval after authoring, evaluation, and WorkflowRuntime evidence are current.
 
+## Quickstart CLI (`badger create`)
+
+`badger create` is a resumable quickstart from documents and source Skills to a
+published, installed package. It keeps references and hashes in
+`.badger/create/state.json` (schema 1) and calls the existing kernel functions
+(`buildProposal`, `initializeState`, `generateFromApprovedProposal`,
+`authoringSessionGateway`, `evaluatePackage`, `approveReview`, `publishState`)
+for every transition. It makes no server, MCP, network, or model request.
+
+```bash
+node packages/kernel/bin/badger.js create start --project . --document sop.md --skill primer-design=./skills/primer-design --json
+node packages/kernel/bin/badger.js create next --project . --json
+node packages/kernel/bin/badger.js create plan --project . --file .badger/create/plan.json --json
+node packages/kernel/bin/badger.js create plan --project . --file .badger/create/plan.json --proposal <proposalHash> --confirm --json
+node packages/kernel/bin/badger.js create scaffold --project . --digest <digest> --confirm --json
+node packages/kernel/bin/badger.js create authoring --project . --json
+node packages/kernel/bin/badger.js create record --project . --lane script --file .badger/create/authoring/script.json --expected-revision <n> --digest <digest> --confirm --json
+node packages/kernel/bin/badger.js create assemble --project . --digest <digest> --confirm --json
+node packages/kernel/bin/badger.js create evaluate --project . --json
+node packages/kernel/bin/badger.js create approve --project . --reviewer <id> --digest <digest> --confirm --json
+node packages/kernel/bin/badger.js create publish --project . --digest <digest> --confirm --json
+node packages/kernel/bin/badger.js create install --project . --host <id> --scope <project|user> --digest <digest> --confirm --json
+```
+
+Every subcommand accepts `--project <dir>` (default `.`) and `--json`.
+
+- `start` creates the project and `.badger/create/`, copies each
+  `--document <file>` unchanged to `sources/documents/<n>-<basename>`, records
+  document and Skill hashes, and writes the first prompt. `--skill <name=dir>`
+  is repeatable and resolves through `checkSkillSources`; without `--skill`,
+  `start` scaffolds `skills/<slug>/SKILL.md` (frontmatter `name` and
+  `description` from the document title) with copies of the documents
+  under `skills/<slug>/references/`. `--name` defaults to a workflow name from
+  the document title; `--locale` (default `en`) selects the language of the
+  generated confirmation statements while prompt text stays English.
+- `next` and `status` report the current or next phase, prompt path, expected
+  output path, blockers, hashes, confirmations, and authoring revision
+  (`status` also reports the last install). Phases are `started`, `planned`
+  (derived once the plan file exists), `initialized`, `scaffolded`,
+  `authoring`, `authored`, `assembled`, `evaluated`, `approved`, `published`,
+  and `installed`. `state.json` records the project name and locale, document
+  and Skill hashes, phase, hashes of produced artifacts (`planHash`,
+  `proposalHash`, `creatorStateHash`, `generatedPackageHash`,
+  `authoringSessionRevision`, `assembledPackageHash`,
+  `evaluationReportHash`, `reviewHash`, `publicationHash`, `installDigest`),
+  and confirmations `{ phase, at, by, digest }`.
+- Prompts are written to `.badger/create/prompts/<NN>-<phase>.md`; each names
+  the project, exact input files, output path and schema, the
+  `badger create status --json` command, and that confirmations belong to the
+  person. `authoring` writes the six lane prompts in dependency order. The plan
+  prompt points to `badger guide --json` and the existing `FactoryPlan` schema.
+- Preview invocations (`plan` without `--confirm`, `scaffold`, `record`,
+  `assemble`, `approve`, `publish`, `install` without `--confirm`) change no
+  file and print the exact digest or proposal hash. Every write requires
+  `--confirm` with that exact value (`--proposal` for plan initialization,
+  `--digest` or `--confirm <digest>` for the rest, and
+  `--expected-revision <n>` for `record`); a missing or mismatched value is
+  refused before the kernel write. Repeating a completed subcommand returns
+  its recorded result.
+- Changing a recorded document or source Skill after plan confirmation makes
+  `next` and write commands report the earliest invalidated phase and the
+  command to rerun, using kernel readiness, evaluation, review, and
+  publication evidence rather than create-specific rules.
+- The reviewer identity is `--reviewer <id>`, otherwise `git config user.name`,
+  otherwise `$USER`. Kernel reviewer independence is not relaxed: when the
+  kernel refuses the same reviewer, the command prints the kernel message and
+  the existing `badger review` and `badger approve` steps.
+- `install` previews and commits through `@realityjunky/badger-hosts`
+  (`previewInstall` and `commitHostPlan`) for `claude`, `codex`, `workbuddy`,
+  or `antigravity` at `--scope project|user`. `--url` (or `BADGER_URL`,
+  default `http://127.0.0.1:8787`) sets the MCP deployment URL and `--home`
+  sets the home root for user scope. The hosts package must be built.
+
 Library callers that coordinate authoring across processes should use `authoringSessionGateway()`. Its persisted session identity, revision-aware lane decisions, readiness, recovery, lock inspection, and `writeGate()` results are the authoritative surface; recording requires `confirmed: true`, and assembly requires `--confirm` at the CLI or `confirmed: true` through the gateway.
 
 `authoring-plan` is read-only. It accepts a confirmed workflow name after

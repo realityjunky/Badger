@@ -13,6 +13,7 @@ export default defineConfig({
       "test/authoring-lifecycle.test.ts",
       "test/authoring-plan.test.ts",
       "test/authoring-session.test.ts",
+      "test/cli-create.test.ts",
       "test/cli-creator-binding.test.ts",
       "test/cli-discovery.test.ts",
       "test/cli-guide.test.ts",
