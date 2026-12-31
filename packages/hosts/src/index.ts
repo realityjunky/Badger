@@ -17,8 +17,10 @@ import {
   verifyPackageSnapshot,
   publishedRuntimePin,
   assertWorkflowRuntimeStart,
+  verifyWorkflowBundle,
   type WorkflowRuntimePin,
   type PackageSnapshot,
+  type WorkflowBundle,
 } from "@realityjunky/badger";
 import {
   deploymentUrl,
@@ -58,6 +60,15 @@ export interface InstallInput extends McpConfiguration {
   publication: PublishedIdentity;
   snapshot: PackageSnapshot;
 }
+/**
+ * Install a verified workflow bundle without a deployment. Supply
+ * `deploymentUrl` (and the host MCP options) only to write a Badger MCP
+ * entry; otherwise the install is skills only.
+ */
+export interface BundleInstallInput extends Partial<McpConfiguration> {
+  target: HostTarget;
+  bundle: WorkflowBundle;
+}
 export interface UninstallInput {
   target: HostTarget;
   workflowId: string;
@@ -78,19 +89,25 @@ export interface HostPreview {
   configuration: string;
   runtimeCompatibility?: WorkflowRuntimePin | null;
   reusesExistingMcp?: true;
+  source?: "bundle";
+  bundleHash?: string;
   operations: HostOperation[];
   digest: string;
 }
+export type HostPlanInput =
+  | ({ action: "install" } & InstallInput)
+  | ({ action: "install" } & BundleInstallInput)
+  | ({ action: "uninstall" } & UninstallInput);
 export type HostPlan = {
   format: "badger-host-plan-v1";
-  input:
-    | ({ action: "install" } & InstallInput)
-    | ({ action: "uninstall" } & UninstallInput);
+  input: HostPlanInput;
   preview: HostPreview;
 };
 interface InstalledPackage extends PublishedIdentity {
   runtimeCompatibility?: WorkflowRuntimePin;
   inventory: PackageSnapshot["inventory"];
+  source?: "bundle";
+  bundleHash?: string;
 }
 interface ManagedConfiguration {
   entry: Record<string, unknown>;
@@ -296,9 +313,36 @@ function withoutBlock(text: string, block: string) {
     : before + after;
 }
 
+function bundleMcpConfiguration(
+  input: BundleInstallInput,
+): McpConfiguration | undefined {
+  if (input.deploymentUrl === undefined) return undefined;
+  return {
+    deploymentUrl: deploymentUrl(input.deploymentUrl),
+    ...(input.command !== undefined ? { command: input.command } : {}),
+    ...(input.args !== undefined ? { args: input.args } : {}),
+    ...(input.profile !== undefined ? { profile: input.profile } : {}),
+    ...(input.platform !== undefined ? { platform: input.platform } : {}),
+    ...(input.mcpCliPath !== undefined ? { mcpCliPath: input.mcpCliPath } : {}),
+    ...(input.tokenSource !== undefined
+      ? { tokenSource: input.tokenSource }
+      : {}),
+  };
+}
+
 async function compile(
-  input: HostPlan["input"],
+  input: HostPlanInput,
 ): Promise<{ plan: HostPlan; changes: Change[]; root: string }> {
+  // Verify the complete bundle before reading any destination.
+  if (input.action === "install" && "bundle" in input)
+    verifyWorkflowBundle(input.bundle);
+  const mcpConfiguration =
+    input.action === "install"
+      ? "bundle" in input
+        ? bundleMcpConfiguration(input)
+        : input
+      : undefined;
+  const wantsMcp = mcpConfiguration !== undefined;
   const target = input.target;
   const { root, roots, skills, mcp, mcpPath } = hostContext(target);
   const rootStat = await inspect(root, root);
@@ -326,6 +370,17 @@ async function compile(
       Array.isArray(record.packages)
     )
       throw new Error("Unrecognized host ownership record");
+    for (const entry of Object.values(record.packages))
+      if (
+        !entry ||
+        typeof entry !== "object" ||
+        Array.isArray(entry) ||
+        (entry.source !== undefined &&
+          (entry.source !== "bundle" ||
+            typeof entry.bundleHash !== "string" ||
+            !/^[a-f0-9]{64}$/u.test(entry.bundleHash)))
+      )
+        throw new Error("Unrecognized host ownership record");
     return record;
   }
   let registry = await loadRegistry(target.host);
@@ -334,7 +389,9 @@ async function compile(
   let reused = recorded && "deploymentUrl" in recorded ? recorded : undefined;
   const workflowId = identifier(
     input.action === "install"
-      ? input.publication.workflowId
+      ? "bundle" in input
+        ? input.bundle.manifest.workflow.name
+        : input.publication.workflowId
       : input.workflowId,
   );
   const packageDirectory = path.join(
@@ -347,14 +404,18 @@ async function compile(
     throw new Error(
       "Conflict: the installed Badger MCP configuration needs its configuration path; preview with the same --mcp-json option",
     );
-  const previousConfig =
-    configurationFile && (input.action === "install" || managed)
-      ? await read(root, configurationFile)
-      : null;
+  const touchesConfiguration =
+    mcp !== undefined &&
+    configurationFile !== undefined &&
+    (managed !== undefined ||
+      (input.action === "install" && mcpConfiguration !== undefined));
+  const previousConfig = touchesConfiguration
+    ? await read(root, configurationFile!)
+    : null;
   const original =
     previousConfig?.toString("utf8") ?? (mcp?.format === "toml" ? "" : "{}\n");
   const current =
-    mcp && configurationFile
+    touchesConfiguration && mcp && configurationFile
       ? configValue(mcp.format, original)
       : { entry: undefined, parent: undefined };
   if (managed) {
@@ -362,7 +423,12 @@ async function compile(
       throw new Error(
         "Conflict: managed Badger MCP configuration was modified",
       );
-  } else if (input.action === "install" && configurationFile && mcp) {
+  } else if (
+    input.action === "install" &&
+    mcpConfiguration !== undefined &&
+    configurationFile &&
+    mcp
+  ) {
     // Hosts that share a configuration file, such as Claude Code and WorkBuddy
     // project `.mcp.json`, own the Badger entry one at a time.
     for (const other of hosts) {
@@ -384,13 +450,13 @@ async function compile(
           `Conflict: ${other.displayName} manages the Badger MCP entry in ${mcpPath}; uninstall its Badger workflows there first or use user scope`,
         );
     }
-    if (reused && reused.deploymentUrl !== input.deploymentUrl)
+    if (reused && reused.deploymentUrl !== mcpConfiguration.deploymentUrl)
       throw new Error(
         "Conflict: the installed workflows reuse Badger MCP for a different deployment",
       );
     if (
       current.entry !== undefined &&
-      !canReuseMcp(current.entry, input.deploymentUrl)
+      !canReuseMcp(current.entry, mcpConfiguration.deploymentUrl)
     )
       throw new Error(
         "Conflict: the existing Badger MCP entry is unowned; reuse requires an enabled local command and a matching BADGER_URL",
@@ -398,7 +464,7 @@ async function compile(
     reused =
       current.entry === undefined
         ? undefined
-        : { deploymentUrl: input.deploymentUrl };
+        : { deploymentUrl: mcpConfiguration.deploymentUrl };
   }
   const installed = registry?.packages[workflowId];
   const existingDirectory = await inspect(root, packageDirectory);
@@ -452,22 +518,43 @@ async function compile(
   let runtimeCompatibility = installed?.runtimeCompatibility;
   let configuration = "";
   let nextConfig = original;
+  let sourceFields: { source: "bundle"; bundleHash: string } | undefined;
   if (input.action === "install") {
-    identifier(input.publication.publicationId);
-    verifyPackageSnapshot(input.snapshot);
-    runtimeCompatibility = publishedRuntimePin(input.snapshot);
+    let snapshot: PackageSnapshot;
+    if ("bundle" in input) {
+      snapshot = input.bundle.snapshot;
+      if (input.bundle.manifest.packageHash !== snapshot.packageHash)
+        throw new Error("Bundle package identity does not match its bytes");
+      if (!snapshot.files.some((f) => f.path === "SKILL.md"))
+        throw new Error("A published Skill package must contain SKILL.md");
+      publication = {
+        workflowId,
+        publicationId: `bundle-${input.bundle.bundleHash.slice(0, 16)}`,
+        packageHash: snapshot.packageHash,
+      };
+      sourceFields = {
+        source: "bundle",
+        bundleHash: input.bundle.bundleHash,
+      };
+    } else {
+      snapshot = input.snapshot;
+      identifier(input.publication.publicationId);
+      if (input.publication.packageHash !== snapshot.packageHash)
+        throw new Error("Published package identity does not match its bytes");
+      if (!snapshot.files.some((f) => f.path === "SKILL.md"))
+        throw new Error("A published Skill package must contain SKILL.md");
+      publication = { ...input.publication };
+    }
+    verifyPackageSnapshot(snapshot);
+    runtimeCompatibility = publishedRuntimePin(snapshot);
     assertWorkflowRuntimeStart(runtimeCompatibility);
-    if (input.publication.packageHash !== input.snapshot.packageHash)
-      throw new Error("Published package identity does not match its bytes");
-    if (!input.snapshot.files.some((f) => f.path === "SKILL.md"))
-      throw new Error("A published Skill package must contain SKILL.md");
-    publication = { ...input.publication };
     let ownership: Registry["configuration"];
-    if (!configurationFile || !mcp) ownership = null;
+    if (!wantsMcp) ownership = registry?.configuration ?? null;
+    else if (!configurationFile || !mcp) ownership = null;
     else if (reused) ownership = reused;
     else {
       const configurationOptions = {
-        ...input,
+        ...mcpConfiguration!,
         tokenSource: input.tokenSource ?? ("environment" as const),
       };
       const entry = mcp.entry(configurationOptions);
@@ -521,18 +608,19 @@ async function compile(
     registry.packages[workflowId] = {
       ...publication,
       ...(runtimeCompatibility ? { runtimeCompatibility } : {}),
-      inventory: structuredClone(input.snapshot.inventory),
+      inventory: structuredClone(snapshot.inventory),
+      ...(sourceFields ?? {}),
     };
-    const incoming = new Set(input.snapshot.files.map((f) => f.path));
+    const incoming = new Set(snapshot.files.map((f) => f.path));
     for (const old of installed?.inventory ?? [])
       if (!incoming.has(old.path))
         await file(path.join(packageDirectory, old.path), null);
-    for (const entry of input.snapshot.files)
+    for (const entry of snapshot.files)
       await file(
         path.join(packageDirectory, entry.path),
         Buffer.from(entry.content, "base64"),
       );
-    if (configurationFile && !reused)
+    if (wantsMcp && configurationFile && !reused)
       await file(configurationFile, Buffer.from(nextConfig));
     await file(registryFile, json(registry));
   } else {
@@ -541,6 +629,10 @@ async function compile(
       publicationId: installed!.publicationId,
       packageHash: installed!.packageHash,
     };
+    sourceFields =
+      installed!.source === "bundle" && installed!.bundleHash
+        ? { source: "bundle", bundleHash: installed!.bundleHash }
+        : undefined;
     if (managed) {
       configuration = mcp!.entry(storedEntryOptions(managed.entry)).render();
     }
@@ -644,6 +736,7 @@ async function compile(
     configuration,
     runtimeCompatibility: runtimeCompatibility ?? null,
     ...(reused ? { reusesExistingMcp: true as const } : {}),
+    ...(sourceFields ?? {}),
     operations: all.map((c) => c.operation),
     digest: "",
   };
@@ -667,6 +760,19 @@ export async function previewInstall(input: InstallInput): Promise<HostPlan> {
     await compile({
       ...input,
       deploymentUrl: deploymentUrl(input.deploymentUrl),
+      action: "install",
+    })
+  ).plan;
+}
+export async function previewBundleInstall(
+  input: BundleInstallInput,
+): Promise<HostPlan> {
+  return (
+    await compile({
+      ...input,
+      ...(input.deploymentUrl !== undefined
+        ? { deploymentUrl: deploymentUrl(input.deploymentUrl) }
+        : {}),
       action: "install",
     })
   ).plan;
@@ -764,7 +870,9 @@ async function commitPlan(
     if (plan.input.action === "install") {
       const installed = await createPackageSnapshot(
         plan.preview.packageDirectory,
-        plan.input.snapshot.inventory,
+        "bundle" in plan.input
+          ? plan.input.bundle.snapshot.inventory
+          : plan.input.snapshot.inventory,
       );
       if (installed.packageHash !== plan.preview.publication.packageHash)
         throw new Error("Installed package verification failed");

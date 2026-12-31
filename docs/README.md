@@ -34,6 +34,9 @@ overview is in [`README.md`](../README.md), the domain language is in
   how the kernel binds decisions and accepted work to reviewed inputs.
 - [Evidence lineage](evidence-provenance.md) explains how to trace stale
   evidence through receipts, Decisions and publication records.
+- [Host contract](host-contract.md) states the minimum a host provides for an
+  installed package to run: Node 22+ on `PATH`, a writable project directory, and
+  no Badger checkout, MCP server, or network.
 - [Operation registry](operation-registry.md) describes adapter checks.
   The [generated inventory](operation-inventory.md) lists each operation.
 - [Dashboard contracts](dashboard-contracts.md) covers response validation,

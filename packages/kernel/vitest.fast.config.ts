@@ -15,6 +15,7 @@ export default defineConfig({
       "test/authoring-migration.test.ts",
       "test/authoring-protocol.test.ts",
       "test/authoring-review.test.ts",
+      "test/bundle.test.ts",
       "test/creator-proposal-binding.test.ts",
       "test/engine-evals.test.ts",
       "test/engine-foundation.integration.test.ts",

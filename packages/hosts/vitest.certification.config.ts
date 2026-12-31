@@ -6,6 +6,10 @@ export default defineConfig({
   ...baseConfig,
   test: {
     ...(baseConfig.test ?? {}),
-    include: ["test/cli.test.ts", "test/configuration.test.ts"],
+    include: [
+      "test/cli.test.ts",
+      "test/conformance.test.ts",
+      "test/configuration.test.ts",
+    ],
   },
 });

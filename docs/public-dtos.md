@@ -6,17 +6,17 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 
 ## Workspace versions
 
-| Package | Version | Export paths |
-| --- | --- | --- |
-| [@realityjunky/badger](../packages/kernel/package.json) | 0.1.2 | `.`, `./engine`, `./workflow-runtime`, `./telemetry`, `./operations`, `./runtime-contract`, `./skill-runtime`, `./workflow-names`, `./prompts`, `./cli` |
-| [@realityjunky/badger-hosts](../packages/hosts/package.json) | 0.0.0 | `.`, `./configuration` |
-| [@realityjunky/badger-server](../packages/server/package.json) | 0.0.0 | `.`, `./testing` |
-| [@realityjunky/badger-mcp](../packages/mcp/package.json) | 0.0.0 | `.` |
-| [@realityjunky/badger-web](../packages/web/package.json) | 0.0.0 | Dashboard only |
+| Package                                                        | Version | Export paths                                                                                                                                            |
+| -------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [@realityjunky/badger](../packages/kernel/package.json)        | 0.1.2   | `.`, `./engine`, `./workflow-runtime`, `./telemetry`, `./operations`, `./runtime-contract`, `./skill-runtime`, `./workflow-names`, `./prompts`, `./cli` |
+| [@realityjunky/badger-hosts](../packages/hosts/package.json)   | 0.0.0   | `.`, `./configuration`                                                                                                                                  |
+| [@realityjunky/badger-server](../packages/server/package.json) | 0.0.0   | `.`, `./testing`                                                                                                                                        |
+| [@realityjunky/badger-mcp](../packages/mcp/package.json)       | 0.0.0   | `.`                                                                                                                                                     |
+| [@realityjunky/badger-web](../packages/web/package.json)       | 0.0.0   | Dashboard only                                                                                                                                          |
 
 ## `@realityjunky/badger`
 
-[Entry point](../packages/kernel/src/index.ts) · 451 named types
+[Entry point](../packages/kernel/src/index.ts) · 458 named types
 
 - [`packages/kernel/src/authoring/cross-validation.ts`](../packages/kernel/src/authoring/cross-validation.ts) exposes `AuthoredGuidanceDocument`, `CrossValidateAuthoredGuidanceOptions`, `CrossValidateAuthoringPackageOptions`.
 - [`packages/kernel/src/authoring/dispatch.ts`](../packages/kernel/src/authoring/dispatch.ts) exposes `AuthoringHandoff`, `AuthoringProviderCapabilities`, `BuildAuthoringHandoffOptions`, `ManualAuthoringFixtureOptions`.
@@ -52,6 +52,7 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 - [`packages/kernel/src/operations/agent.ts`](../packages/kernel/src/operations/agent.ts) exposes `AgentArguments`, `AgentOperationName`.
 - [`packages/kernel/src/operations/contract.ts`](../packages/kernel/src/operations/contract.ts) exposes `OperationAdapter`, `OperationAuthority`, `OperationConfirmation`, `OperationContract`, `OperationInventoryEntry`, `OperationProfile`, `OperationReplay`.
 - [`packages/kernel/src/provenance.ts`](../packages/kernel/src/provenance.ts) exposes `EvidenceEnvelope`, `EvidenceKind`, `EvidenceObservation`, `EvidenceReason`, `ProvenanceIndex`.
+- [`packages/kernel/src/publish/bundle.ts`](../packages/kernel/src/publish/bundle.ts) exposes `BundleWorkflowOptions`, `BundleWorkflowResult`, `CreateWorkflowBundleResult`, `WorkflowBundle`, `WorkflowBundleFile`, `WorkflowBundleManifest`, `WorkflowBundleRuntime`.
 - [`packages/kernel/src/publish/package-snapshot.ts`](../packages/kernel/src/publish/package-snapshot.ts) exposes `PackageSnapshot`.
 - [`packages/kernel/src/skill-runtime/types.ts`](../packages/kernel/src/skill-runtime/types.ts) exposes `ActionType`, `AgentDefinition`, `GuardrailDefinition`, `NamedContract`, `OrchestrationMode`, `RuntimeCompletionPlan`, `RuntimeEvalDefinition`, `RuntimePackageMetadata`, `SkillDefinition`, `SkillPackage`, `SkillPackageKind`, `SkillReference`, `SkillStep`, `StepAction`, `ToolDefinition`.
 - [`packages/kernel/src/types/artifacts.ts`](../packages/kernel/src/types/artifacts.ts) exposes `ArtifactExternalRoot`, `ArtifactSchema`, `EvidenceSchema`, `OutputSchema`, `ValidationKind`, `WorkflowArtifactId`, `WorkflowArtifactLifetime`, `WorkflowArtifactPath`, `WorkflowArtifactProducer`, `WorkflowArtifactVersionId`.
@@ -146,11 +147,11 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 
 ## `@realityjunky/badger-hosts`
 
-[Entry point](../packages/hosts/src/index.ts) · 17 named types
+[Entry point](../packages/hosts/src/index.ts) · 19 named types
 
 - [`packages/hosts/src/configuration.ts`](../packages/hosts/src/configuration.ts) exposes `AgentHost`, `McpConfiguration`.
 - [`packages/hosts/src/hosts/types.ts`](../packages/hosts/src/hosts/types.ts) exposes `HostDescriptor`, `HostMcpEntry`, `HostRoots`, `InstallScope`, `McpEntryOptions`.
-- [`packages/hosts/src/index.ts`](../packages/hosts/src/index.ts) exposes `HostOperation`, `HostPlan`, `HostPreview`, `HostTarget`, `InstallInput`, `PublishedIdentity`, `UninstallInput`.
+- [`packages/hosts/src/index.ts`](../packages/hosts/src/index.ts) exposes `BundleInstallInput`, `HostOperation`, `HostPlan`, `HostPlanInput`, `HostPreview`, `HostTarget`, `InstallInput`, `PublishedIdentity`, `UninstallInput`.
 - [`packages/hosts/src/mcp-options.ts`](../packages/hosts/src/mcp-options.ts) exposes `CommandShell`, `McpProfile`.
 - [`packages/hosts/src/publication.ts`](../packages/hosts/src/publication.ts) exposes `PublishedPackageRead`.
 
