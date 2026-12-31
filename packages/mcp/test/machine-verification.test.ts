@@ -8,6 +8,7 @@ import {
   createPackageSnapshot,
   generatePackage,
   normalizeWorkflow,
+  workflowRuntimeContractOffer,
   type WorkflowInput,
 } from "@realityjunky/badger";
 import { createWorkflowRuntime } from "@realityjunky/badger/workflow-runtime";
@@ -121,21 +122,62 @@ it("refuses every manual verification representation without advancing and accep
     profile: "operator",
     fetch: async (url, init) => {
       if (url.endsWith("/me/mcp"))
-        return Response.json({ capabilities: { operateRuns: true } });
+        return Response.json({
+          capabilities: { operateRuns: true },
+          profiles: [],
+        });
       if (url.includes("/runs/access?"))
         return Response.json({
           personId: "operator",
           agentHost: "Verification Agent",
+          runtimeContract: workflowRuntimeContractOffer,
         });
       if (url.includes("/publications/published/package?"))
         return Response.json({
-          publication: { id: "published", packageHash: snapshot.packageHash },
+          publication: {
+            id: "published",
+            workflowVersionId: "version",
+            versionNumber: 1,
+            versionName: "Verification",
+            reviewId: "review",
+            packageId: "package",
+            packageHash: snapshot.packageHash,
+            publisherId: "operator",
+            publisherName: "Operator",
+            publishedAt: "2026-01-01T00:00:00.000Z",
+            fileCount: snapshot.inventory.length,
+          },
           snapshot,
         });
       if (url.includes("/runs/") && init.method === "POST") {
         const body = JSON.parse(String(init.body));
+        if (url.endsWith("/events"))
+          return Response.json({
+            lastSequence:
+              body.lastSequence ?? body.events?.at(-1)?.sequence ?? 0,
+          });
         return Response.json({
-          lastSequence: body.lastSequence ?? body.events?.at(-1)?.sequence ?? 0,
+          run: {
+            id: decodeURIComponent(new URL(url).pathname.split("/").at(-1)!),
+            workflowId: body.workflowId,
+            publicationId: body.publicationId,
+            packageHash: body.packageHash,
+            personId: "operator",
+            personName: "Operator",
+            localRunId: body.localRunId,
+            hostLabel: body.hostLabel,
+            agentHost: "Verification Agent",
+            testRun: body.testRun ?? false,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            lastSequence: 0,
+            projection: null,
+            continuation: null,
+            needsRecovery: false,
+            integrityFindings: [],
+            recovery: null,
+            runtimeContract: workflowRuntimeContractOffer,
+          },
         });
       }
       throw new Error(`Unexpected fixture request: ${url}`);

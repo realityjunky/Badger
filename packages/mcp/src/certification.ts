@@ -15,10 +15,12 @@ import {
   generatePackage,
   hashDirectory,
   normalizeWorkflow,
+  publishedRuntimePin,
   type WorkflowInput,
   verifyPackageSnapshot,
   type PackageSnapshot,
   type WorkflowMcpCertificationEvidence,
+  workflowRuntimeContractOffer,
 } from "@realityjunky/badger";
 
 // Node 22's ESM facade eagerly reads node:http's lazy WebSocket exports,
@@ -166,10 +168,60 @@ export async function certifyBadgerMcp(options: {
     evaluated.packageHash !== options.generatedPackageHash
   )
     throw new Error("Evaluated MCP package hash mismatch");
-  const registered = new Map<
-    string,
-    { events: unknown[]; projection?: unknown }
-  >();
+  interface SyntheticRun {
+    events: unknown[];
+    projection?: unknown;
+    continuation?: unknown;
+    workflowId?: string;
+    publicationId?: string;
+    packageHash?: string;
+    localRunId?: string;
+    hostLabel?: string;
+    testRun?: boolean;
+    execution?: unknown;
+  }
+  const registered = new Map<string, SyntheticRun>();
+  const syntheticPublication = (
+    id: string,
+    packageHash: string,
+    value: PackageSnapshot,
+  ) => ({
+    id,
+    workflowVersionId: "synthetic-version",
+    versionNumber: 1,
+    semanticVersion: null,
+    versionName: "Synthetic",
+    reviewId: "synthetic-review",
+    packageId: "synthetic-package",
+    packageHash,
+    publisherId: "synthetic-person",
+    publisherName: "Synthetic Publisher",
+    publishedAt: "2026-01-01T00:00:00.000Z",
+    fileCount: value.inventory.length,
+    runtimeCompatibility: publishedRuntimePin(value) ?? null,
+  });
+  const syntheticRun = (id: string, run: SyntheticRun) => ({
+    id,
+    workflowId: run.workflowId ?? "synthetic",
+    publicationId: run.publicationId ?? "published",
+    packageHash: run.packageHash ?? snapshot.packageHash,
+    personId: "synthetic-person",
+    personName: "Synthetic Person",
+    localRunId: run.localRunId ?? id,
+    hostLabel: run.hostLabel ?? "Synthetic host",
+    agentHost: "MCP certification",
+    testRun: run.testRun ?? false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    lastSequence: run.events.length,
+    ...(run.execution === undefined ? {} : { execution: run.execution }),
+    projection: run.projection ?? null,
+    continuation: run.continuation ?? null,
+    needsRecovery: false,
+    integrityFindings: [],
+    recovery: null,
+    runtimeContract: workflowRuntimeContractOffer,
+  });
   const service = createServer(async (request, response) => {
     const url = new URL(request.url!, "http://localhost");
     const route = url.pathname.replace(/^\/api\/v1/u, "");
@@ -181,16 +233,28 @@ export async function certifyBadgerMcp(options: {
       )
         throw new Error("Unexpected certification credential");
       if (route === "/me/mcp")
-        value = { capabilities: { operateRuns: true, installPublished: true } };
-      else if (route === "/me") value = { person: { id: "synthetic-person" } };
+        value = {
+          capabilities: { operateRuns: true, installPublished: true },
+          profiles: ["operator"],
+        };
+      else if (route === "/me")
+        value = { person: { id: "synthetic-person" }, signOut: false };
       else if (route === "/workflows/synthetic/publications/published/package")
         value = {
-          publication: { id: "published", packageHash: snapshot.packageHash },
+          publication: syntheticPublication(
+            "published",
+            snapshot.packageHash,
+            snapshot,
+          ),
           snapshot,
         };
       else if (route === "/workflows/evaluated/publications/published/package")
         value = {
-          publication: { id: "published", packageHash: evaluated.packageHash },
+          publication: syntheticPublication(
+            "published",
+            evaluated.packageHash,
+            evaluated,
+          ),
           snapshot: evaluated,
         };
       else if (
@@ -200,10 +264,13 @@ export async function certifyBadgerMcp(options: {
         value = {
           personId: "synthetic-person",
           agentHost: "MCP certification",
+          runtimeContract: workflowRuntimeContractOffer,
         };
       else if (route === "/me/runs")
         value = {
-          runs: [...registered.entries()].map(([id, run]) => ({ id, ...run })),
+          runs: [...registered.entries()].map(([id, run]) =>
+            syntheticRun(id, run),
+          ),
         };
       else if (route.startsWith("/runs/") && request.method === "POST") {
         const chunks: Buffer[] = [];
@@ -222,8 +289,22 @@ export async function certifyBadgerMcp(options: {
               throw new Error("Out-of-order certification event");
           }
           if (body.projection) run.projection = body.projection;
+          if (body.continuation) run.continuation = body.continuation;
           value = { lastSequence: run.events.length };
-        } else value = { run: { id } };
+        } else if (route.endsWith("/recovery")) {
+          value = { needsRecovery: false };
+        } else {
+          Object.assign(run, {
+            workflowId: body.workflowId,
+            publicationId: body.publicationId,
+            packageHash: body.packageHash,
+            localRunId: body.localRunId,
+            hostLabel: body.hostLabel,
+            testRun: body.testRun,
+            execution: body.execution,
+          });
+          value = { run: syntheticRun(id, run) };
+        }
         registered.set(id, run);
       } else {
         status = 404;

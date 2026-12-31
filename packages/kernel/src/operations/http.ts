@@ -24,12 +24,6 @@ import {
   type OperationInventoryEntry,
   type OperationReplay,
 } from "./contract.js";
-import {
-  dashboardRecords,
-  jobResult,
-  signOff,
-  signOffPreview,
-} from "./dashboard.js";
 import { hostOperations } from "./host.js";
 import { runtimeOperations } from "./runtime.js";
 import { scriptOperations } from "./script.js";
@@ -67,7 +61,6 @@ function route(
   confirmation: OperationConfirmation = "none",
   replay: OperationReplay = method === "GET" ? "read" : "no-automatic-retry",
   input: z.ZodType = method === "GET" ? noBody : envelope,
-  output: z.ZodType = envelope,
 ) {
   const adapters: OperationAdapter[] =
     confirmation === "signed-in-person"
@@ -77,7 +70,7 @@ function route(
     "http." + method + " " + path,
     "service",
     input,
-    output === envelope ? serviceResponse(method, path) : output,
+    serviceResponse(method, path),
     permission,
     confirmation,
     replay,
@@ -89,17 +82,7 @@ const human = (
   path: string,
   replay: OperationReplay = "request-id",
   input: z.ZodType = envelope,
-  output: z.ZodType = envelope,
-) =>
-  route(
-    "POST",
-    path,
-    "signed-in-person",
-    "signed-in-person",
-    replay,
-    input,
-    output,
-  );
+) => route("POST", path, "signed-in-person", "signed-in-person", replay, input);
 
 export const admissionObservation = z
   .object({
@@ -141,10 +124,8 @@ export const admissionObservation = z
       ),
   );
 
-const runView = z.object({ run: dashboardRecords.run });
-const listRuns = z.object({ runs: z.array(dashboardRecords.run) });
-const readRun = (suffix: string = "", output: z.ZodType = runView) =>
-  route("GET", runPath + suffix, "readRun", "none", "read", noBody, output);
+const readRun = (suffix: string = "") =>
+  route("GET", runPath + suffix, "readRun", "none", "read", noBody);
 const reportBatch = z
   .object({
     events: z.array(workflowRuntimeSchemas.event).max(runLimits.maxBatchEvents),
@@ -153,7 +134,7 @@ const reportBatch = z
   })
   .passthrough();
 export const runRoutes = {
-  mine: route("GET", "/me/runs", "readRun", "none", "read", noBody, listRuns),
+  mine: route("GET", "/me/runs", "readRun", "none", "read", noBody),
   workflow: route(
     "GET",
     "/workflows/:workflowId/runs",
@@ -161,43 +142,19 @@ export const runRoutes = {
     "none",
     "read",
     noBody,
-    listRuns,
   ),
   access: route("GET", "/workflows/:workflowId/runs/access", "operateRuns"),
   detail: readRun(),
   binding: readRun("/access"),
-  flow: readRun(
-    "/flow",
-    z.looseObject({
-      nodes: z.array(z.looseObject({ id: recordIdentity, label: z.string() })),
-      edges: z.array(
-        z.looseObject({
-          from: recordIdentity,
-          to: recordIdentity,
-          label: z.string(),
-        }),
-      ),
-    }),
-  ),
-  gates: readRun(
-    "/gates",
-    z.object({ gates: z.array(dashboardRecords.gate).max(100) }),
-  ),
+  flow: readRun("/flow"),
+  gates: readRun("/gates"),
   delivery: route(
     "GET",
     runPath + "/gate-answer",
     "operateRuns",
     "deliver-only",
   ),
-  register: route(
-    "POST",
-    runPath,
-    "operateRuns",
-    "none",
-    "run-id",
-    register,
-    runView,
-  ),
+  register: route("POST", runPath, "operateRuns", "none", "run-id", register),
   events: route(
     "POST",
     runPath + "/events",
@@ -205,7 +162,6 @@ export const runRoutes = {
     "none",
     "revision-action",
     reportBatch,
-    z.object({ lastSequence: z.number().int().nonnegative() }).passthrough(),
   ),
   recovery: route(
     "POST",
@@ -215,55 +171,18 @@ export const runRoutes = {
     "request-id",
     workflowRuntimeSchemas.recovery,
   ),
-  preview: human(
-    gatesPath + "/preview",
-    "read",
-    z.strictObject(gateAnswer),
-    z.object({
-      preview: z.looseObject({
-        decision: z.looseObject({
-          decisionId: recordIdentity,
-          bindingHash: hash,
-          confirmationHash: hash,
-        }),
-        confirmationHash: hash,
-      }),
-    }),
-  ),
+  preview: human(gatesPath + "/preview", "read", z.strictObject(gateAnswer)),
   answer: human(
     gatesPath + "/answer",
     "request-id",
     z.strictObject({ ...gateAnswer, ...confirmation }),
-    z.object({
-      answer: z.looseObject({
-        actorId: recordIdentity,
-        answeredAt: z.string(),
-        submission: envelope,
-      }),
-    }),
   ),
 };
 export const workflowRoutes = {
-  jobs: route(
-    "GET",
-    drafts,
-    "compose",
-    "none",
-    "read",
-    noBody,
-    z.object({ jobs: z.array(dashboardRecords.job) }),
-  ),
+  jobs: route("GET", drafts, "compose", "none", "read", noBody),
   questionnaire: route("GET", questionnaire, "read"),
   effects: route("GET", versionPath + "/skill-effect-reviews", "compose"),
-  review: route(
-    "GET",
-    review,
-    "read",
-    "none",
-    "read",
-    noBody,
-    dashboardRecords.review,
-  ),
+  review: route("GET", review, "read"),
   publications: route(
     "GET",
     "/workflows/:workflowId/publications",
@@ -271,7 +190,6 @@ export const workflowRoutes = {
     "none",
     "read",
     noBody,
-    dashboardRecords.publications,
   ),
   published: route(
     "GET",
@@ -280,17 +198,8 @@ export const workflowRoutes = {
     "none",
     "read",
     noBody,
-    dashboardRecords.publishedPackage,
   ),
-  evaluations: route(
-    "GET",
-    versionPath + "/evaluations",
-    "read",
-    "none",
-    "read",
-    noBody,
-    dashboardRecords.evaluations,
-  ),
+  evaluations: route("GET", versionPath + "/evaluations", "read"),
   evaluate: human(
     versionPath + "/evaluations",
     "request-id",
@@ -299,7 +208,6 @@ export const workflowRoutes = {
       requestId: confirmation.requestId,
       packageHash: hash,
     }),
-    jobResult,
   ),
   dossier: route("GET", versionPath + "/working-dossier", "read"),
   editDossier: route(
@@ -531,13 +439,8 @@ const otherRoutes = [
     ),
   ),
   ...["approve", "publish"].flatMap((action) => [
-    human(review + "/" + action + "-preview", "read", envelope, signOffPreview),
-    human(
-      review + "/" + action,
-      "request-id",
-      z.strictObject(confirmation),
-      signOff,
-    ),
+    human(review + "/" + action + "-preview", "read"),
+    human(review + "/" + action, "request-id", z.strictObject(confirmation)),
   ]),
   ...[
     "sources",
@@ -563,7 +466,6 @@ const otherRoutes = [
       "none",
       "read",
       noBody,
-      action ? envelope : dashboardRecords.package,
     ),
   ),
   ...[

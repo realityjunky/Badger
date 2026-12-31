@@ -11,6 +11,7 @@ export default defineConfig({
       "test/http-operations.test.ts",
       "test/machine-verification.test.ts",
       "test/operations.test.ts",
+      "test/response-contract.test.ts",
     ],
   },
 });

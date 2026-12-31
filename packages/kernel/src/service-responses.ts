@@ -1,4 +1,27 @@
 import { z } from "zod";
+import {
+  draftingJobsSchema,
+  evaluationsViewSchema,
+  jobResultSchema,
+  packageViewSchema,
+  publishedPackageReadSchema,
+  publishedPackagesSchema,
+  reviewViewSchema,
+  runAccessGrantSchema,
+  runAccessSchema,
+  runAnswerSchema,
+  runEventsSchema,
+  runFlowSchema,
+  runGatesSchema,
+  runListSchema,
+  runPreviewSchema,
+  runViewSchema,
+  signOffPreviewSchema,
+  signOffSchema,
+  skillQuestionnaireViewSchema,
+  workflowQuestionnaireViewSchema,
+  workingDossierViewSchema,
+} from "./service-responses-dashboard.js";
 const text = z.string();
 const identity = text.min(1).max(512);
 const count = z.number().int().nonnegative();
@@ -18,39 +41,6 @@ const draft = identified.extend({
 });
 const binary = z.instanceof(Uint8Array);
 const eventStream = text.min(1);
-const questionnaire = z.object({
-  answers: rows,
-  assignees: rows,
-  attachmentLimits: record,
-  capabilities: z.object({ compose: flag, resolve: flag, comment: flag }),
-  comments: rows,
-  concerns: rows,
-  facts: rows,
-  personId: identity,
-  questions: z.array(identified),
-  resolutions: rows,
-  rounds: z.array(identified),
-  suggestions: rows.optional(),
-});
-const dossier = z.object({
-  annotations: record,
-  available: flag,
-  chatAnswers: rows.optional(),
-  content: record,
-  editable: flag,
-  implementation: rows.optional(),
-  legacy: flag,
-  pins: z.array(pin),
-  pinsHash: digest,
-  projection: record,
-  prompt: text.nullable(),
-  questions: rows,
-  readiness: z.array(z.object({ topic: identity, blockers: rows })),
-  reviewUrl: text,
-  reviewedAnswers: rows,
-  reviewedRestatements: rows,
-  revision: count,
-});
 const attachmentResult = z.object({ attachment: record });
 const roundResult = z.object({ round: record, job: record.optional() });
 const questionResult = z.object({ question: record });
@@ -64,7 +54,7 @@ const collection = z.object({ records: rows });
 const recordResult = z.object({ record: record });
 const history = z.object({ record: record, revisions: rows });
 const evidence = z.object({ evidence: record, lines: list });
-const jobResult = z.object({ job: record });
+const jobResult = jobResultSchema;
 const effectReview = z.object({ review: record });
 const draftResult = z.object({ job: draft });
 const gateHistory = z.object({
@@ -86,32 +76,49 @@ const channel = z.object({
 const channelResult = z.object({ channel: record, testDeliveryId: identity });
 const channelDeleted = z.object({ channel: z.null() });
 export const serviceResponses = {
-  "GET /workflows/:workflowId/runs/access": z.object({
-    personId: identity,
-    agentHost: text,
-    runtimeContract: z.object({
-      contractVersion: z.literal(1),
-      capabilities: strings,
-    }),
-  }),
+  "GET /me/runs": runListSchema,
+  "GET /workflows/:workflowId/runs": runListSchema,
+  "GET /workflows/:workflowId/runs/access": runAccessGrantSchema,
+  "GET /runs/:runId": runViewSchema,
+  "GET /runs/:runId/access": runAccessSchema,
+  "GET /runs/:runId/flow": runFlowSchema,
+  "GET /runs/:runId/gates": runGatesSchema,
+  "POST /runs/:runId": runViewSchema,
+  "POST /runs/:runId/events": runEventsSchema,
+  "POST /runs/:runId/gates/:gateId/preview": runPreviewSchema,
+  "POST /runs/:runId/gates/:gateId/answer": runAnswerSchema,
   "GET /runs/:runId/gate-answer": z.object({
     answer: record.nullable(),
     refresh: flag.optional(),
   }),
   "POST /runs/:runId/recovery": z.object({ needsRecovery: flag }),
+  "GET /workflows/:workflowId/versions/:versionId/drafting-jobs":
+    draftingJobsSchema,
+  "GET /workflows/:workflowId/versions/:versionId/review": reviewViewSchema,
+  "GET /workflows/:workflowId/publications": publishedPackagesSchema,
+  "GET /workflows/:workflowId/publications/:publicationId/package":
+    publishedPackageReadSchema,
+  "GET /workflows/:workflowId/versions/:versionId/evaluations":
+    evaluationsViewSchema,
+  "POST /workflows/:workflowId/versions/:versionId/evaluations":
+    jobResultSchema,
+  "POST /workflows/:workflowId/versions/:versionId/review/approve-preview":
+    signOffPreviewSchema,
+  "POST /workflows/:workflowId/versions/:versionId/review/approve":
+    signOffSchema,
+  "POST /workflows/:workflowId/versions/:versionId/review/publish-preview":
+    signOffPreviewSchema,
+  "POST /workflows/:workflowId/versions/:versionId/review/publish":
+    signOffSchema,
+  "GET /workflows/:workflowId/versions/:versionId/package": packageViewSchema,
   "GET /workflows/:workflowId/versions/:versionId/questionnaire":
-    questionnaire.extend({
-      workflow: named,
-      version: identified,
-      settings: record,
-      pins: z.array(pin),
-      manualFindingQuestions: rows.optional(),
-    }),
+    workflowQuestionnaireViewSchema,
   "GET /workflows/:workflowId/versions/:versionId/skill-effect-reviews":
     z.object({ skills: rows }),
-  "GET /workflows/:workflowId/versions/:versionId/working-dossier": dossier,
+  "GET /workflows/:workflowId/versions/:versionId/working-dossier":
+    workingDossierViewSchema,
   "PATCH /workflows/:workflowId/versions/:versionId/working-dossier":
-    dossier.extend({ savedRevision: count.optional() }),
+    workingDossierViewSchema,
   "GET /workflows/:workflowId/versions/:versionId/questionnaire/attachments/:attachmentId":
     binary,
   "POST /workflows/:workflowId/versions/:versionId/questionnaire/questions/:questionId/attachments":
@@ -177,11 +184,7 @@ export const serviceResponses = {
   "PATCH /skills/:skillId/versions/:versionHash/questionnaire/comments/:commentId":
     commentResult,
   "GET /skills/:skillId/versions/:versionHash/questionnaire":
-    questionnaire.extend({
-      skill: named,
-      subject: identified,
-      groupName: text,
-    }),
+    skillQuestionnaireViewSchema,
   "POST /skills/:skillId/versions/:versionHash/questionnaire/questions/:questionId/link-successor-preview":
     previewResult,
   "POST /skills/:skillId/versions/:versionHash/questionnaire/questions/:questionId/link-successor":

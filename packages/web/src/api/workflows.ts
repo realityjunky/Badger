@@ -1,3 +1,12 @@
+import {
+  gateConfirmationSchema,
+  gatePreviewSchema,
+  stageIdSchema,
+  stageStateSchema,
+  workflowJobSchema,
+  workflowStageSchema,
+} from "@realityjunky/badger";
+import type { z } from "zod";
 import { ContractError, request } from "./client.js";
 import type { Group, InvitationDelivery } from "./organization.js";
 import type { ScriptEffects } from "./skills.js";
@@ -14,20 +23,9 @@ export interface Workflow extends WorkflowFrame {
   groupId: string;
   revision: number;
 }
-export type StageId =
-  | "sources"
-  | "source-study"
-  | "questionnaire"
-  | "dossier"
-  | "plan-proposal"
-  | "package"
-  | "evaluation"
-  | "review-publication";
-export type StageState = "active" | "todo" | "done" | "blocked" | "invalidated";
-export interface WorkflowStage {
-  id: StageId;
-  state: StageState;
-}
+export type StageId = z.infer<typeof stageIdSchema>;
+export type StageState = z.infer<typeof stageStateSchema>;
+export type WorkflowStage = z.infer<typeof workflowStageSchema>;
 export interface WorkflowVersion extends WorkflowFrame {
   workflowMapping?: boolean;
   inheritedFromVersionId?: string | null;
@@ -76,28 +74,7 @@ export interface WorkflowSourceCheck {
   startedAt: string | null;
   finishedAt: string | null;
 }
-export interface WorkflowJob {
-  id: string;
-  kind: "source-check" | "init" | "generate" | "evaluate";
-  workflowVersionId: string;
-  requesterId: string;
-  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-  requestedAt: string;
-  startedAt: string | null;
-  finishedAt: string | null;
-  leaseUntil: string | null;
-  workerId: string | null;
-  pinsHash: string;
-  /** The latest check's sources are in its read model, not in the job. */
-  outcome: {
-    status:
-      WorkflowSourceCheck["status"] | "initialized" | "generated" | "evaluated";
-    blockers: string[];
-    stateHash?: string;
-  } | null;
-  error: string | null;
-  revision: number;
-}
+export type WorkflowJob = z.infer<typeof workflowJobSchema>;
 export interface WorkflowCapabilities {
   read: boolean;
   editWorkflow: boolean;
@@ -166,28 +143,8 @@ export interface WorkflowVersionDetail {
   sourceGateConfirmations?: GateConfirmation[];
   sourceStudy: SourceStudy;
 }
-export interface GatePreview {
-  decision?: import("@realityjunky/badger/workflow-runtime").HumanDecisionPreview;
-  runtimeCompatibility?:
-    import("@realityjunky/badger/workflow-runtime").WorkflowRuntimePin | null;
-  gate: string;
-  workflowVersionId: string;
-  boundHashes: Record<string, string>;
-  records: { type: string; id: string; label: string; hash: string }[];
-  effects: WorkflowStage[];
-  confirmationHash: string;
-}
-export interface GateConfirmation {
-  decision?: import("@realityjunky/badger/workflow-runtime").HumanDecision;
-  id: string;
-  actorId: string;
-  confirmedAt: string;
-  confirmationHash: string;
-  boundHashes: Record<string, string>;
-  invalidatedAt: string | null;
-  invalidationReason?: string | null;
-  supersededBy?: string | null;
-}
+export type GatePreview = z.infer<typeof gatePreviewSchema>;
+export type GateConfirmation = z.infer<typeof gateConfirmationSchema>;
 export interface ApprovalEntry extends GateConfirmation {
   superseded: boolean;
 }

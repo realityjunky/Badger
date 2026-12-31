@@ -63,12 +63,14 @@ it("prefills a new writer's contract and preserves saved suggestions on a fresh 
       agentHost: "fixture",
       fetch: async () =>
         Response.json({
+          instructions: "Fill the writer lane.",
           contextBundle,
           skills: [],
           files: [],
           job: {
             id: "writer",
             kind: "authoring-lane",
+            status: "claimed",
             revision: 2,
             outputSchema: { type: "object" },
             contextHash: canonicalHash(contextBundle),
@@ -1500,10 +1502,12 @@ it("refuses a claimed Skill path with a .git component in any letter case before
       response.end(JSON.stringify(value));
     };
     if (request.url === "/api/v1/me/mcp")
-      return send({ capabilities: { compose: true } });
+      return send({ capabilities: { compose: true }, profiles: [] });
     if (request.url?.endsWith("/release")) {
       releases.push(JSON.parse(body));
-      return send({ job: { status: "queued" } });
+      return send({
+        job: { id: "job", kind: "source-study", status: "queued", revision: 2 },
+      });
     }
     const files = served.map((file) => ({
       path: file,
@@ -1519,6 +1523,7 @@ it("refuses a claimed Skill path with a .git component in any letter case before
       ],
     };
     send({
+      instructions: "Study the source.",
       job: {
         id: "job",
         kind: "source-study",

@@ -1,12 +1,13 @@
 import { expect, it, vi, afterEach } from "vitest";
 import { request, ContractError } from "../src/api/client.js";
 import { stages, stageFor, stageTab } from "../src/pages/workflows/stages.js";
-import { endpoints } from "../src/api/responses.js";
+import { dashboardResponseKeys, endpoints } from "../src/api/responses.js";
 import { call } from "../src/api/client.js";
 import { catalogs } from "../src/i18n/catalog.js";
 import {
   httpOperation,
   apiOperations as httpOperations,
+  serviceResponses,
 } from "@realityjunky/badger/operations";
 afterEach(() => vi.unstubAllGlobals());
 it("maps stage dependencies and legacy navigation to registered operations", () => {
@@ -140,4 +141,32 @@ it("blocks malformed job records and stale publication identities", async () => 
       publicationId: "expected",
     }),
   ).rejects.toMatchObject({ status: 502 });
+});
+
+it("derives every dashboard response from a registered service response contract", () => {
+  expect([...dashboardResponseKeys].sort()).toEqual(
+    httpOperations
+      .map((operation) => operation.method + " " + operation.path)
+      .sort(),
+  );
+  for (const key of dashboardResponseKeys) {
+    expect(Object.hasOwn(serviceResponses, key), key).toBe(true);
+    expect(
+      serviceResponses[key as keyof typeof serviceResponses].safeParse({})
+        .success,
+      key,
+    ).toBe(false);
+  }
+  for (const [group, routes] of Object.entries(endpoints)) {
+    for (const [name, key] of Object.entries(routes)) {
+      const [method, path] = key.split(" ") as [string, string];
+      const operation = httpOperation(method, "/api/v1" + path);
+      expect(operation, group + "." + name).toBeTruthy();
+      expect(Object.hasOwn(serviceResponses, key), key).toBe(true);
+      expect(operation!.output, key).toBe(
+        serviceResponses[key as keyof typeof serviceResponses],
+      );
+      expect(operation!.output.safeParse({}).success, key).toBe(false);
+    }
+  }
 });
