@@ -2,9 +2,10 @@ import { Alert, Button, Input, Modal, Radio, Space } from "antd";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
-  hostPaths,
+  listHosts,
   localInstallPrompt,
   localUninstallCommand,
+  resolveHost,
   type AgentHost,
   type InstallScope,
   type CommandShell,
@@ -27,7 +28,7 @@ export function WorkflowHostInstall({
 }) {
   const { t } = useI18n();
   const location = useLocation();
-  const [host, setHost] = useState<AgentHost>("claude");
+  const [host, setHost] = useState<AgentHost>(() => listHosts()[0]!.id);
   const [scope, setScope] = useState<InstallScope>("project");
   const [shell, setShell] = useState<CommandShell>("posix");
   const [action, setAction] = useState<"install" | "uninstall">("install");
@@ -48,7 +49,22 @@ export function WorkflowHostInstall({
           : localUninstallCommand({ workflowId, host, scope, shell }),
       )
     : { text: "", failure: null };
-  const paths = hostPaths(host, scope);
+  const descriptor = resolveHost(host);
+  const roots = { projectRoot: "", homeRoot: "" };
+  let skillsPath = "<skills directory>";
+  let configurationPath: string | undefined;
+  try {
+    skillsPath = descriptor.skillsDirectory(scope, roots);
+  } catch {
+    // The host requires an explicit skills directory; the prompt has a placeholder.
+  }
+  try {
+    configurationPath = descriptor.mcp?.configurationPath(scope, roots);
+  } catch {
+    configurationPath = undefined;
+  }
+  const displayPath = (value: string) =>
+    value.startsWith("<") ? value : `${scope === "user" ? "~/" : "./"}${value}`;
   return (
     <Modal
       open={publication !== null}
@@ -106,12 +122,10 @@ export function WorkflowHostInstall({
               setHost(e.target.value as AgentHost);
               setCopy("idle");
             }}
-            options={[
-              { value: "claude", label: "Claude Code" },
-              { value: "codex", label: "Codex" },
-              { value: "workbuddy", label: "WorkBuddy" },
-              { value: "antigravity", label: "Antigravity" },
-            ]}
+            options={listHosts().map((descriptor) => ({
+              value: descriptor.id,
+              label: descriptor.displayName,
+            }))}
           />
         </div>
         <div className="field">
@@ -134,15 +148,15 @@ export function WorkflowHostInstall({
         <p className="muted">
           {t("hosts.destination")}:{" "}
           <code>
-            {scope === "user" ? "~/" : "./"}
-            {paths.skills}/badger-{workflowId}
+            {displayPath(skillsPath)}/badger-{workflowId}
           </code>
-          <br />
-          {t("mcp.configuration")}:{" "}
-          <code>
-            {scope === "user" ? "~/" : "./"}
-            {paths.configuration}
-          </code>
+          {configurationPath !== undefined && (
+            <>
+              <br />
+              {t("mcp.configuration")}:{" "}
+              <code>{displayPath(configurationPath)}</code>
+            </>
+          )}
         </p>
         <div className="field">
           <span className="field-label" id="install-shell-label">

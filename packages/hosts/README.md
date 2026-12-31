@@ -137,10 +137,19 @@ them from that host first, or use user scope.
 | Codex       | `.agents/skills/badger-WORKFLOW_ID`    | `~/.agents/skills/badger-WORKFLOW_ID`        | `.codex/config.toml`      | `~/.codex/config.toml`             |
 | WorkBuddy   | `.codebuddy/skills/badger-WORKFLOW_ID` | `~/.codebuddy/skills/badger-WORKFLOW_ID`     | `.mcp.json`               | `~/.codebuddy/.mcp.json`           |
 | Antigravity | `.agents/skills/badger-WORKFLOW_ID`    | `~/.gemini/config/skills/badger-WORKFLOW_ID` | `.agents/mcp_config.json` | `~/.gemini/config/mcp_config.json` |
+| Generic     | `--skills-dir` + `/badger-WORKFLOW_ID` | `--skills-dir` + `/badger-WORKFLOW_ID`       | `--mcp-json` (optional)   | `--mcp-json` (optional)            |
 
 Dashboard setup generates a blank token field for direct entry in a private host
 configuration. Manual installation supports environment forwarding. Assisted
 Operator installation uses the operating system credential store.
+
+The generic host installs the package into a skills directory selected with
+`--skills-dir DIR`, resolved against the project or user root for the selected
+scope, and writes no MCP configuration by default. With `--mcp-json PATH` it
+adds a standard `mcpServers.badger` entry to that JSON file and removes only its
+own entry on uninstall. It never claims ownership of a file it did not create,
+refuses malformed JSON, and has no token forwarding of its own: its MCP entry
+uses the ordinary `env` options.
 WorkBuddy's documented CodeBuddy-compatible project
 mode and preferred `.mcp.json` locations are used; deprecated `mcp.json` files are
 not modified. Codex project MCP configuration requires a trusted project.
@@ -156,20 +165,75 @@ The [laptop validation procedure](../../docs/laptop-host-validation.md) covers
 macOS and PowerShell commands, app configuration checks, actual Runs and a
 separate MCP feature probe.
 
+## Host descriptors
+
+Host knowledge is data: each file in `src/hosts/` exports one `HostDescriptor`
+from `src/hosts/types.ts`. The installer is host-agnostic; preview, commit,
+uninstall, digest, conflict and lock logic all read the descriptor.
+
+```ts
+export interface HostDescriptor {
+  id: string;
+  displayName: string;
+  scopes: readonly InstallScope[];
+  skillsDirectory(scope: InstallScope, roots: HostRoots): string;
+  mcp?: {
+    configurationPath(
+      scope: InstallScope,
+      roots: HostRoots,
+    ): string | undefined;
+    format: "json" | "toml";
+    entry(options: McpEntryOptions): HostMcpEntry;
+  };
+  tokenForwarding: "environment" | "credential-store" | "none";
+  trial?: { argv: readonly string[]; prompt: "argv" | "stdin" };
+}
+```
+
+`src/hosts/index.ts` exports the registry as `hosts`, plus `resolveHost(id)`,
+`listHosts()`, and `registerHost(descriptor)` for tests. `configurationPath`
+returns `undefined` when the target writes no MCP configuration. `format`
+selects the JSON or TOML editor; `entry(options)` returns the host-specific
+entry value and standalone rendering. `tokenForwarding` describes how the host
+receives the Operator credential: `environment` hosts forward `BADGER_TOKEN`
+(or the credential store through the environment), `credential-store` hosts
+use the operating system credential store, and `none` writes no forwarding.
+
+To add a host:
+
+1. Add `src/hosts/<id>.ts` exporting its `HostDescriptor`. Take paths and
+   configuration shapes from that host's documentation; do not guess.
+   A host that reads a plain Agent Skills directory with no MCP configuration
+   can use the same behaviour as `generic` with a different default directory.
+2. Import the descriptor in `src/hosts/index.ts` and add it to `hosts`.
+3. Add its id to `packages/kernel/src/host-ids.json` (exported by
+   `@realityjunky/badger/operations` as `operationHosts`). A hosts test asserts
+   the registry ids equal that list exactly.
+4. Add its fixture or table-driven install/uninstall test in
+   `test/descriptors.test.ts`.
+
+Adding Pi, a DeepSeek harness, or another host is then a descriptor plus its
+fixture, with no installer code change.
+
 ## Public adapter and MCP seam
 
 `previewInstall({target, publication, snapshot, deploymentUrl, command?, args?, profile?})`
 and `previewUninstall({target, workflowId})` return a serializable `HostPlan` with
 its `preview`. Every `target` supplies explicit absolute `projectRoot` and
-`homeRoot`, a `host` (`claude`, `codex`, `workbuddy`) and `scope` (`project`, `user`).
-The publication identity is `{workflowId, publicationId, packageHash}`.
+`homeRoot`, a `host` from the descriptor registry, and `scope` (`project`,
+`user`). The `generic` target also supplies `skillsDir` and optionally
+`mcpJson`. The publication identity is
+`{workflowId, publicationId, packageHash}`.
 `commitHostPlan(plan, {confirmed:true, digest})` returns the verified
 `{packageDirectory, packageHash, action}`. Snapshot hashing remains the kernel's
 authority. Ownership is stored under `<selected-root>/.badger/hosts/<host>.json`;
 it is not a service record or an authoring state.
 
 The browser-safe `./configuration` export provides `renderMcpConfiguration`,
-`hostPaths`, `localInstallPrompt`, `localInstallCommand` and `localUninstallCommand`.
+`localInstallPrompt`, `localInstallCommand`, `localUninstallCommand` and the
+descriptor registry (`hosts`, `resolveHost`, `listHosts`). Installer paths come
+from descriptor methods. The CLI accepts `--host <id>` from `listHosts()`, and
+`--skills-dir DIR` and `--mcp-json PATH` for the generic host.
 
 The Operator MCP profile adds `list_published_workflows`, `install_workflow` and
 `uninstall_workflow`. A preview requires exact publication identity and local

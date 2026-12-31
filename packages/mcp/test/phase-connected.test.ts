@@ -432,7 +432,13 @@ it("admits an exact reviewed publication over a connected Operator installation"
         const installRoot = path.join(projectRoot, host, scope, "project");
         for (const directory of [homeRoot, installRoot])
           await fs.mkdir(directory, { recursive: true });
-        const target = { host, scope, homeRoot, projectRoot: installRoot };
+        const target = {
+          host,
+          scope,
+          homeRoot,
+          projectRoot: installRoot,
+          ...(host === "generic" ? { skillsDir: ".skills" } : {}),
+        };
         const plan = await previewInstall({
           target,
           publication: published,

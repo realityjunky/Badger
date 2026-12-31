@@ -6,6 +6,7 @@ import { documentationSearch } from "../../documentation/sections.js";
 import { useI18n } from "../../i18n/I18nContext.js";
 import { hostSetupText } from "../../util/hostSetup.js";
 import {
+  listHosts,
   renderMcpConfiguration,
   type AgentHost,
   type McpProfile,
@@ -14,7 +15,7 @@ import {
 export function McpSetup() {
   const { t } = useI18n();
   const location = useLocation();
-  const [host, setHost] = useState<AgentHost>("claude");
+  const [host, setHost] = useState<AgentHost>(() => listHosts()[0]!.id);
   const [profile, setProfile] = useState<McpProfile[]>(["auto"]);
   const [command, setCommand] = useState("badger-mcp");
   const [platform, setPlatform] = useState<"posix" | "win32">("posix");
@@ -80,12 +81,10 @@ export function McpSetup() {
             setHost(event.target.value as AgentHost);
             setCopy("idle");
           }}
-          options={[
-            { value: "claude", label: "Claude Code" },
-            { value: "codex", label: "Codex" },
-            { value: "workbuddy", label: "WorkBuddy" },
-            { value: "antigravity", label: "Antigravity" },
-          ]}
+          options={listHosts().map((descriptor) => ({
+            value: descriptor.id,
+            label: descriptor.displayName,
+          }))}
         />
       </div>
       <div className="field">

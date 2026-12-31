@@ -7,6 +7,6 @@ export default defineConfig({
   ...baseConfig,
   test: {
     ...(baseConfig.test ?? {}),
-    include: ["test/install.test.ts"],
+    include: ["test/descriptors.test.ts", "test/install.test.ts"],
   },
 });
