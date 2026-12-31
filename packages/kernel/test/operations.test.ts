@@ -79,8 +79,10 @@ describe("operation registry", () => {
       new URL("../../hosts/src/cli.ts", import.meta.url),
       "utf8",
     );
-    const commands = [...creator.matchAll(/\.command\("([^ "]+)/gu)].map(
-      (match) => match[1],
+    const commands = [
+      ...creator.matchAll(/(\w+)\s*\.command\("([^ "]+)/gu),
+    ].map((match) =>
+      match[1] === "createProgram" ? `create.${match[2]}` : match[2],
     );
     expect(
       operationInventory
