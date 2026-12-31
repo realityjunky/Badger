@@ -22,4 +22,5 @@ export const claudeHost: HostDescriptor = {
       ),
   },
   tokenForwarding,
+  trial: { argv: ["claude", "-p", "{prompt}"], prompt: "argv" },
 };

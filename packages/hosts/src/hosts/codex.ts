@@ -21,4 +21,5 @@ export const codexHost: HostDescriptor = {
       ),
   },
   tokenForwarding,
+  trial: { argv: ["codex", "exec", "{prompt}"], prompt: "argv" },
 };

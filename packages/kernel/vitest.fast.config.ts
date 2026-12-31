@@ -43,6 +43,7 @@ export default defineConfig({
       "test/skill-validate.test.ts",
       "test/source-scope.test.ts",
       "test/telemetry.test.ts",
+      "test/trial-run.test.ts",
       "test/workflow-contract.test.ts",
       "test/workflow-findings.test.ts",
       "test/workflow-kernel-foundation.test.ts",

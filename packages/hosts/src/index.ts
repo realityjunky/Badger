@@ -31,6 +31,8 @@ import type { HostRoots, McpEntryOptions } from "./hosts/types.js";
 export * from "./configuration.js";
 export { readOperatorToken } from "./operator-credential.js";
 export { saveHostPlan, readHostPlan, removeHostPlan } from "./plans.js";
+export { runTrial } from "./trial.js";
+export type { TrialRunOptions, TrialRunResult } from "./trial.js";
 export {
   downloadPublishedPackage,
   verifyPublishedPackage,

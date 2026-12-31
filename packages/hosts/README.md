@@ -129,6 +129,52 @@ manages its Badger entry. While one has Badger workflows installed there, the
 other refuses and names it rather than silently acquiring ownership; uninstall
 them from that host first, or use user scope.
 
+## Trial runs
+
+`badger-hosts trial` executes an installed workflow in a host against a fixture
+and writes a hash-bound report. It never modifies the user's project or the
+installed package.
+
+```sh
+badger-hosts trial --installed <skills-dir-or-workflow-dir> \
+  --fixture <fixture-dir> --out <report.json> [--host <id>] \
+  [--agent-command <exe> [--arg <value> ...]] [--timeout-seconds <n>] \
+  [--keep] [--json]
+```
+
+`--installed` is an installed workflow directory or the host skills directory
+containing it. The command resolves the package and hash from the nearest
+`.badger/hosts/<host>.json` install record, verifies the installed files, and
+refuses a modified package. The fixture directory holds `fixture.json` (schema
+1: `schema`, optional `description`, optional `timeoutSeconds`, and
+`expectations` of `file-exists`, `text-contains`, or `file-sha256`) and an
+`inputs/` directory.
+
+Each trial creates a private temporary project outside the user's project,
+copies `inputs/` into it, creates `outputs/`, and writes `prompt.md` naming the
+installed entry Skill, package hash, inputs, and the rule to write only inside
+the temporary project. The Agent runs with that directory as its working
+directory and a sanitized environment. Without `--agent-command`, the host
+descriptor's `trial` template supplies the command: `{prompt}` is replaced by
+the prompt path, or, when `prompt` is `"stdin"`, the prompt is written to the
+Agent's standard input. Commands run without a shell.
+
+Standard output and standard error are captured separately, each capped at
+2 MiB with truncation recorded in the report and transcript. The timeout comes
+from `--timeout-seconds`, then the fixture's `timeoutSeconds`, defaulting to 600
+seconds; a timed-out Agent is terminated and recorded as `timedOut`. After exit
+the trial reads Run state under the temporary project's `.badger/`, lists
+`outputs/` artifacts, evaluates each expectation, and writes the schema 1 report
+and its transcript next to `--out`. The report's `reportHash` covers the
+canonical JSON without that field and is checked by the kernel's
+`validateTrialRunReport`. Environment values, tokens, and absolute host paths
+outside the temporary project do not appear in the report or transcript.
+
+The command exits 0 only when the Agent exited 0 and every expectation passed,
+and 1 otherwise; the report is written in both cases. `--keep` preserves the
+temporary project and prints its path. `--json` prints the report path,
+transcript path, pass flag, optional kept project path, and report object.
+
 ## Host locations and token forwarding
 
 | Host        | Project Skills                         | User Skills                                  | Project MCP               | User MCP                           |

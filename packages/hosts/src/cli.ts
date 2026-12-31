@@ -18,6 +18,7 @@ import {
 import { saveHostPlan, readHostPlan, removeHostPlan } from "./plans.js";
 import { downloadPublishedPackage } from "./publication.js";
 import { installWithAgent } from "./agent-install.js";
+import { runTrial } from "./trial.js";
 
 const hostIds = listHosts()
   .map((host) => host.id)
@@ -26,9 +27,11 @@ const help = `badger-hosts agent-install --url URL --workflow ID --publication I
 badger-hosts preview-install --url URL --workflow ID --publication ID --package-hash SHA256 --host ${hostIds} --scope ${installationScopes.join("|")} [--project DIR] [--home DIR] [--skills-dir DIR] [--mcp-json PATH] [--command EXECUTABLE] [--arg VALUE ...] [--profile operator|auto|engineer|expert]
 badger-hosts preview-uninstall --workflow ID --host HOST --scope SCOPE [--project DIR] [--home DIR] [--skills-dir DIR] [--mcp-json PATH]
 badger-hosts commit --plan FILE --digest SHA256 --confirm
+badger-hosts trial --installed DIR --fixture DIR --out REPORT.json [--host HOST] [--agent-command EXECUTABLE [--arg VALUE ...]] [--timeout-seconds N] [--keep] [--json]
 
 agent-install opens a private browser form for the Operator token and installs on submission.
-For manual previews, set BADGER_TOKEN in the local environment. Review every operation, then confirm the exact digest.\n`;
+For manual previews, set BADGER_TOKEN in the local environment. Review every operation, then confirm the exact digest.
+trial runs an installed workflow in a private temporary project through an Agent command and writes a hash-bound report.\n`;
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -51,6 +54,13 @@ try {
       plan: { type: "string" },
       digest: { type: "string" },
       confirm: { type: "boolean" },
+      installed: { type: "string" },
+      fixture: { type: "string" },
+      out: { type: "string" },
+      "agent-command": { type: "string" },
+      "timeout-seconds": { type: "string" },
+      keep: { type: "boolean" },
+      json: { type: "boolean" },
       help: { type: "boolean" },
     },
   });
@@ -58,6 +68,16 @@ try {
     const value = values[name];
     if (typeof value !== "string" || !value)
       throw new Error(`Supply --${name}`);
+    return value;
+  }
+  function timeoutSeconds(): number | undefined {
+    const raw = values["timeout-seconds"];
+    if (raw === undefined) return undefined;
+    if (!/^\d+$/u.test(raw))
+      throw new Error("--timeout-seconds must be a positive whole number");
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < 1)
+      throw new Error("--timeout-seconds must be a positive whole number");
     return value;
   }
   function target() {
@@ -85,7 +105,45 @@ try {
   if (values.help || action === undefined) process.stdout.write(help);
   else if (positionals.length !== 1)
     throw new Error("Choose one host installer action");
-  else if (action === "agent-install") {
+  else if (action === "trial") {
+    if (values.confirm)
+      throw new Error("Trial runs write a report; there is nothing to confirm");
+    const timeout = timeoutSeconds();
+    const result = await runTrial({
+      installed: required("installed"),
+      fixture: required("fixture"),
+      out: required("out"),
+      ...(values.host ? { host: values.host } : {}),
+      ...(values["agent-command"]
+        ? { agentCommand: values["agent-command"] }
+        : {}),
+      ...(values.arg ? { args: values.arg } : {}),
+      ...(timeout !== undefined ? { timeoutSeconds: timeout } : {}),
+      ...(values.keep ? { keep: true } : {}),
+    });
+    if (values.json)
+      process.stdout.write(
+        JSON.stringify(
+          {
+            reportPath: result.reportPath,
+            transcriptPath: result.transcriptPath,
+            passed: result.passed,
+            ...(result.tempProjectPath
+              ? { tempProjectPath: result.tempProjectPath }
+              : {}),
+            report: result.report,
+          },
+          null,
+          2,
+        ) + "\n",
+      );
+    else {
+      process.stdout.write(result.reportPath + "\n");
+      if (result.tempProjectPath)
+        process.stdout.write(result.tempProjectPath + "\n");
+    }
+    if (!result.passed) process.exitCode = 1;
+  } else if (action === "agent-install") {
     const result = await installWithAgent({
       target: target(),
       publication: publication(),
@@ -174,7 +232,7 @@ try {
     );
   } else
     throw new Error(
-      "Choose agent-install, preview-install, preview-uninstall, or commit",
+      "Choose agent-install, preview-install, preview-uninstall, commit, or trial",
     );
 } catch (error) {
   const token = process.env["BADGER_TOKEN"];

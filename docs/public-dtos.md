@@ -16,7 +16,7 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 
 ## `@realityjunky/badger`
 
-[Entry point](../packages/kernel/src/index.ts) · 451 named types
+[Entry point](../packages/kernel/src/index.ts) · 455 named types
 
 - [`packages/kernel/src/authoring/cross-validation.ts`](../packages/kernel/src/authoring/cross-validation.ts) exposes `AuthoredGuidanceDocument`, `CrossValidateAuthoredGuidanceOptions`, `CrossValidateAuthoringPackageOptions`.
 - [`packages/kernel/src/authoring/dispatch.ts`](../packages/kernel/src/authoring/dispatch.ts) exposes `AuthoringHandoff`, `AuthoringProviderCapabilities`, `BuildAuthoringHandoffOptions`, `ManualAuthoringFixtureOptions`.
@@ -36,6 +36,7 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 - [`packages/kernel/src/engine/standalone-run.ts`](../packages/kernel/src/engine/standalone-run.ts) exposes `StartStandaloneRunOptions`.
 - [`packages/kernel/src/engine/types.ts`](../packages/kernel/src/engine/types.ts) exposes `ActionOutcome`, `Checkpoint`, `EngineAction`, `EvalResult`, `RunState`, `RunStatus`, `RuntimeIdentity`, `TrajectoryEvent`, `WorkflowAttemptState`, `WorkflowCycleState`, `WorkflowCycleTransitionState`, `WorkflowRunEvent`, `WorkflowRuntimeState`, `WorkflowVisitOutcome`, `WorkflowVisitState`.
 - [`packages/kernel/src/eval/run.ts`](../packages/kernel/src/eval/run.ts) exposes `EvaluationOptions`.
+- [`packages/kernel/src/eval/trial-run.ts`](../packages/kernel/src/eval/trial-run.ts) exposes `TrialExpectation`, `TrialFixture`, `TrialRunReport`, `TrialRunReportContent`.
 - [`packages/kernel/src/factory/approved-generation.ts`](../packages/kernel/src/factory/approved-generation.ts) exposes `ApprovedGeneration`, `ApprovedGenerationOptions`.
 - [`packages/kernel/src/factory/dossier-composition.ts`](../packages/kernel/src/factory/dossier-composition.ts) exposes `DossierComposition`, `DossierCompositionInput`, `DossierSemantics`, `DossierSnapshot`.
 - [`packages/kernel/src/factory/generate.ts`](../packages/kernel/src/factory/generate.ts) exposes `GeneratedPackage`.
@@ -115,8 +116,9 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 
 ## `@realityjunky/badger/operations`
 
-[Entry point](../packages/kernel/src/operations.ts) · 9 named types
+[Entry point](../packages/kernel/src/operations.ts) · 13 named types
 
+- [`packages/kernel/src/eval/trial-run.ts`](../packages/kernel/src/eval/trial-run.ts) exposes `TrialExpectation`, `TrialFixture`, `TrialRunReport`, `TrialRunReportContent`.
 - [`packages/kernel/src/operations/agent.ts`](../packages/kernel/src/operations/agent.ts) exposes `AgentArguments`, `AgentOperationName`.
 - [`packages/kernel/src/operations/contract.ts`](../packages/kernel/src/operations/contract.ts) exposes `OperationAdapter`, `OperationAuthority`, `OperationConfirmation`, `OperationContract`, `OperationInventoryEntry`, `OperationProfile`, `OperationReplay`.
 
@@ -146,13 +148,14 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 
 ## `@realityjunky/badger-hosts`
 
-[Entry point](../packages/hosts/src/index.ts) · 17 named types
+[Entry point](../packages/hosts/src/index.ts) · 19 named types
 
 - [`packages/hosts/src/configuration.ts`](../packages/hosts/src/configuration.ts) exposes `AgentHost`, `McpConfiguration`.
 - [`packages/hosts/src/hosts/types.ts`](../packages/hosts/src/hosts/types.ts) exposes `HostDescriptor`, `HostMcpEntry`, `HostRoots`, `InstallScope`, `McpEntryOptions`.
 - [`packages/hosts/src/index.ts`](../packages/hosts/src/index.ts) exposes `HostOperation`, `HostPlan`, `HostPreview`, `HostTarget`, `InstallInput`, `PublishedIdentity`, `UninstallInput`.
 - [`packages/hosts/src/mcp-options.ts`](../packages/hosts/src/mcp-options.ts) exposes `CommandShell`, `McpProfile`.
 - [`packages/hosts/src/publication.ts`](../packages/hosts/src/publication.ts) exposes `PublishedPackageRead`.
+- [`packages/hosts/src/trial.ts`](../packages/hosts/src/trial.ts) exposes `TrialRunOptions`, `TrialRunResult`.
 
 ## `@realityjunky/badger-hosts/configuration`
 

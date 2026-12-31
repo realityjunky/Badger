@@ -259,6 +259,10 @@
     "ToolDefinition",
     "TrajectoryEvent",
     "TransitionCondition",
+    "TrialExpectation",
+    "TrialFixture",
+    "TrialRunReport",
+    "TrialRunReportContent",
     "UpgradeMigrationDecision",
     "UpgradeMigrationDecisionKind",
     "UpgradeMigrationManifest",
@@ -624,7 +628,11 @@
     "OperationContract",
     "OperationInventoryEntry",
     "OperationProfile",
-    "OperationReplay"
+    "OperationReplay",
+    "TrialExpectation",
+    "TrialFixture",
+    "TrialRunReport",
+    "TrialRunReportContent"
   ],
   "./runtime-contract": [],
   "./skill-runtime": [

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TRIAL_RUN_BOUNDS, trialRunReportSchema } from "../eval/trial-run.js";
 import {
   contract,
   envelope,
@@ -7,6 +8,7 @@ import {
   localFolder,
   publication,
   target,
+  type OperationAdapter,
   type OperationConfirmation,
   type OperationReplay,
 } from "./contract.js";
@@ -45,16 +47,20 @@ function host(
   output: z.ZodType,
   confirmation: OperationConfirmation,
   replay: OperationReplay,
+  options: {
+    adapters?: OperationAdapter[];
+    permission?: string;
+  } = {},
 ) {
   return contract(
     "host." + name,
     "installer",
     input,
     output,
-    "installPublished",
+    options.permission ?? "installPublished",
     confirmation,
     replay,
-    ["hosts", "cli", "mcp"],
+    options.adapters ?? ["hosts", "cli", "mcp"],
   );
 }
 export const hostOperations = {
@@ -86,6 +92,34 @@ export const hostOperations = {
     envelope,
     "explicit",
     "preview-once",
+  ),
+  trial: host(
+    "trial",
+    z
+      .object({
+        installed: localFolder,
+        fixture: localFolder,
+        out: localFolder,
+        host: z.string().min(1).max(64).optional(),
+        agentCommand: localFolder.optional(),
+        args: z
+          .array(z.string().max(TRIAL_RUN_BOUNDS.textBytes))
+          .max(TRIAL_RUN_BOUNDS.argv)
+          .optional(),
+        timeoutSeconds: z
+          .number()
+          .int()
+          .min(1)
+          .max(TRIAL_RUN_BOUNDS.maxTimeoutSeconds)
+          .optional(),
+        keep: z.boolean().optional(),
+        json: z.boolean().optional(),
+      })
+      .passthrough(),
+    trialRunReportSchema,
+    "none",
+    "no-automatic-retry",
+    { adapters: ["hosts", "cli"], permission: "runTrial" },
   ),
 };
 
