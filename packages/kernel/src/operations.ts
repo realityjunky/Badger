@@ -47,3 +47,16 @@ export {
   scriptOperations,
   scriptUsage,
 } from "./operations/script.js";
+export {
+  TRIAL_RUN_BOUNDS,
+  trialFixtureSchema,
+  trialRunReportHash,
+  trialRunReportSchema,
+  validateTrialRunReport,
+} from "./eval/trial-run.js";
+export type {
+  TrialExpectation,
+  TrialFixture,
+  TrialRunReport,
+  TrialRunReportContent,
+} from "./eval/trial-run.js";

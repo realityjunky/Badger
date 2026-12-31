@@ -63,6 +63,19 @@ Generated from the built [operation registry](operation-registry.md). Routes are
 | `cli.review` | kernel | cli | local-project | none | read | service-error |
 | `cli.questionnaire-handoff` | kernel | cli | local-project | none | read | service-error |
 | `cli.eval` | kernel | cli | local-project | none | no-automatic-retry | service-error |
+| `cli.create` | kernel | cli | local-project | none | read | service-error |
+| `cli.create.next` | kernel | cli | local-project | none | read | service-error |
+| `cli.create.status` | kernel | cli | local-project | none | read | service-error |
+| `cli.create.evaluate` | kernel | cli | local-project | none | no-automatic-retry | service-error |
+| `cli.create.start` | kernel | cli | local-project | none | no-automatic-retry | service-error |
+| `cli.create.authoring` | kernel | cli | local-project | none | no-automatic-retry | service-error |
+| `cli.create.plan` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
+| `cli.create.scaffold` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
+| `cli.create.record` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
+| `cli.create.assemble` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
+| `cli.create.approve` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
+| `cli.create.publish` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
+| `cli.create.install` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
 | `cli.migrate` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
 | `cli.authoring-record` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
 | `cli.assemble` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
@@ -104,6 +117,7 @@ Generated from the built [operation registry](operation-registry.md). Routes are
 | `host.preview-uninstall` | installer | hosts, cli, mcp | installPublished | none | read | host-error |
 | `host.commit` | installer | hosts, cli, mcp | installPublished | preview-digest | preview-once | host-error |
 | `host.agent-install` | installer | hosts, cli, mcp | installPublished | explicit | preview-once | host-error |
+| `host.trial` | installer | hosts, cli | runTrial | none | no-automatic-retry | host-error |
 | `http.GET /me/runs` | service | http, dashboard, mcp | readRun | none | read | service-error |
 | `http.GET /workflows/:workflowId/runs` | service | http, dashboard, mcp | readRun | none | read | service-error |
 | `http.GET /workflows/:workflowId/runs/access` | service | http, dashboard, mcp | operateRuns | none | read | service-error |
