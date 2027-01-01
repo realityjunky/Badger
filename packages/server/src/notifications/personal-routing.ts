@@ -3,10 +3,11 @@ import type { ServiceDependencies } from "../dependencies.js";
 import type { ServiceConfig } from "../config.js";
 import {
   notificationHref,
+  notificationMessage,
   notificationRecipients,
+  recordedRecipients,
   type NotificationItemRow,
-} from "./events.js";
-import { notificationMessage, recordedRecipients } from "./messages.js";
+} from "./messages.js";
 import type { PersonalRobotRow, RobotRouteRow } from "./robots.js";
 
 export async function personalRoutes(

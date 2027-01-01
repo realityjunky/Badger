@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ServiceConfig } from "../config.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import { openGitTransport } from "./git-transport.js";
 import { MAX_PATH_BYTES, type UploadFile } from "./paths.js";
 

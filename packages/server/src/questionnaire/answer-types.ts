@@ -1,4 +1,4 @@
-import { RequestError, objectInput } from "../http/errors.js";
+import { RequestError, objectInput } from "../errors.js";
 
 export type AnswerType =
   | { kind: "free-text" | "yes-no" | "file" }

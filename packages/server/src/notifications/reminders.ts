@@ -1,18 +1,19 @@
 import { recordAudit } from "../audit.js";
 import { isAdministrator } from "../authorization.js";
 import type { Queryable } from "../database/database.js";
-import type { AuthorizedRequest } from "../http/authorized-request.js";
-import { objectInput, RequestError } from "../http/errors.js";
+import type { AuthorizedRequest } from "../authorized-request.js";
+import { objectInput, RequestError } from "../errors.js";
 import { workflowCapabilities } from "../workflow-access.js";
 import { readWorkflow } from "../workflows.js";
 import { mayManageChannel, workflowChannel } from "./channels.js";
+import { NOTIFICATION_ITEM_SELECT } from "./events.js";
 import {
-  NOTIFICATION_ITEM_SELECT,
   itemHref,
+  notificationMessage,
   notificationRecipients,
+  recordedRecipients,
   type NotificationItemRow,
-} from "./events.js";
-import { notificationMessage, recordedRecipients } from "./messages.js";
+} from "./messages.js";
 import { eligibleNotificationItems } from "./eligibility.js";
 import { queuePersonalPosts } from "./personal-routing.js";
 

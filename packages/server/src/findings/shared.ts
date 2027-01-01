@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { canonicalHash } from "@realityjunky/badger";
 import type { Queryable } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import type { DraftingActor } from "../drafting/jobs.js";
 import type { FindingWorkContext, Observation } from "./types.js";
 

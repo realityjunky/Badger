@@ -11,7 +11,7 @@ import { readQuestions } from "./store.js";
 import { readDrafts } from "./drafts.js";
 import { readFacts, readResolutions } from "./resolutions.js";
 import { readStudyProgress } from "../source-study.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import { readAnswers } from "./answers.js";
 import type { QuestionnaireScope } from "./subject.js";
 import { readWorkingRevision } from "../working-dossier-store.js";

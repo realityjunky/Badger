@@ -4,7 +4,7 @@ import {
   createHmac,
   randomBytes,
 } from "node:crypto";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import type { NotificationTarget } from "./port.js";
 import { isWeComUserId } from "./preferences.js";
 

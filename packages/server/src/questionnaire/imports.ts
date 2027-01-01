@@ -1,7 +1,7 @@
 import type { Queryable } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";
 import type { WriteContext } from "../audit.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import {
   evidenceLines,
   type SourceEvidence,

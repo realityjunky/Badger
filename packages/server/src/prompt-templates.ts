@@ -5,7 +5,7 @@ import {
   type PromptTemplateSnapshot,
 } from "@realityjunky/badger";
 import type { Queryable } from "./database/database.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 
 export function packagedPromptTemplate(id: string): PromptTemplateSnapshot {
   const definition = promptTemplateCatalog().find((entry) => entry.id === id);

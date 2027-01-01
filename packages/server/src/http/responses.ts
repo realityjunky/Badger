@@ -1,24 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ErrorCode, ResponseBody, Reply } from "../reply.js";
 
-/**
- * #24's five error cases, plus `unauthenticated` for a request nobody is
- * signed in to. A failure the service cannot attribute to the request is
- * reported as `unavailable`, so the caller may retry.
- */
-export type ErrorCode =
-  | "invalid"
-  | "denied"
-  | "rejected"
-  | "conflict"
-  | "unavailable"
-  | "unauthenticated";
-
-export interface ResponseBody {
-  status: number;
-  contentType: string;
-  body: string | Uint8Array;
-  headers?: Record<string, string | string[]>;
-}
+export type { ErrorCode, ResponseBody, Reply } from "../reply.js";
 
 const BASE_HEADERS: Record<string, string> = {
   "x-content-type-options": "nosniff",
@@ -27,29 +10,6 @@ const BASE_HEADERS: Record<string, string> = {
     "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "cache-control": "no-store",
 };
-
-/** One request's way to answer, carrying its request ID on every response. */
-export interface Reply {
-  readonly requestId: string;
-  send(body: ResponseBody): void;
-  json(
-    status: number,
-    payload: unknown,
-    headers?: Record<string, string>,
-  ): void;
-  html(status: number, body: string): void;
-  eventStream(): {
-    signal: AbortSignal;
-    send(event: string, data: unknown): void;
-    close(): void;
-  };
-  error(
-    status: number,
-    code: ErrorCode,
-    message: string,
-    headers?: Record<string, string>,
-  ): void;
-}
 
 export function replyTo(
   request: IncomingMessage,

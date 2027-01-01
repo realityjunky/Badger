@@ -5,7 +5,7 @@ import {
   type HumanDecisionPreview,
 } from "@realityjunky/badger/workflow-runtime";
 import type { WriteContext } from "./audit.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 
 export function decisionWindow(now: Date, previous = false) {
   const interval = 30 * 60 * 1000;

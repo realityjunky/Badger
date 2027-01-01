@@ -6,7 +6,7 @@ import {
 import { draftingLanguageInstructions } from "@realityjunky/badger/prompts";
 import { publicDraftingJob, type DraftingJobRow } from "./jobs.js";
 import type { Queryable } from "../database/database.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import { workingDossierBasis } from "../working-dossier.js";
 
 const skillReviewInstructions =

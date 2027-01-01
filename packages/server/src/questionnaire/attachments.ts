@@ -2,7 +2,7 @@ import { questionnaireScopeId, type QuestionnaireScope } from "./subject.js";
 import type { WriteContext } from "../audit.js";
 import type { Queryable } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import { lockBlobStore, type BlobStore } from "../skills/blobs.js";
 import { normalizeUploadPath } from "../skills/paths.js";
 import type { AnswerAttachment } from "./answer-types.js";

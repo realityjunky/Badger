@@ -1,6 +1,6 @@
 import type { ServiceConfig } from "../config.js";
 import type { Database } from "../database/database.js";
-import { objectInput, RequestError } from "../http/errors.js";
+import { objectInput, RequestError } from "../errors.js";
 import type { BlobStore } from "./blobs.js";
 import {
   readVersion,

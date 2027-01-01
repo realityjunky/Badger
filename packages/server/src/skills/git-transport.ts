@@ -2,7 +2,7 @@ import { once } from "node:events";
 import http from "node:http";
 import { EnvHttpProxyAgent, fetch } from "undici";
 import type { ServiceConfig } from "../config.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 
 /** Joins one smart-HTTP operation to the repository's path. */
 function operationUrl(repository: string, advertise: boolean): URL {

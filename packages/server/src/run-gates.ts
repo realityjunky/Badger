@@ -19,7 +19,7 @@ import type { ServiceDependencies } from "./dependencies.js";
 import type { Person } from "./people.js";
 import { readPersonById } from "./people.js";
 import { publishedProtocol, readPublishedPackage } from "./publications.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 import { type WriteContext } from "./audit.js";
 
 export interface RunGateRow {

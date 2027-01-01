@@ -21,7 +21,7 @@ import {
 } from "./gates.js";
 import { closeGateInbox, notifyWorkflowRoles } from "./inbox.js";
 import { listWorkflowPins } from "./workflow-source.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 import { toIsoString } from "./util.js";
 import { invalidateProposal } from "./proposal-invalidation.js";
 import { findingSummary } from "./findings.js";

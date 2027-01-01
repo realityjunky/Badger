@@ -1,4 +1,4 @@
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 
 export interface UploadFile {
   path: string;

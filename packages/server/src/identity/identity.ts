@@ -1,5 +1,4 @@
-import type { TokenScope } from "../tokens.js";
-import type { TokenWorkflowRole } from "../token-workflow-roles.js";
+import type { TokenScope, TokenWorkflowRole } from "../roles.js";
 
 export type CredentialKind = "session" | "token" | "local-implicit";
 

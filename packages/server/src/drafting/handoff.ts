@@ -1,5 +1,5 @@
 import { liveLease } from "../jobs.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import { AuthoringAssemblyReviewError } from "@realityjunky/badger";
 import {
   isAuthoringJob,

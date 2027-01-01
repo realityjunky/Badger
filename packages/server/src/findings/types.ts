@@ -6,7 +6,7 @@ import {
   type PackageImplementationFile,
   type PackageSnapshot,
 } from "@realityjunky/badger";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import type { DraftingJobRow } from "../drafting/jobs.js";
 import type { DraftResult } from "../drafting/schema.js";
 

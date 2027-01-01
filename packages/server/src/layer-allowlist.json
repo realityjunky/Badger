@@ -1,0 +1,1244 @@
+[
+  {
+    "file": "authoring-session.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "authoring-session.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "drafting/context.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "drafting/prefix-reuse.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "drafting/report.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "drafting/schema.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "evaluations.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "findings.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "package-invalidation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "packages.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "proposals.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "authoring.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "database/pglite.ts",
+    "import": "@electric-sql/pglite",
+    "rule": "database-isolation",
+    "reason": "PGlite database driver, used only by the PGlite backend in database/."
+  },
+  {
+    "file": "database/postgres.ts",
+    "import": "pg",
+    "rule": "database-isolation",
+    "reason": "PostgreSQL driver, used only by the Postgres backend in database/."
+  },
+  {
+    "file": "dossier.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "dossier.ts",
+    "import": "proposal-invalidation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "dossier.ts",
+    "import": "questionnaire/ledger.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "dossier.ts",
+    "import": "source-study.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "dossier.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "dossier.ts",
+    "import": "workflows.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "dossier.ts",
+    "import": "working-dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/context.ts",
+    "import": "drafting/schema.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/context.ts",
+    "import": "plans.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/context.ts",
+    "import": "questionnaire/comments.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/context.ts",
+    "import": "questionnaire/concerns.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/context.ts",
+    "import": "questionnaire/ledger.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/context.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/context.ts",
+    "import": "script-effects.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/context.ts",
+    "import": "source-study.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/context.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/context.ts",
+    "import": "workflows.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "authoring-session.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "authoring.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "drafting/context.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "drafting/plan-reconciliation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "drafting/reviews.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "drafting/schema.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "findings.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "plans.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "questionnaire/imports.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "questionnaire/resolutions.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "questionnaire/translations.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "script-effects.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "source-study.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/jobs.ts",
+    "import": "working-dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/plan-reconciliation.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/plan-reconciliation.ts",
+    "import": "plans.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/prefix-reuse.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/prefix-reuse.ts",
+    "import": "drafting/report.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/report.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/report.ts",
+    "import": "drafting/schema.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/reviews.ts",
+    "import": "authoring.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/reviews.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/reviews.ts",
+    "import": "drafting/schema.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/reviews.ts",
+    "import": "findings.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/reviews.ts",
+    "import": "script-effects.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/schema.ts",
+    "import": "questionnaire/resolutions.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "drafting/schema.ts",
+    "import": "source-study.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "evaluations.ts",
+    "import": "authoring.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "evaluations.ts",
+    "import": "findings.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "evaluations.ts",
+    "import": "packages.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "evaluations.ts",
+    "import": "proposals.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "evaluations.ts",
+    "import": "workflow-jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "evaluations.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "finding-questions.ts",
+    "import": "findings.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings.ts",
+    "import": "findings/dispatch.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings.ts",
+    "import": "findings/indexing.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings.ts",
+    "import": "findings/reads.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings.ts",
+    "import": "findings/responses.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings.ts",
+    "import": "findings/types.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "authoring.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "drafting/context.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "drafting/schema.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "findings/indexing.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "findings/reads.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "findings/shared.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "findings/types.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "package-invalidation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "plans.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/dispatch.ts",
+    "import": "working-implementation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/indexing.ts",
+    "import": "drafting/report.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/indexing.ts",
+    "import": "findings/types.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/indexing.ts",
+    "import": "packages.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/indexing.ts",
+    "import": "working-implementation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/reads.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/reads.ts",
+    "import": "finding-questions.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/reads.ts",
+    "import": "findings/indexing.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/reads.ts",
+    "import": "findings/shared.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/reads.ts",
+    "import": "findings/types.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/responses.ts",
+    "import": "dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/responses.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/responses.ts",
+    "import": "finding-questions.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/responses.ts",
+    "import": "findings/dispatch.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/responses.ts",
+    "import": "findings/reads.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/responses.ts",
+    "import": "findings/shared.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/responses.ts",
+    "import": "findings/types.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/responses.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/responses.ts",
+    "import": "workflows.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/responses.ts",
+    "import": "working-dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/shared.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/shared.ts",
+    "import": "findings/types.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/types.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "findings/types.ts",
+    "import": "drafting/schema.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "gates.ts",
+    "import": "workflows.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "generation.ts",
+    "import": "authoring.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "generation.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "generation.ts",
+    "import": "package-invalidation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "generation.ts",
+    "import": "packages.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "generation.ts",
+    "import": "proposals.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "generation.ts",
+    "import": "workflow-jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "generation.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "initialization.ts",
+    "import": "package-invalidation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "initialization.ts",
+    "import": "proposals.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "initialization.ts",
+    "import": "workflow-jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "initialization.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "mapped-implementation.ts",
+    "import": "publications.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "mapped-implementation.ts",
+    "import": "workflows.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "mapped-implementation.ts",
+    "import": "working-implementation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "package-invalidation.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "package-invalidation.ts",
+    "import": "workflow-jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "packages.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "packages.ts",
+    "import": "proposals.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "packages.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "packages.ts",
+    "import": "working-implementation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "plans.ts",
+    "import": "dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "plans.ts",
+    "import": "findings.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "plans.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "plans.ts",
+    "import": "proposal-invalidation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "plans.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "proposal-invalidation.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "proposal-invalidation.ts",
+    "import": "package-invalidation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "proposal-invalidation.ts",
+    "import": "workflow-jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "proposals.ts",
+    "import": "findings.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "proposals.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "proposals.ts",
+    "import": "plans.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "proposals.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "publications.ts",
+    "import": "evaluations.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "publications.ts",
+    "import": "findings.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "publications.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "publications.ts",
+    "import": "proposals.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/answers.ts",
+    "import": "questionnaire/attachments.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/answers.ts",
+    "import": "questionnaire/resolutions.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/answers.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/attachments.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/comments.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/concerns.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/drafts.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/imports.ts",
+    "import": "drafting/schema.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/imports.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/imports.ts",
+    "import": "source-study.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/inheritance.ts",
+    "import": "questionnaire/resolutions.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/inheritance.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/ledger.ts",
+    "import": "questionnaire/answers.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/ledger.ts",
+    "import": "questionnaire/drafts.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/ledger.ts",
+    "import": "questionnaire/resolutions.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/ledger.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/ledger.ts",
+    "import": "source-study.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/resolutions.ts",
+    "import": "dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/resolutions.ts",
+    "import": "questionnaire/drafts.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/resolutions.ts",
+    "import": "questionnaire/skill-successors.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/resolutions.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/skill-successors.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/store.ts",
+    "import": "dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/store.ts",
+    "import": "questionnaire/imports.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/store.ts",
+    "import": "questionnaire/resolutions.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/store.ts",
+    "import": "questionnaire/translations.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/store.ts",
+    "import": "working-dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "questionnaire/translations.ts",
+    "import": "questionnaire/store.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "script-effects.ts",
+    "import": "source-study.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "source-study-invalidation.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "source-study.ts",
+    "import": "dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "source-study.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "source-study.ts",
+    "import": "script-effects.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "source-study.ts",
+    "import": "source-study-invalidation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "source-study.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-jobs.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-source.ts",
+    "import": "dossier.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-source.ts",
+    "import": "evaluations.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-source.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-source.ts",
+    "import": "generation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-source.ts",
+    "import": "initialization.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-source.ts",
+    "import": "questionnaire/resolutions.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-source.ts",
+    "import": "source-study-invalidation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-source.ts",
+    "import": "workflow-jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-source.ts",
+    "import": "workflows.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflow-version-labels.ts",
+    "import": "workflows.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflows.ts",
+    "import": "questionnaire/inheritance.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflows.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "workflows.ts",
+    "import": "workflow-version-labels.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-dossier.ts",
+    "import": "finding-questions.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-dossier.ts",
+    "import": "gates.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-dossier.ts",
+    "import": "mapped-implementation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-dossier.ts",
+    "import": "plans.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-dossier.ts",
+    "import": "questionnaire/ledger.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-dossier.ts",
+    "import": "source-study.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-dossier.ts",
+    "import": "workflow-source.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-dossier.ts",
+    "import": "workflow-version-labels.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-dossier.ts",
+    "import": "workflows.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-dossier.ts",
+    "import": "working-implementation.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  },
+  {
+    "file": "working-implementation.ts",
+    "import": "drafting/jobs.ts",
+    "rule": "import-cycle",
+    "reason": "Pre-existing cycle among the domain core modules; allowed until the domain dependency graph is untangled."
+  }
+]

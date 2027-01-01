@@ -1,24 +1,22 @@
 import { recordAudit, type WriteContext } from "./audit.js";
+import type { Database, Queryable } from "./database/database.js";
+import type { ServiceDependencies } from "./dependencies.js";
+import { RequestError } from "./errors.js";
+import type { Person } from "./person.js";
 import {
   GROUP_ROLES,
   isGroupRole,
   isOrganizationRole,
+  isWorkflowRole,
   ORGANIZATION_ROLES,
+  WORKFLOW_ROLES,
   type GroupRole,
   type OrganizationRole,
   type ScopeType,
   type Visibility,
-} from "./authorization.js";
-import type { Database, Queryable } from "./database/database.js";
-import type { ServiceDependencies } from "./dependencies.js";
-import { RequestError } from "./http/errors.js";
-import type { Person } from "./people.js";
-import { toIsoString } from "./util.js";
-import {
-  isWorkflowRole,
-  WORKFLOW_ROLES,
   type WorkflowRole,
-} from "./workflow-access.js";
+} from "./roles.js";
+import { toIsoString } from "./util.js";
 
 export type BindingRole = OrganizationRole | GroupRole | WorkflowRole;
 

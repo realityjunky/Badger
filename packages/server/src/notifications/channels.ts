@@ -2,8 +2,8 @@ import { recordAudit } from "../audit.js";
 import { isAdministrator, mayManageGroup } from "../authorization.js";
 import type { ServiceConfig } from "../config.js";
 import type { Queryable } from "../database/database.js";
-import type { AuthorizedRequest } from "../http/authorized-request.js";
-import { objectInput, RequestError } from "../http/errors.js";
+import type { AuthorizedRequest } from "../authorized-request.js";
+import { objectInput, RequestError } from "../errors.js";
 import {
   decryptTarget,
   encryptTarget,

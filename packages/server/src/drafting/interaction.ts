@@ -7,8 +7,8 @@ import {
   readFindings,
   writeWorkingFiles,
 } from "../findings.js";
-import type { AuthorizedRequest } from "../http/authorized-request.js";
-import { RequestError } from "../http/errors.js";
+import type { AuthorizedRequest } from "../authorized-request.js";
+import { RequestError } from "../errors.js";
 import { fields, textInput } from "../questionnaire/model.js";
 import {
   auditJob,

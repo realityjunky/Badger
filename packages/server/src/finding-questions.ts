@@ -5,7 +5,7 @@ import {
 } from "@realityjunky/badger";
 import type { Queryable } from "./database/database.js";
 import type { FindingRow, Observation } from "./findings.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 
 interface QuestionSource {
   findingId: string;

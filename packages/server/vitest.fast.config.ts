@@ -15,6 +15,7 @@ export default defineConfig({
       "test/findings.test.ts",
       "test/invitation-delivery.test.ts",
       "test/local-mode.test.ts",
+      "test/module-boundaries.test.ts",
       "test/preferences.test.ts",
       "test/proposal-kernel-change.test.ts",
       "test/skill-questionnaire.test.ts",

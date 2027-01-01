@@ -2,7 +2,7 @@ import { canonicalHash } from "@realityjunky/badger";
 import { recordAudit, type WriteContext } from "../audit.js";
 import type { Queryable } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import { toIsoString } from "../util.js";
 import type { AnswerAttachment, AnswerValue } from "./answer-types.js";
 import { fields, textInput, type QuestionContent } from "./model.js";

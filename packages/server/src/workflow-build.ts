@@ -18,7 +18,7 @@ import {
   publicKernelMessage,
   readKernelState,
 } from "./proposals.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 import { readSourceCheck } from "./workflow-source.js";
 import type { SkillSourceDeclaration } from "@realityjunky/badger";
 

@@ -2,7 +2,7 @@ import { recordAudit, type WriteContext } from "../audit.js";
 import type { ServiceConfig } from "../config.js";
 import type { Database, Queryable } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";
-import { objectInput, RequestError } from "../http/errors.js";
+import { objectInput, RequestError } from "../errors.js";
 import { toIsoString } from "../util.js";
 import { fetchGitFiles } from "./git.js";
 import type { Skill } from "./library.js";

@@ -28,7 +28,7 @@ import {
   type WorkflowJob,
   workspaceLocation,
 } from "./workflow-source.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 import { toIsoString } from "./util.js";
 import { findingSummary } from "./findings.js";
 

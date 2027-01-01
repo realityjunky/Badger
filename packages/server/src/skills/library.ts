@@ -4,8 +4,12 @@ import type { ServiceDependencies } from "../dependencies.js";
 import { toIsoString } from "../util.js";
 import { type SkillSourceFile, type SkillSource } from "@realityjunky/badger";
 import { lockBlobStore, type BlobStore } from "./blobs.js";
-import type { InspectedUpload } from "./upload.js";
-import { objectInput, RequestError } from "../http/errors.js";
+import { objectInput, RequestError } from "../errors.js";
+
+export interface InspectedUpload {
+  source: SkillSource;
+  files: Map<string, Buffer>;
+}
 
 export interface Skill {
   id: string;

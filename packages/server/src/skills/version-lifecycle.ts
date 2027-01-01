@@ -1,7 +1,7 @@
 import { recordAudit, type WriteContext } from "../audit.js";
 import type { Database, Queryable } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";
-import { objectInput, RequestError } from "../http/errors.js";
+import { objectInput, RequestError } from "../errors.js";
 import { parseSemanticVersion } from "../workflow-version-labels.js";
 import { lockBlobStore } from "./blobs.js";
 import { readVersion, type Skill, type SkillVersion } from "./library.js";
