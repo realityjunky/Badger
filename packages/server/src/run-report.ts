@@ -5,7 +5,7 @@ import {
   parseWorkflowRuntimeRecoveryNotice,
   type WorkflowExecutionIdentity,
 } from "@realityjunky/badger/workflow-runtime";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 
 function validated<Value>(read: () => Value) {
   try {

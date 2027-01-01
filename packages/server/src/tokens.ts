@@ -2,18 +2,27 @@ import { createHash, randomBytes } from "node:crypto";
 import { recordAudit, type WriteContext } from "./audit.js";
 import type { Database } from "./database/database.js";
 import type { ServiceDependencies } from "./dependencies.js";
-import { objectInput, RequestError } from "./http/errors.js";
+import { objectInput, RequestError } from "./errors.js";
 import type { Principal } from "./identity/identity.js";
-import { readPersonById, type Person } from "./people.js";
+import type { Person } from "./person.js";
+import { readPersonById } from "./people.js";
+import {
+  TOKEN_SCOPES,
+  type TokenScope,
+  type TokenWorkflowRole,
+} from "./roles.js";
 import { toIsoString } from "./util.js";
 import {
   availableTokenRoles,
   parseTokenRoles,
-  type TokenWorkflowRole,
 } from "./token-workflow-roles.js";
 
-export const TOKEN_SCOPES = ["engineer", "expert", "operator"] as const;
-export type TokenScope = (typeof TOKEN_SCOPES)[number];
+export {
+  TOKEN_SCOPES,
+  type TokenScope,
+  type TokenWorkflowRole,
+} from "./roles.js";
+
 const DEFAULT_LIFETIME_MS = 90 * 24 * 60 * 60 * 1000;
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 60;

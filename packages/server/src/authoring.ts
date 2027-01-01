@@ -44,7 +44,7 @@ import { recordAudit, type WriteContext } from "./audit.js";
 import { generationInputs, readPackage } from "./packages.js";
 import { readKernelState, publicKernelMessage } from "./proposals.js";
 import { workspaceLocation } from "./workflow-source.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 import { createRound, saveQuestion } from "./questionnaire/store.js";
 import {
   auditJob,

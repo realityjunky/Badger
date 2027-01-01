@@ -3,30 +3,33 @@ import type { Queryable } from "./database/database.js";
 import { withAncestors, withDescendants } from "./group-tree.js";
 import { LOCAL_IDENTITY_ISSUER } from "./identity/local.js";
 import type { Principal } from "./identity/identity.js";
-import type { Person } from "./people.js";
-import type { TokenScope } from "./tokens.js";
+import type { Person } from "./person.js";
+import {
+  GROUP_ROLES,
+  isGroupRole,
+  isOrganizationRole,
+  ORGANIZATION_ROLES,
+  type GroupRole,
+  type OrganizationRole,
+  type ScopeType,
+  type TokenScope,
+  type Visibility,
+} from "./roles.js";
 import {
   availableTokenRoles,
   effectiveTokenRoles,
 } from "./token-workflow-roles.js";
 
-export type OrganizationRole = "Administrator" | "Auditor";
-export type GroupRole = "Group lead" | "Member";
-export type ScopeType = "organization" | "group" | "workflow";
-
-export const ORGANIZATION_ROLES: readonly OrganizationRole[] = [
-  "Administrator",
-  "Auditor",
-];
-export const GROUP_ROLES: readonly GroupRole[] = ["Group lead", "Member"];
-
-export function isOrganizationRole(value: string): value is OrganizationRole {
-  return (ORGANIZATION_ROLES as readonly string[]).includes(value);
-}
-
-export function isGroupRole(value: string): value is GroupRole {
-  return (GROUP_ROLES as readonly string[]).includes(value);
-}
+export {
+  GROUP_ROLES,
+  isGroupRole,
+  isOrganizationRole,
+  ORGANIZATION_ROLES,
+  type GroupRole,
+  type OrganizationRole,
+  type ScopeType,
+  type Visibility,
+} from "./roles.js";
 
 /** A group the person is bound to, with the role held there. */
 export interface GroupGrant {
@@ -59,18 +62,6 @@ export function readsEverything(access: Access): boolean {
     access.organization.includes("Auditor")
   );
 }
-
-/**
- * The records a person may read: everything, or only those of the listed
- * groups. The Organization's own bindings are in view only with everything.
- */
-export type Visibility =
-  | { everything: true }
-  | {
-      everything: false;
-      groupIds: ReadonlySet<string>;
-      workflowGroupIds?: ReadonlySet<string>;
-    };
 
 interface OrganizationBindingRow {
   role: OrganizationRole;

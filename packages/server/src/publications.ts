@@ -20,7 +20,7 @@ import type { Queryable } from "./database/database.js";
 import type { ServiceConfig } from "./config.js";
 import { loadEvaluationState } from "./evaluations.js";
 import { gatePreview, type GateState } from "./gates.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 import { toIsoString } from "./util.js";
 import type { ServiceDependencies } from "./dependencies.js";
 import { type WriteContext } from "./audit.js";

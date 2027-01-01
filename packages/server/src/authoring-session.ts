@@ -10,7 +10,7 @@ import type { DraftingJobRow } from "./drafting/jobs.js";
 import { records } from "./records.js";
 import type { ServiceDependencies } from "./dependencies.js";
 import type { Queryable } from "./database/database.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 
 export function authoringTarget(job: DraftingJobRow): AuthoringCommandTarget {
   return {

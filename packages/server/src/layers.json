@@ -1,0 +1,67 @@
+{
+  "layers": [
+    {
+      "name": "composition",
+      "description": "Process entry points and wiring that may assemble any layer: configuration, injected dependencies, server and worker entry.",
+      "files": [
+        "config.ts",
+        "dependencies.ts",
+        "index.ts",
+        "start.ts",
+        "worker.ts"
+      ]
+    },
+    {
+      "name": "http",
+      "description": "HTTP request handling, routes, and responses.",
+      "directories": ["http/"]
+    },
+    {
+      "name": "testing",
+      "description": "Test harness, stubs, and fixture entry points; production modules must not import them.",
+      "directories": ["testing/"]
+    },
+    {
+      "name": "demo",
+      "description": "Bundled demo content served by the dashboard.",
+      "directories": ["demo/"]
+    },
+    {
+      "name": "database",
+      "description": "Database connections, drivers, migrations, and their configuration types; nothing outside database/ except Node built-ins.",
+      "directories": ["database/"]
+    },
+    {
+      "name": "identity",
+      "description": "Sign-in adapters and session resolution; no imports from domain or http.",
+      "directories": ["identity/"]
+    },
+    {
+      "name": "shared",
+      "description": "Leaf types and helpers that import no other server module; every layer may use them.",
+      "files": [
+        "clock.ts",
+        "errors.ts",
+        "ids.ts",
+        "log.ts",
+        "network.ts",
+        "person.ts",
+        "reply.ts",
+        "roles.ts",
+        "util.ts"
+      ]
+    },
+    {
+      "name": "domain",
+      "description": "Domain modules in questionnaire/, skills/, drafting/, notifications/, and findings/, plus every root module not listed above.",
+      "directories": [
+        "questionnaire/",
+        "skills/",
+        "drafting/",
+        "notifications/",
+        "findings/"
+      ],
+      "root": true
+    }
+  ]
+}

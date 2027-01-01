@@ -10,7 +10,7 @@ import {
 import { findingPrompt, questionHistory } from "../finding-questions.js";
 import { findingGate, readFindings } from "../findings.js";
 import type { BlobStore } from "../skills/blobs.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import { readAssemblyFindings, validateLaneResult } from "../authoring.js";
 import {
   jobDecisionPreview,

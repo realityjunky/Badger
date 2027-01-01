@@ -3,7 +3,7 @@ import { reconcileDossier } from "./dossier.js";
 import { recordAudit, type WriteContext } from "./audit.js";
 import type { Database, Queryable } from "./database/database.js";
 import type { ServiceDependencies } from "./dependencies.js";
-import { objectInput, RequestError } from "./http/errors.js";
+import { objectInput, RequestError } from "./errors.js";
 import { readVersion } from "./skills/library.js";
 import type { BlobStore } from "./skills/blobs.js";
 import { toIsoString } from "./util.js";

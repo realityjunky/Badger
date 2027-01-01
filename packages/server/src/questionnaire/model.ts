@@ -1,5 +1,5 @@
 import { SEMANTIC_DOSSIER_TOPICS } from "@realityjunky/badger";
-import { objectInput, RequestError } from "../http/errors.js";
+import { objectInput, RequestError } from "../errors.js";
 import {
   parseAnswerType,
   type AnswerType,

@@ -17,7 +17,7 @@ import {
   readKernelState,
 } from "./proposals.js";
 import { listWorkflowJobs, workspaceLocation } from "./workflow-source.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 import { toIsoString } from "./util.js";
 import { readImplementation } from "./working-implementation.js";
 

@@ -1,7 +1,7 @@
 import { canonicalHash, projectWorkingDossier } from "@realityjunky/badger";
 import type { Queryable } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import {
   auditJob,
   finishInbox,

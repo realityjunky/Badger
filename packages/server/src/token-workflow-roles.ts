@@ -1,11 +1,12 @@
 import type { Queryable } from "./database/database.js";
-import { WORKFLOW_ROLES, type WorkflowRole } from "./workflow-access.js";
-import { RequestError, objectInput } from "./http/errors.js";
+import { RequestError, objectInput } from "./errors.js";
+import {
+  WORKFLOW_ROLES,
+  type TokenWorkflowRole,
+  type WorkflowRole,
+} from "./roles.js";
 
-export interface TokenWorkflowRole {
-  workflowId: string;
-  roles: WorkflowRole[];
-}
+export type { TokenWorkflowRole } from "./roles.js";
 
 export async function availableTokenRoles(
   db: Queryable,

@@ -44,7 +44,7 @@ import { readQuestionnaireInputs } from "./questionnaire/ledger.js";
 import { listReviewedSkillAnswers } from "./questionnaire/skill-decisions.js";
 import type { QuestionContent, QuestionTarget } from "./questionnaire/model.js";
 import { evidenceComparison } from "./evidence-changes.js";
-import { objectInput, RequestError } from "./http/errors.js";
+import { objectInput, RequestError } from "./errors.js";
 import { readWorkflow, type WorkflowVersion } from "./workflows.js";
 import {
   workflowVersionLabel,

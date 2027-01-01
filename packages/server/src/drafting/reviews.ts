@@ -1,5 +1,5 @@
 import { canonicalHash, composeFactoryPlan } from "@realityjunky/badger";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import { validateFindingResult } from "../findings.js";
 import type { Queryable } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";

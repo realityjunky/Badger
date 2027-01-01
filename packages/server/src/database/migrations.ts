@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Clock } from "../clock.js";
 import type { Database, Queryable } from "./database.js";
 
 /**
@@ -155,6 +154,11 @@ async function recordedMigrations(
   return rows.rows;
 }
 
+/** The part of a clock migrations read: the time recorded on each applied migration. */
+interface MigrationClock {
+  now(): Date;
+}
+
 /**
  * Brings the database up to this build under a lock. Every pending migration
  * commits together, so a failure leaves the schema where it was.
@@ -162,7 +166,7 @@ async function recordedMigrations(
 export async function applyMigrations(
   database: Database,
   migrations: readonly Migration[],
-  clock: Clock,
+  clock: MigrationClock,
 ): Promise<MigrationState> {
   const ordered = orderMigrations(migrations);
 

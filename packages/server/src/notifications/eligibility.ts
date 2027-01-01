@@ -8,7 +8,7 @@ import { questionnaireCapabilities } from "../questionnaire/access.js";
 import { readQuestions } from "../questionnaire/store.js";
 import { workflowCapabilities } from "../workflow-access.js";
 import { readWorkflow } from "../workflows.js";
-import type { NotificationItemRow } from "./events.js";
+import type { NotificationItemRow } from "./messages.js";
 import {
   eligibleRunGateRecipient,
   eligibleRunGateInvitation,

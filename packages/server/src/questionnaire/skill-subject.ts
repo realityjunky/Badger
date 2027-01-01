@@ -2,7 +2,7 @@ import { canonicalHash } from "@realityjunky/badger";
 import type { Access } from "../authorization.js";
 import type { ServiceConfig } from "../config.js";
 import type { Queryable } from "../database/database.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import type { Person } from "../people.js";
 import { LOCAL_IDENTITY_ISSUER } from "../identity/local.js";
 import { skillGroupPermissions } from "../skills/access.js";

@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { DatabaseConfiguration } from "../config.js";
+import type { DatabaseConfiguration } from "./configuration.js";
 import type { Database } from "./database.js";
 import { openPgliteDatabase } from "./pglite.js";
 import { openPostgresDatabase, type PostgresOptions } from "./postgres.js";

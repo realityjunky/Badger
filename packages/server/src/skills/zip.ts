@@ -2,7 +2,7 @@ import { crc32 } from "node:zlib";
 import { fromBufferPromise, type Entry, type ZipFile } from "yauzl";
 import { ZipFile as ZipWriter } from "yazl";
 import type { ServiceConfig } from "../config.js";
-import { RequestError } from "../http/errors.js";
+import { RequestError } from "../errors.js";
 import type { BlobStore } from "./blobs.js";
 import type { SkillVersion } from "./library.js";
 import {

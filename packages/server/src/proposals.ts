@@ -15,7 +15,7 @@ import {
 } from "./workflow-source.js";
 import type { ServiceDependencies } from "./dependencies.js";
 import { recordAudit, type WriteContext } from "./audit.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 import { toIsoString } from "./util.js";
 
 export interface KernelStateRow {

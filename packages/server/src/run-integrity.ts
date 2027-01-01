@@ -2,7 +2,7 @@ import { canonicalHash, type WorkflowRunReport } from "@realityjunky/badger";
 import type { Queryable } from "./database/database.js";
 import type { ServiceDependencies } from "./dependencies.js";
 import { recordAudit, type WriteContext } from "./audit.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 import { hashWorkflowFinalizationRationale } from "@realityjunky/badger/workflow-runtime";
 
 export type RunIntegrityCode =

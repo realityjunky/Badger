@@ -1,25 +1,14 @@
 import type { ServiceDependencies } from "./dependencies.js";
 import type { Queryable } from "./database/database.js";
 import type { Principal } from "./identity/identity.js";
+import type { Person } from "./person.js";
 import { recordAudit, type AuditChannel } from "./audit.js";
 import { resolvePendingBindings } from "./bindings.js";
 import { toIsoString } from "./util.js";
 
-const PROFILE_ATTEMPTS = 3;
+export type { Person } from "./person.js";
 
-export interface Person {
-  id: string;
-  issuer: string;
-  subject: string;
-  email: string;
-  /** Whether the identity provider vouched for `email` at the latest sign-in. */
-  emailVerified: boolean;
-  displayName: string;
-  status: "active" | "disabled";
-  revision: number;
-  createdAt: string;
-  updatedAt: string;
-}
+const PROFILE_ATTEMPTS = 3;
 
 interface PersonRow {
   id: string;

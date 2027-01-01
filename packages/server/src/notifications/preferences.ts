@@ -1,7 +1,7 @@
 import { recordAudit } from "../audit.js";
 import type { Queryable } from "../database/database.js";
-import type { AuthorizedRequest } from "../http/authorized-request.js";
-import { objectInput, RequestError } from "../http/errors.js";
+import type { AuthorizedRequest } from "../authorized-request.js";
+import { objectInput, RequestError } from "../errors.js";
 
 export const NOTIFICATION_EVENTS = [
   "gate-ready",

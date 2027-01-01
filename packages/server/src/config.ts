@@ -2,14 +2,13 @@ import { existsSync } from "node:fs";
 import { isIP } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isLoopbackHostname, normalizeHostname } from "./network.js";
+import type { DatabaseConfiguration } from "./database/configuration.js";
 import type { LocalAdministrator } from "./identity/local.js";
+import { isLoopbackHostname, normalizeHostname } from "./network.js";
+
+export type { DatabaseConfiguration } from "./database/configuration.js";
 
 export type ServiceMode = "local" | "service";
-
-export type DatabaseConfiguration =
-  | { kind: "postgres"; url: string }
-  | { kind: "pglite"; dataDir: string | null };
 
 export interface StorageConfiguration {
   root: string;

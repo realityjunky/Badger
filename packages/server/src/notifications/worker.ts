@@ -10,13 +10,7 @@ import { deliveryContract, type DeliveryJob } from "./deliveries.js";
 import type { Database } from "../database/database.js";
 import type { ServiceDependencies } from "../dependencies.js";
 import type { ServiceConfig } from "../config.js";
-import {
-  routeNotificationAction,
-  NOTIFICATION_ITEM_SELECT,
-  notificationRecipients,
-  notificationHref,
-  type NotificationItemRow,
-} from "./events.js";
+import { routeNotificationAction, NOTIFICATION_ITEM_SELECT } from "./events.js";
 import type { Logger } from "../log.js";
 import { missingNotificationSettings } from "./channels.js";
 import type {
@@ -26,7 +20,13 @@ import type {
 } from "./port.js";
 import { decryptTarget } from "./secrets.js";
 import { eligibleNotificationItems } from "./eligibility.js";
-import { notificationMessage, recordedRecipients } from "./messages.js";
+import {
+  notificationHref,
+  notificationMessage,
+  notificationRecipients,
+  recordedRecipients,
+  type NotificationItemRow,
+} from "./messages.js";
 import { personalRoutes } from "./personal-routing.js";
 import type { PersonalRobotRow } from "./robots.js";
 

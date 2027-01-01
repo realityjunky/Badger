@@ -6,20 +6,10 @@ import {
   type ScopeType,
 } from "./authorization.js";
 import type { Queryable } from "./database/database.js";
-import type { Person } from "./people.js";
+import type { Person } from "./person.js";
+import { WORKFLOW_ROLES, type WorkflowRole } from "./roles.js";
 
-export const WORKFLOW_ROLES = [
-  "Workflow owner",
-  "Engineer",
-  "Field expert",
-  "Operator",
-  "Observer",
-] as const;
-export type WorkflowRole = (typeof WORKFLOW_ROLES)[number];
-
-export function isWorkflowRole(value: string): value is WorkflowRole {
-  return (WORKFLOW_ROLES as readonly string[]).includes(value);
-}
+export { isWorkflowRole, WORKFLOW_ROLES, type WorkflowRole } from "./roles.js";
 
 /** Capabilities for the workflow catalog, versions, and role bindings. */
 export interface WorkflowCapabilities {

@@ -6,7 +6,7 @@ import {
   type SkillSourceDeclaration,
 } from "@realityjunky/badger";
 import type { ServiceConfig } from "../config.js";
-import { RequestError, objectInput } from "../http/errors.js";
+import { RequestError, objectInput } from "../errors.js";
 import {
   collisionKey,
   MAX_PATH_BYTES,
@@ -15,10 +15,9 @@ import {
 } from "./paths.js";
 import { maxZipBytes, readZipUpload } from "./zip.js";
 
-export interface InspectedUpload {
-  source: SkillSource;
-  files: Map<string, Buffer>;
-}
+export type { InspectedUpload } from "./library.js";
+
+import type { InspectedUpload } from "./library.js";
 
 /**
  * Bounded JSON for either the base64 ZIP or the individual paths and files.
