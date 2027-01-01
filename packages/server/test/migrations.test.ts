@@ -1556,6 +1556,7 @@ describe("reviewed SQL migrations", () => {
       "0063",
       "0064",
       "0065",
+      "0066",
     ]);
 
     const state = await applyMigrations(test.database, migrations, clock);
@@ -1628,6 +1629,7 @@ describe("reviewed SQL migrations", () => {
         "0063",
         "0064",
         "0065",
+        "0066",
       ],
       pending: [],
       drifted: [],
@@ -1693,6 +1695,7 @@ describe("reviewed SQL migrations", () => {
       "plan_versions",
       "prompt_template_heads",
       "prompt_template_revisions",
+      "publication_trial_runs",
       "published_packages",
       "question_answers",
       "question_comments",
@@ -1824,6 +1827,7 @@ describe("reviewed SQL migrations", () => {
         "0063",
         "0064",
         "0065",
+        "0066",
       ],
       pending: [],
       drifted: [],
@@ -1869,6 +1873,165 @@ describe("reviewed SQL migrations", () => {
         revision: 1,
       },
     ]);
+  });
+
+  it("stores publication trial runs with their constraints and accepts the trial notification event", async () => {
+    const test = await freshDatabase();
+    const migrations = await loadBundledMigrations();
+    await applyMigrations(test.database, migrations, clock);
+    const at = clock.now();
+    const hex = (letter: string) => letter.repeat(64);
+    const quote = (value: string) => `'${value}'`;
+    await insertPerson(test);
+    await test.database.query(
+      "insert into groups(id,name,created_at,updated_at) values('group-1','Research',$1,$1)",
+      [at],
+    );
+    await test.database.query(
+      `insert into workflows(id,group_id,name,goal,intent,locale,created_at,updated_at)
+       values('workflow-1','group-1','Trial workflow','Goal','new-skill','en',$1,$1)`,
+      [at],
+    );
+    await test.database.query(
+      `insert into workflow_versions(id,workflow_id,number,name,goal,intent,locale,stages,created_at,updated_at)
+       values('version-1','workflow-1',1,'Trial workflow','Goal','new-skill','en','{}'::jsonb,$1,$1)`,
+      [at],
+    );
+    await test.database.query(
+      `insert into dossier_versions(id,workflow_version_id,number,hash,canonical_json,created_by,created_at)
+       values('dossier-1','version-1',1,$1,'{}','person-1',$2)`,
+      [hex("a"), at],
+    );
+    await test.database.query(
+      `insert into plan_versions(id,workflow_version_id,dossier_hash,number,hash,canonical_json,created_by,created_at)
+       values('plan-1','version-1',$1,1,$2,'{}','person-1',$3)`,
+      [hex("a"), hex("b"), at],
+    );
+    for (const [id, gate, request] of [
+      ["confirmation-generation", "generation", "request-generation"],
+      ["confirmation-review", "package", "request-review"],
+      ["confirmation-publication", "publication", "request-publication"],
+    ])
+      await test.database.query(
+        `insert into gate_confirmations(id,workflow_version_id,gate,actor_id,confirmed_at,bound_hashes,confirmation_hash,request_id,result)
+         values($1,'version-1',$2,'person-1',$3,'{}'::jsonb,$4,$5,'{}'::jsonb)`,
+        [id, gate, at, hex("d"), request],
+      );
+    for (const id of ["job-generation", "job-evaluation"])
+      await test.database.query(
+        `insert into workflow_jobs(id,kind,workflow_version_id,requester_id,status,requested_at,pins_hash)
+         values($1,'source-check','version-1','person-1','queued',$2,$3)`,
+        [id, at, hex("e")],
+      );
+    await test.database.query(
+      `insert into workflow_packages(id,workflow_version_id,generation_job_id,generation_confirmation_id,
+         plan_version_hash,proposal_hash,state_hash,scaffold_hash,package_path,inventory,authoring_plan,generated_at)
+       values('package-1','version-1','job-generation','confirmation-generation',$1,$2,$3,$4,'packages/trial','[]'::jsonb,'{}'::jsonb,$5)`,
+      [hex("b"), hex("c"), hex("d"), hex("e"), at],
+    );
+    await test.database.query(
+      `insert into evaluation_reports(id,workflow_version_id,job_id,package_id,package_hash,creator_state_hash,
+         starter_id,starter_name,started_at,finished_at,duration_milliseconds,report,report_path,sandbox)
+       values('evaluation-1','version-1','job-evaluation','package-1',$1,$2,'person-1','A',$3,$3,0,'{}'::jsonb,'reports/eval.json','{}'::jsonb)`,
+      [hex("c"), hex("d"), at],
+    );
+    await test.database.query(
+      `insert into package_reviews(id,workflow_version_id,package_id,package_hash,evaluation_report_id,
+         reviewer_id,reviewer_name,approved_at,kernel_review)
+       values('confirmation-review','version-1','package-1',$1,'evaluation-1','person-1','A',$2,'{}'::jsonb)`,
+      [hex("c"), at],
+    );
+    await test.database.query(
+      `insert into published_packages(id,workflow_version_id,review_id,package_id,package_hash,
+         publisher_id,publisher_name,published_at,snapshot)
+       values('confirmation-publication','version-1','confirmation-review','package-1',$1,'person-1','A',$2,'{}'::jsonb)`,
+      [hex("c"), at],
+    );
+    const insertTrial = (
+      id: string,
+      reportHash: string,
+      overrides: Record<string, string> = {},
+    ) =>
+      test.database.query(
+        `insert into publication_trial_runs(id,workflow_id,publication_id,package_hash,report_hash,host,
+           passed,report,transcript_blob_id,submitted_by,created_at)
+         values($1,$2,$3,$4,$5,$6,true,'{"schema":1}'::jsonb,'blob-1','person-1',$7)`,
+        [
+          id,
+          overrides["workflow_id"] ?? "workflow-1",
+          overrides["publication_id"] ?? "confirmation-publication",
+          hex("c"),
+          reportHash,
+          "claude",
+          at,
+        ],
+      );
+    await insertTrial("trial-1", hex("f"));
+    const stored = await test.database.query(
+      `select accepted_by, accepted_at, passed, host from publication_trial_runs where id='trial-1'`,
+    );
+    expect(stored.rows).toEqual([
+      { accepted_by: null, accepted_at: null, passed: true, host: "claude" },
+    ]);
+    // A second distinct report on the same publication is allowed by the unique pair.
+    await insertTrial("trial-2", hex("0"));
+    await expect(insertTrial("trial-3", hex("f"))).rejects.toThrow(
+      /publication_id_report_hash/u,
+    );
+    await expect(insertTrial("trial-1", hex("1"))).rejects.toThrow(
+      /publication_trial_runs_pkey/u,
+    );
+    await expect(
+      insertTrial("trial-4", hex("2"), { workflow_id: "missing" }),
+    ).rejects.toThrow(/workflow_id/u);
+    await expect(
+      insertTrial("trial-5", hex("3"), { publication_id: "missing" }),
+    ).rejects.toThrow(/publication_id/u);
+    for (const [column, values] of [
+      [
+        "report_hash",
+        `('trial-null','workflow-1','confirmation-publication',${quote(hex("c"))},null,'claude',true,'{"schema":1}'::jsonb,'blob-1','person-1',${quote(at.toISOString())})`,
+      ],
+      [
+        "report",
+        `('trial-null','workflow-1','confirmation-publication',${quote(hex("c"))},${quote(hex("4"))},'claude',true,null,'blob-1','person-1',${quote(at.toISOString())})`,
+      ],
+      [
+        "transcript_blob_id",
+        `('trial-null','workflow-1','confirmation-publication',${quote(hex("c"))},${quote(hex("4"))},'claude',true,'{"schema":1}'::jsonb,null,'person-1',${quote(at.toISOString())})`,
+      ],
+      [
+        "submitted_by",
+        `('trial-null','workflow-1','confirmation-publication',${quote(hex("c"))},${quote(hex("4"))},'claude',true,'{"schema":1}'::jsonb,'blob-1',null,${quote(at.toISOString())})`,
+      ],
+      [
+        "created_at",
+        `('trial-null','workflow-1','confirmation-publication',${quote(hex("c"))},${quote(hex("4"))},'claude',true,'{"schema":1}'::jsonb,'blob-1','person-1',null)`,
+      ],
+    ] as [string, string][])
+      await expect(
+        test.database.query(
+          `insert into publication_trial_runs(id,workflow_id,publication_id,package_hash,report_hash,host,
+             passed,report,transcript_blob_id,submitted_by,created_at)
+           values ${values}`,
+        ),
+        column,
+      ).rejects.toThrow(/null value|not-null/u);
+
+    // The notification kind and personal robot route event for trial runs are valid.
+    await test.database.query(
+      `insert into inbox_items(id,person_id,workflow_version_id,gate,kind,event_id,created_at,updated_at)
+       values('item-trial','person-1','version-1','publication','trial-submitted','trial-1',$1,$1)`,
+      [at],
+    );
+    await test.database.query(
+      `insert into personal_robot_routes(id,person_id,event,scope_type,scope_id,revision)
+       values('route-trial','person-1','trial-submitted','all','',1)`,
+    );
+    const secondRun = await applyMigrations(test.database, migrations, clock);
+    expect(secondRun.pending).toEqual([]);
+    expect(secondRun.drifted).toEqual([]);
+    expect(secondRun.state).toBe("applied");
   });
 
   it("refuses a reviewed migration whose SQL changed after it was applied", async () => {

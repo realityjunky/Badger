@@ -12,6 +12,11 @@ export const inboxEn = {
   "inbox.evaluationFinished": "{name} · {version}: evaluation finished",
   "notifications.event.evaluation-finished": "Evaluation finished",
   "notifications.waitingFor.evaluation-finished": "Evaluation finished",
+  "inbox.trialSubmitted":
+    "{name} · {version}: trial run submitted for acceptance",
+  "notifications.event.trial-submitted": "Trial run submitted",
+  "notifications.waitingFor.trial-submitted":
+    "Trial runs waiting for acceptance",
   "inbox.packageInvalidated":
     "{name} · {version}: package and later work superseded",
   "inbox.generationInvalidated":
@@ -172,6 +177,9 @@ export const inboxZh: Record<keyof typeof inboxEn, string> = {
   "inbox.evaluationFinished": "{name} · {version}：评估已完成",
   "notifications.event.evaluation-finished": "评估完成",
   "notifications.waitingFor.evaluation-finished": "评估已完成",
+  "inbox.trialSubmitted": "{name} · {version}：已提交试运行等待采纳",
+  "notifications.event.trial-submitted": "已提交试运行",
+  "notifications.waitingFor.trial-submitted": "试运行等待采纳",
   "inbox.packageInvalidated": "{name} · {version}：软件包及后续工作已被替代",
   "inbox.generationInvalidated": "{name} · {version}：生成确认已被替代",
   "inbox.proposalReady": "{name} · {version}：等待批准提案",

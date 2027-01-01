@@ -39,7 +39,8 @@ export interface InboxItem {
     | "question-reopened"
     | "concern-raised"
     | "job-submitted"
-    | "evaluation-finished";
+    | "evaluation-finished"
+    | "trial-submitted";
   questionId: string | null;
   questionText: string | null;
   concernId: string | null;

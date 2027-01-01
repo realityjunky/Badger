@@ -91,6 +91,7 @@ export interface WorkflowCapabilities {
   initialize: boolean;
   generate: boolean;
   publish: boolean;
+  submitTrial: boolean;
   readPublished: boolean;
 }
 export const WORKFLOW_ROLES = [

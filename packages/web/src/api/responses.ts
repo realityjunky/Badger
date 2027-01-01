@@ -73,6 +73,9 @@ export interface DashboardResponses {
   "GET /workflows/:workflowId": RecordFor<"GET /workflows/:workflowId">;
   "GET /workflows/:workflowId/publications": RecordFor<"GET /workflows/:workflowId/publications">;
   "GET /workflows/:workflowId/publications/:publicationId/package": RecordFor<"GET /workflows/:workflowId/publications/:publicationId/package">;
+  "GET /workflows/:workflowId/publications/:publicationId/trials": RecordFor<"GET /workflows/:workflowId/publications/:publicationId/trials">;
+  "GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/report": RecordFor<"GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/report">;
+  "GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/transcript": RecordFor<"GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/transcript">;
   "GET /workflows/:workflowId/runs": RecordFor<"GET /workflows/:workflowId/runs">;
   "GET /workflows/:workflowId/runs/access": RecordFor<"GET /workflows/:workflowId/runs/access">;
   "GET /workflows/:workflowId/versions": RecordFor<"GET /workflows/:workflowId/versions">;
@@ -176,6 +179,8 @@ export interface DashboardResponses {
   "POST /skills/:skillId/versions/:versionHash/questionnaire/rounds/:roundId/submit": RecordFor<"POST /skills/:skillId/versions/:versionHash/questionnaire/rounds/:roundId/submit">;
   "POST /workflows": RecordFor<"POST /workflows">;
   "POST /workflows/:id/notifications/remind": RecordFor<"POST /workflows/:id/notifications/remind">;
+  "POST /workflows/:workflowId/publications/:publicationId/trials": RecordFor<"POST /workflows/:workflowId/publications/:publicationId/trials">;
+  "POST /workflows/:workflowId/publications/:publicationId/trials/:trialId/accept": RecordFor<"POST /workflows/:workflowId/publications/:publicationId/trials/:trialId/accept">;
   "POST /workflows/:workflowId/versions": RecordFor<"POST /workflows/:workflowId/versions">;
   "POST /workflows/:workflowId/versions/:versionId/dossier/compose": RecordFor<"POST /workflows/:workflowId/versions/:versionId/dossier/compose">;
   "POST /workflows/:workflowId/versions/:versionId/dossier/preview": RecordFor<"POST /workflows/:workflowId/versions/:versionId/dossier/preview">;
@@ -329,6 +334,9 @@ export const dashboardResponseKeys = [
   "GET /workflows/:workflowId",
   "GET /workflows/:workflowId/publications",
   "GET /workflows/:workflowId/publications/:publicationId/package",
+  "GET /workflows/:workflowId/publications/:publicationId/trials",
+  "GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/report",
+  "GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/transcript",
   "GET /workflows/:workflowId/runs",
   "GET /workflows/:workflowId/runs/access",
   "GET /workflows/:workflowId/versions",
@@ -432,6 +440,8 @@ export const dashboardResponseKeys = [
   "POST /skills/:skillId/versions/:versionHash/questionnaire/rounds/:roundId/submit",
   "POST /workflows",
   "POST /workflows/:id/notifications/remind",
+  "POST /workflows/:workflowId/publications/:publicationId/trials",
+  "POST /workflows/:workflowId/publications/:publicationId/trials/:trialId/accept",
   "POST /workflows/:workflowId/versions",
   "POST /workflows/:workflowId/versions/:versionId/dossier/compose",
   "POST /workflows/:workflowId/versions/:versionId/dossier/preview",
@@ -538,6 +548,15 @@ export const endpoints = {
     review: "GET /workflows/:workflowId/versions/:versionId/review",
     publications: "GET /workflows/:workflowId/publications",
     published: "GET /workflows/:workflowId/publications/:publicationId/package",
+    trials: "GET /workflows/:workflowId/publications/:publicationId/trials",
+    trialReport:
+      "GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/report",
+    trialTranscript:
+      "GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/transcript",
+    submitTrial:
+      "POST /workflows/:workflowId/publications/:publicationId/trials",
+    acceptTrial:
+      "POST /workflows/:workflowId/publications/:publicationId/trials/:trialId/accept",
     evaluations: "GET /workflows/:workflowId/versions/:versionId/evaluations",
     evaluate: "POST /workflows/:workflowId/versions/:versionId/evaluations",
     dossier: "GET /workflows/:workflowId/versions/:versionId/working-dossier",

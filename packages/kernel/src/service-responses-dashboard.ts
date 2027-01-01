@@ -493,6 +493,30 @@ export const publishedPackagesSchema = z.object({
   publications: z.array(publishedPackageSchema),
 });
 
+export const publicationTrialSchema = z.object({
+  id: identity,
+  workflowId: identity,
+  publicationId: identity,
+  packageHash: digest,
+  reportHash: digest,
+  host: text.min(1).max(200),
+  passed: flag,
+  submittedById: identity,
+  submittedByName: text,
+  submittedAt: timestamp,
+  acceptedById: identity.nullable(),
+  acceptedByName: text.nullable(),
+  acceptedAt: timestamp.nullable(),
+});
+
+export const publicationTrialsSchema = z.object({
+  trials: z.array(publicationTrialSchema),
+});
+
+export const publicationTrialResultSchema = z.object({
+  trial: publicationTrialSchema,
+});
+
 export const packageSnapshotSchema: z.ZodType<PackageSnapshot> = z.object({
   packageHash: digest,
   inventory: z.array(generatedPackageFileSchema).min(1),

@@ -16,6 +16,7 @@ export const NOTIFICATION_EVENTS = [
   "script-effect-review",
   "finding-updated",
   "package-published",
+  "trial-submitted",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 export interface NotificationPreferences {

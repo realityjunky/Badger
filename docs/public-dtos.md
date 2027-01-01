@@ -6,13 +6,13 @@ Each package entry lists its exported interfaces, type aliases and enums, includ
 
 ## Workspace versions
 
-| Package                                                        | Version | Export paths                                                                                                                                            |
-| -------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [@realityjunky/badger](../packages/kernel/package.json)        | 0.1.2   | `.`, `./engine`, `./workflow-runtime`, `./telemetry`, `./operations`, `./runtime-contract`, `./skill-runtime`, `./workflow-names`, `./prompts`, `./cli` |
-| [@realityjunky/badger-hosts](../packages/hosts/package.json)   | 0.0.0   | `.`, `./configuration`                                                                                                                                  |
-| [@realityjunky/badger-server](../packages/server/package.json) | 0.0.0   | `.`, `./testing`                                                                                                                                        |
-| [@realityjunky/badger-mcp](../packages/mcp/package.json)       | 0.0.0   | `.`                                                                                                                                                     |
-| [@realityjunky/badger-web](../packages/web/package.json)       | 0.0.0   | Dashboard only                                                                                                                                          |
+| Package | Version | Export paths |
+| --- | --- | --- |
+| [@realityjunky/badger](../packages/kernel/package.json) | 0.1.2 | `.`, `./engine`, `./workflow-runtime`, `./telemetry`, `./operations`, `./runtime-contract`, `./skill-runtime`, `./workflow-names`, `./prompts`, `./cli` |
+| [@realityjunky/badger-hosts](../packages/hosts/package.json) | 0.0.0 | `.`, `./configuration` |
+| [@realityjunky/badger-server](../packages/server/package.json) | 0.0.0 | `.`, `./testing` |
+| [@realityjunky/badger-mcp](../packages/mcp/package.json) | 0.0.0 | `.` |
+| [@realityjunky/badger-web](../packages/web/package.json) | 0.0.0 | Dashboard only |
 
 ## `@realityjunky/badger`
 
@@ -211,7 +211,7 @@ The browser uses these local names for HTTP records and supporting types. Inline
 - [`api/packages.ts`](../packages/web/src/api/packages.ts) exposes `PackageView`.
 - [`api/plans.ts`](../packages/web/src/api/plans.ts) exposes `FactoryPlan`, `PlanComposition`, `PlanPreview`, `PlanVersion`, `PlanView`.
 - [`api/proposals.ts`](../packages/web/src/api/proposals.ts) exposes `Proposal`, `ProposalView`.
-- [`api/publications.ts`](../packages/web/src/api/publications.ts) exposes `PublishedPackage`, `PublishedPackageRead`, `ReviewView`.
+- [`api/publications.ts`](../packages/web/src/api/publications.ts) exposes `PublicationTrial`, `PublishedPackage`, `PublishedPackageRead`, `ReviewView`.
 - [`api/questionnaire.ts`](../packages/web/src/api/questionnaire.ts) exposes `Answer`, `AnswerAttachment`, `AnswerRevision`, `AnswerType`, `AnswerValue`, `CommentRevision`, `Concern`, `ConcernDecision`, `ConcernOutcome`, `ConcernResolutionPreview`, `ConcernResolutionResult`, `ConfirmedFact`, `Question`, `QuestionComment`, `QuestionContent`, `QuestionnaireSubject`, `QuestionnaireVersion`, `QuestionnaireView`, `Resolution`, `Round`, `RoundPreview`, `SkillQuestionnaireOption`, `SkillQuestionnaireVersion`, `SkillQuestionnaireView`, `WorkflowQuestionnaireView`.
 - [`api/responses.ts`](../packages/web/src/api/responses.ts) exposes `DashboardResponses`.
 - [`api/runs.ts`](../packages/web/src/api/runs.ts) exposes `Run`, `RunGate`.

@@ -25,7 +25,8 @@ export type InboxKind =
   | "concern-raised"
   | "job-submitted"
   | "evaluation-finished"
-  | "script-effect-review";
+  | "script-effect-review"
+  | "trial-submitted";
 export interface InboxItem {
   id: string;
   workflowVersionId: string | null;

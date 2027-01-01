@@ -16,6 +16,7 @@ import { useI18n } from "../../i18n/I18nContext.js";
 import { WorkflowHostInstall } from "./WorkflowHostInstall.js";
 import { WorkflowPanel } from "./WorkflowPanel.js";
 import { SnapshotJson } from "../../components/SnapshotJson.js";
+import { PublicationTrials, TrialEvidence } from "./PublicationTrials.js";
 
 export function WorkflowPublication({
   basePath,
@@ -371,6 +372,26 @@ export function WorkflowPublication({
               ]}
             />
           )}
+          <h3>{t("publication.trialRuns")}</h3>
+          {view.publications.length === 0 ? (
+            <p className="muted">{t("publication.trialEmpty")}</p>
+          ) : (
+            view.publications.map((p) => (
+              <section key={p.id} className="publication-trials">
+                <h4>
+                  {p.versionName} · {p.semanticVersion ?? `v${p.versionNumber}`}{" "}
+                  · <code className="publication-hash">{p.packageHash}</code>
+                </h4>
+                <PublicationTrials
+                  basePath={basePath}
+                  workflowId={detail.workflow.id}
+                  publicationId={p.id}
+                  canAccept={view.canPublish}
+                  onChanged={onChanged}
+                />
+              </section>
+            ))
+          )}
         </>
       )}
       <Modal
@@ -415,6 +436,7 @@ export function WorkflowPublication({
             </code>
           </p>
         )}
+        {preview && <TrialEvidence records={preview.preview.records} />}
       </Modal>
       <WorkflowHostInstall
         workflowId={detail.workflow.id}
