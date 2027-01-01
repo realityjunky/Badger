@@ -83,6 +83,7 @@ Generated from the built [operation registry](operation-registry.md). Routes are
 | `cli.generate` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
 | `cli.approve` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
 | `cli.publish` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
+| `cli.bundle` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
 | `cli.distribute` | kernel | cli | local-project | explicit | no-automatic-retry | service-error |
 | `runtime.executionIdentity` | WorkflowRuntime | kernel | local-run | none | read | workflow-findings |
 | `runtime.startRequirements` | WorkflowRuntime | kernel | local-run | none | read | workflow-findings |
@@ -137,6 +138,11 @@ Generated from the built [operation registry](operation-registry.md). Routes are
 | `http.GET /workflows/:workflowId/versions/:versionId/review` | service | http, dashboard, mcp | read | none | read | service-error |
 | `http.GET /workflows/:workflowId/publications` | service | http, dashboard, mcp | readPublished | none | read | service-error |
 | `http.GET /workflows/:workflowId/publications/:publicationId/package` | service | http, dashboard, mcp | readPublished | none | read | service-error |
+| `http.GET /workflows/:workflowId/publications/:publicationId/trials` | service | http, dashboard, mcp | read | none | read | service-error |
+| `http.GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/report` | service | http, dashboard, mcp | read | none | read | service-error |
+| `http.GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/transcript` | service | http, dashboard, mcp | read | none | read | service-error |
+| `http.POST /workflows/:workflowId/publications/:publicationId/trials` | service | http, dashboard, mcp | submitTrial | none | no-automatic-retry | service-error |
+| `http.POST /workflows/:workflowId/publications/:publicationId/trials/:trialId/accept` | service | http, dashboard | signed-in-person | signed-in-person | request-id | service-error |
 | `http.GET /workflows/:workflowId/versions/:versionId/evaluations` | service | http, dashboard, mcp | read | none | read | service-error |
 | `http.POST /workflows/:workflowId/versions/:versionId/evaluations` | service | http, dashboard | signed-in-person | signed-in-person | request-id | service-error |
 | `http.GET /workflows/:workflowId/versions/:versionId/working-dossier` | service | http, dashboard, mcp | read | none | read | service-error |

@@ -27,6 +27,7 @@ export default defineConfig({
       "test/scope.test.ts",
       "test/skills.test.ts",
       "test/tokens.test.ts",
+      "test/trial-runs.test.ts",
       "test/workflow-team.test.ts",
       "test/workflow-version.test.ts",
     ],

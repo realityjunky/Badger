@@ -79,6 +79,7 @@ import {
 } from "./working-dossier.js";
 import { planMethods, handlePlan } from "./plans.js";
 import { publicationMethods, handlePublications } from "./publications.js";
+import { trialMethods, handleTrials } from "./trials.js";
 import { runMethods, handleRuns } from "./runs.js";
 import { evaluationMethods, handleEvaluations } from "./evaluations.js";
 import { packageMethods, handlePackage } from "./packages.js";
@@ -213,6 +214,7 @@ function allowedMethods(path: string): string {
     workingDossierMethods(path) ??
     planMethods(path) ??
     proposalMethods(path) ??
+    trialMethods(path) ??
     publicationMethods(path) ??
     runMethods(path) ??
     evaluationMethods(path) ??
@@ -1117,6 +1119,7 @@ union all select 'gate',count(*)::integer,min(created_at) from run_gates where s
       if (planMethods(path) !== null) return await handlePlan(authorized);
       if (proposalMethods(path) !== null)
         return await handleProposal(authorized);
+      if (trialMethods(path) !== null) return await handleTrials(authorized);
       if (publicationMethods(path) !== null)
         return await handlePublications(authorized);
       if (runMethods(path) !== null) return await handleRuns(authorized);

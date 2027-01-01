@@ -260,3 +260,41 @@ export function releaseClient(basePath: string, version: Version) {
     }) => call(basePath, workflows.evaluate, version, body),
   };
 }
+
+export function trialUrls(
+  basePath: string,
+  target: { workflowId: string; publicationId: string },
+  trialId: string,
+) {
+  return {
+    report: apiUrl(
+      basePath,
+      operationPath(workflowRoutes.trialReport, { ...target, trialId }),
+    ),
+    transcript: apiUrl(
+      basePath,
+      operationPath(workflowRoutes.trialTranscript, { ...target, trialId }),
+    ),
+  };
+}
+
+export function trialClient(
+  basePath: string,
+  target: { workflowId: string; publicationId: string },
+) {
+  return {
+    list: (signal?: AbortSignal) =>
+      call(basePath, workflows.trials, target, undefined, signal),
+    accept: (
+      trialId: string,
+      confirmation: { confirmed: true; requestId: string },
+    ) =>
+      call(
+        basePath,
+        workflows.acceptTrial,
+        { ...target, trialId },
+        confirmation,
+      ),
+    urls: (trialId: string) => trialUrls(basePath, target, trialId),
+  };
+}

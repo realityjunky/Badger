@@ -32,6 +32,10 @@ const EVENT_LABELS: Record<NotificationEvent, { en: string; zh: string }> = {
     en: "Uploader script effect review pending",
     zh: "等待上传人审阅脚本影响",
   },
+  "trial-submitted": {
+    en: "Trial run submitted",
+    zh: "已提交试运行",
+  },
 };
 
 export type RecipientMention = "userid" | "mobile" | "name";

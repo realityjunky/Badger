@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { trialRunReportSchema } from "./eval/trial-run.js";
 import {
   draftingJobsSchema,
   evaluationsViewSchema,
   jobResultSchema,
   packageViewSchema,
+  publicationTrialResultSchema,
+  publicationTrialsSchema,
   publishedPackageReadSchema,
   publishedPackagesSchema,
   reviewViewSchema,
@@ -98,6 +101,16 @@ export const serviceResponses = {
   "GET /workflows/:workflowId/publications": publishedPackagesSchema,
   "GET /workflows/:workflowId/publications/:publicationId/package":
     publishedPackageReadSchema,
+  "GET /workflows/:workflowId/publications/:publicationId/trials":
+    publicationTrialsSchema,
+  "POST /workflows/:workflowId/publications/:publicationId/trials":
+    publicationTrialResultSchema,
+  "GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/report":
+    trialRunReportSchema,
+  "GET /workflows/:workflowId/publications/:publicationId/trials/:trialId/transcript":
+    binary,
+  "POST /workflows/:workflowId/publications/:publicationId/trials/:trialId/accept":
+    publicationTrialResultSchema,
   "GET /workflows/:workflowId/versions/:versionId/evaluations":
     evaluationsViewSchema,
   "POST /workflows/:workflowId/versions/:versionId/evaluations":

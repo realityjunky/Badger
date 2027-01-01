@@ -136,6 +136,9 @@ export async function eligibleNotificationItems(
       case "evaluation-finished":
         canAct = capabilities.read;
         break;
+      case "trial-submitted":
+        canAct = capabilities.publish;
+        break;
       case "restatement-ready":
         canAct = questionnaire.acknowledge;
         break;

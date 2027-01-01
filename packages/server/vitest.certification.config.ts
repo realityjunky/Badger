@@ -39,6 +39,7 @@ export default defineConfig({
       "test/source-study.test.ts",
       "test/structured-answers.test.ts",
       "test/tokens.test.ts",
+      "test/trial-runs.test.ts",
       "test/trusted-headers.test.ts",
       "test/version-changes.test.ts",
       "test/web.test.ts",

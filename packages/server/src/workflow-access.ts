@@ -40,6 +40,7 @@ export interface WorkflowCapabilities {
   generate: boolean;
   publish: boolean;
   readPublished: boolean;
+  submitTrial: boolean;
 }
 
 export async function effectiveWorkflowRoles(
@@ -122,6 +123,13 @@ export async function workflowCapabilities(
           roles.has("Engineer"))),
     approveDossier:
       access.tokenScopes === undefined && (isAdministrator(access) || owner),
+    submitTrial:
+      ((isAdministrator(access) || roles.has("Engineer")) &&
+        (access.tokenScopes === undefined ||
+          access.tokenScopes.includes("engineer"))) ||
+      ((isAdministrator(access) || roles.has("Operator")) &&
+        (access.tokenScopes === undefined ||
+          access.tokenScopes.includes("operator"))),
   };
 }
 

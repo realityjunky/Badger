@@ -5,6 +5,7 @@ import { gateMethods } from "./gates.js";
 import { dossierMethods } from "./dossier.js";
 import { planMethods } from "./plans.js";
 import { publicationMethods } from "./publications.js";
+import { trialMethods } from "./trials.js";
 import { runMethods } from "./runs.js";
 import { evaluationMethods } from "./evaluations.js";
 import { packageMethods } from "./packages.js";
@@ -66,6 +67,12 @@ export function tokenRequestAllowed(
   if (dossierMethods(path) !== null) return reads;
   if (planMethods(path) !== null) return reads;
   if (proposalMethods(path) !== null) return reads;
+  if (trialMethods(path) !== null)
+    return (
+      reads ||
+      (/\/trials$/u.test(path) &&
+        (scopes.includes("operator") || scopes.includes("engineer")))
+    );
   if (publicationMethods(path) !== null)
     return (
       reads && (scopes.includes("operator") || scopes.includes("engineer"))

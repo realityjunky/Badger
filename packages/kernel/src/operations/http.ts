@@ -199,6 +199,43 @@ export const workflowRoutes = {
     "read",
     noBody,
   ),
+  trials: route(
+    "GET",
+    "/workflows/:workflowId/publications/:publicationId/trials",
+    "read",
+    "none",
+    "read",
+    noBody,
+  ),
+  trialReport: route(
+    "GET",
+    "/workflows/:workflowId/publications/:publicationId/trials/:trialId/report",
+    "read",
+    "none",
+    "read",
+    noBody,
+  ),
+  trialTranscript: route(
+    "GET",
+    "/workflows/:workflowId/publications/:publicationId/trials/:trialId/transcript",
+    "read",
+    "none",
+    "read",
+    noBody,
+  ),
+  submitTrial: route(
+    "POST",
+    "/workflows/:workflowId/publications/:publicationId/trials",
+    "submitTrial",
+  ),
+  acceptTrial: human(
+    "/workflows/:workflowId/publications/:publicationId/trials/:trialId/accept",
+    "request-id",
+    z.strictObject({
+      confirmed: z.literal(true),
+      requestId: confirmation.requestId,
+    }),
+  ),
   evaluations: route("GET", versionPath + "/evaluations", "read"),
   evaluate: human(
     versionPath + "/evaluations",

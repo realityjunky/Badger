@@ -196,6 +196,38 @@ export async function reviewView(
   };
 }
 
+/** Accepted trials for this workflow's published bytes are evidence, never a gate. */
+async function acceptedTrialEvidence(
+  tx: Queryable,
+  versionId: string,
+  packageHash: string | null,
+) {
+  if (packageHash === null) return [];
+  const rows = (
+    await tx.query<{
+      id: string;
+      host: string;
+      passed: boolean;
+      report_hash: string;
+    }>(
+      `select t.id, t.host, t.passed, t.report_hash
+         from publication_trial_runs t
+         join published_packages p on p.id = t.publication_id
+         join workflow_versions pv on pv.id = p.workflow_version_id
+        where pv.workflow_id = (select workflow_id from workflow_versions where id = $1)
+          and t.package_hash = $2 and t.accepted_at is not null
+        order by t.created_at, t.id`,
+      [versionId, packageHash],
+    )
+  ).rows;
+  return rows.map((row) => ({
+    type: "trial-run",
+    id: row.id,
+    label: `Accepted trial run · ${row.host} · ${row.passed ? "passed" : "failed"}`,
+    hash: row.report_hash,
+  }));
+}
+
 export async function reviewGateState(
   tx: Queryable,
   config: ServiceConfig,
@@ -259,6 +291,11 @@ export async function reviewGateState(
           label: "Assembled package",
           hash: loaded.saved.assembled_hash ?? canonicalHash(null),
         },
+        ...(await acceptedTrialEvidence(
+          tx,
+          versionId,
+          loaded.saved.assembled_hash,
+        )),
       ],
       effects: [
         {

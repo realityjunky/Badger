@@ -59,6 +59,8 @@ export const adminEn = {
     "An expert concern is waiting for resolution.",
   "robots.eventHelp.job-submitted": "An Agent draft is waiting for acceptance.",
   "robots.eventHelp.evaluation-finished": "An evaluation report is ready.",
+  "robots.eventHelp.trial-submitted":
+    "A trial run was submitted for a published version.",
   "robots.eventHelp.script-effect-review":
     "An optional Skill script effect review or clarification has been requested.",
   "robots.precedence":
@@ -299,6 +301,7 @@ export const adminZh: Record<keyof typeof adminEn, string> = {
   "robots.eventHelp.concern-raised": "专家关切等待解决。",
   "robots.eventHelp.job-submitted": "Agent 草稿等待验收。",
   "robots.eventHelp.evaluation-finished": "评估报告已经就绪。",
+  "robots.eventHelp.trial-submitted": "已为某个已发布版本提交试运行。",
   "robots.eventHelp.script-effect-review":
     "已请求可选的 Skill 脚本影响审阅或澄清。",
   "robots.precedence": "工作流路由优先于团队路由，团队路由优先于全部工作路由。",
