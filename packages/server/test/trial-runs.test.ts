@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import { afterEach, expect, it } from "vitest";
 import { trialRunReportHash } from "@realityjunky/badger";
 import type { TestPerson, TestService } from "../src/testing/index.js";
-import { assembledFixture } from "./fixtures/evaluations.js";
+import {
+  assembledFixture,
+  generateAndAssemble,
+} from "./fixtures/evaluations.js";
 import {
   admin,
   engineer,
@@ -94,6 +97,77 @@ async function publishedFixture() {
       confirmationHash: string;
       records: { type: string }[];
     },
+  };
+}
+
+/** A genuine second publication of the workflow, through confirmed HTTP actions. */
+async function republish(
+  fixture: Awaited<ReturnType<typeof publishedFixture>>,
+  suffix: string,
+) {
+  const { call, base, workflow, secret } = fixture;
+  const regenerated = await generateAndAssemble(service, fixture, {
+    secret,
+    suffix,
+  });
+  await call(
+    `${base}/evaluations`,
+    "POST",
+    {
+      confirmed: true,
+      packageHash: regenerated.assembled.packageHash,
+      requestId: `evaluate-${suffix}`,
+    },
+    engineer,
+    202,
+  );
+  expect((await service.worker().runOnce())?.status).toBe("succeeded");
+  const { preview: reviewPreview } = await call(
+    `${base}/review/approve-preview`,
+    "POST",
+    {},
+    owner,
+  );
+  // Repeated previews of the same state confirm the same hash.
+  expect(
+    (await call(`${base}/review/approve-preview`, "POST", {}, owner)).preview,
+  ).toEqual(reviewPreview);
+  await call(
+    `${base}/review/approve`,
+    "POST",
+    {
+      confirmed: true,
+      confirmationHash: reviewPreview.confirmationHash,
+      requestId: `approve-${suffix}`,
+    },
+    owner,
+  );
+  const { preview: publicationPreview } = await call(
+    `${base}/review/publish-preview`,
+    "POST",
+    {},
+    owner,
+  );
+  expect(
+    (await call(`${base}/review/publish-preview`, "POST", {}, owner)).preview,
+  ).toEqual(publicationPreview);
+  const published = await call(
+    `${base}/review/publish`,
+    "POST",
+    {
+      confirmed: true,
+      confirmationHash: publicationPreview.confirmationHash,
+      requestId: `publish-${suffix}`,
+    },
+    owner,
+  );
+  const publicationId = published.confirmation.id as string;
+  return {
+    publicationId,
+    route: `/workflows/${workflow.id}/publications/${publicationId}/trials`,
+    packageHash: regenerated.assembled.packageHash as string,
+    reviewPreview,
+    publicationPreview,
   };
 }
 
@@ -388,7 +462,8 @@ it("submits, lists, deduplicates, and serves an exact publication trial run with
 }, 120_000);
 
 it("accepts a trial run only for a Workflow owner or Administrator, in one transaction with an audit entry", async () => {
-  const { call, route, base, assembled, workflow } = await publishedFixture();
+  const fixture = await publishedFixture();
+  const { call, route, base, assembled, workflow } = fixture;
   const report = trialReport(assembled.packageHash);
   const submitted = await submit(route, report);
   expect(submitted.status).toBe(201);
@@ -408,6 +483,18 @@ it("accepts a trial run only for a Workflow owner or Administrator, in one trans
       (item: { kind: string }) => item.kind === "trial-submitted",
     ),
   ).toEqual([]);
+  // A submitted trial waits for owner acceptance; it is pending work, not a gate.
+  expect(ownerInbox.pendingCount).toBe(1);
+  expect(ownerInbox.pendingGateCount).toBe(0);
+  const waiting = await call(
+    `/workflows/${workflow.id}/notifications/waiting`,
+    "GET",
+    undefined,
+    owner,
+  );
+  expect(waiting.items).toContainEqual(
+    expect.objectContaining({ kind: "trial-submitted" }),
+  );
 
   const accept = (as: TestPerson, requestId = "accept-trial") =>
     call(
@@ -524,14 +611,34 @@ it("accepts a trial run only for a Workflow owner or Administrator, in one trans
     channel: "web",
   });
 
-  // A trial is bound to its exact publication and never moves to another one.
+  // A trial is bound to its exact publication and never moves to another one:
+  // regenerating and publishing again creates a second, distinct publication.
+  const second = await republish(fixture, "other-publication");
+  expect(second.publicationId).not.toBe(fixture.publicationId);
   await call(
-    `/workflows/${workflow.id}/publications/another-publication/trials/${trial.id}/accept`,
+    `${second.route}/${trial.id}/accept`,
     "POST",
     { confirmed: true, requestId: "accept-other-publication" },
     owner,
     404,
   );
+  await call(
+    `${second.route}/${trial.id}/report`,
+    "GET",
+    undefined,
+    owner,
+    404,
+  );
+  expect((await call(second.route, "GET", undefined, owner)).trials).toEqual(
+    [],
+  );
+  const stillFirst = await call(route, "GET", undefined, owner);
+  expect(stillFirst.trials).toHaveLength(1);
+  expect(stillFirst.trials[0]).toMatchObject({
+    id: trial.id,
+    publicationId: fixture.publicationId,
+    acceptedAt: accepted.trial.acceptedAt,
+  });
   await call(
     `${route}/missing-trial/accept`,
     "POST",
@@ -574,10 +681,11 @@ it("accepts a trial run only for a Workflow owner or Administrator, in one trans
       },
     ]),
   );
-}, 120_000);
+}, 180_000);
 
 it("publishes with no trials and keeps the requirements unchanged after a failed trial", async () => {
-  const { call, route, base, assembled } = await publishedFixture();
+  const fixture = await publishedFixture();
+  const { call, route, base, assembled } = fixture;
   const readinessBefore = (
     await call(`${base}/review`, "GET", undefined, owner)
   ).readiness;
@@ -648,4 +756,31 @@ it("publishes with no trials and keeps the requirements unchanged after a failed
   expect(publicationAfter.records).toEqual([
     expect.objectContaining({ type: "workflow-package" }),
   ]);
-}, 120_000);
+
+  // The next publication B is approved and published through the real flow;
+  // the failed trial on A neither blocks it nor appears as evidence.
+  const second = await republish(fixture, "after-failed-trial");
+  expect(second.publicationId).not.toBe(fixture.publicationId);
+  for (const preview of [second.reviewPreview, second.publicationPreview]) {
+    expect(
+      preview.records.filter((record) => record.type === "trial-run"),
+    ).toEqual([]);
+    expect(preview.records).toEqual([
+      expect.objectContaining({ type: "workflow-package" }),
+    ]);
+  }
+  const readinessSecond = (
+    await call(`${base}/review`, "GET", undefined, owner)
+  ).readiness;
+  expect(readinessSecond).toMatchObject({
+    state: readinessBefore.state,
+    blockers: readinessBefore.blockers,
+    publication: {
+      state: readinessBefore.publication.state,
+      blockers: readinessBefore.publication.blockers,
+      warnings: readinessBefore.publication.warnings,
+    },
+  });
+  // The failed trial is not a requirement or evidence for the next publication.
+  expect(JSON.stringify(readinessSecond)).not.toContain("trial");
+}, 180_000);
