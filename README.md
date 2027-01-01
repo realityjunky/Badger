@@ -71,7 +71,13 @@ npm install
 npm run build
 npm test
 npm run format:check
+npm run examples
 ```
+
+`npm run examples` builds and trial-runs the runnable example workflows in
+throwaway temp directories, with no model, server, MCP, or Agent CLI. See
+[`examples/README.md`](examples/README.md) for the examples, their files, and
+how to change one into your own workflow.
 
 `npm run build` also rebuilds the bundled WorkflowRuntime in
 `packages/kernel/assets/runtime/` and the dashboard in `packages/web/dist/`.

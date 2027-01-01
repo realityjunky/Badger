@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "goal": "Review a synthetic editorial draft against a simple checklist and record a reviewer decision.",
+  "skillCreatorIntent": "new-skill",
+  "defaultLocale": "en",
+  "skillSources": [
+    {
+      "name": "document-review",
+      "location": "skills/document-review",
+      "scripts": { "scripts/check-review.mjs": "none" }
+    }
+  ],
+  "workflow": {
+    "kind": "workflow-kernel",
+    "name": "document-review",
+    "goal": "Review a synthetic editorial draft against a simple checklist and record a reviewer decision.",
+    "customNodes": [
+      {
+        "id": "extract",
+        "label": "Extract review notes",
+        "kind": "action",
+        "responsibility": "Read the draft and write structured review notes.",
+        "implementation": {
+          "skill": "document-review",
+          "operation": "default",
+          "scope": "main"
+        },
+        "operations": ["require", "augment", "disable"],
+        "outputSchemas": ["extract.v1"],
+        "guardrails": []
+      },
+      {
+        "id": "review",
+        "label": "Review decision",
+        "kind": "decision",
+        "responsibility": "Decide whether the draft passes the review checklist.",
+        "implementation": {
+          "skill": "document-review",
+          "operation": "default",
+          "scope": "main"
+        },
+        "operations": ["require", "augment", "disable"],
+        "outputSchemas": [],
+        "guardrails": [],
+        "decision": {
+          "id": "review-gate",
+          "question": "Does the draft pass the review checklist?",
+          "choices": [
+            { "id": "accept", "label": "Accept the draft", "to": "finalize" },
+            { "id": "reject", "label": "Reject the draft", "to": null }
+          ],
+          "rationale": { "required": true },
+          "reviewer": {
+            "subjects": ["reviewer"],
+            "authorities": ["document-review:decide"]
+          },
+          "scope": {
+            "artifacts": [{ "id": "extract.v1.notes", "required": true }]
+          }
+        }
+      },
+      {
+        "id": "finalize",
+        "label": "Finalize review report",
+        "kind": "action",
+        "responsibility": "Write the final review report from the accepted review notes.",
+        "implementation": {
+          "skill": "document-review",
+          "operation": "default",
+          "scope": "main"
+        },
+        "operations": ["require", "augment", "disable"],
+        "outputSchemas": ["report.v1"],
+        "guardrails": [
+          {
+            "id": "checklist",
+            "label": "Review report passes the bundled review checklist script",
+            "validation": "semantic"
+          }
+        ]
+      }
+    ],
+    "outputSchemas": [
+      {
+        "id": "extract.v1",
+        "description": "Review notes extracted from the draft.",
+        "artifacts": [
+          {
+            "id": "notes",
+            "kind": "file",
+            "required": true,
+            "paths": ["outputs/notes/review.md"],
+            "validations": ["artifact-exists"],
+            "lifetime": "run"
+          }
+        ],
+        "evidence": [{ "id": "summary", "required": true }]
+      },
+      {
+        "id": "report.v1",
+        "description": "Final review report ending with a verdict line.",
+        "artifacts": [
+          {
+            "id": "report",
+            "kind": "file",
+            "required": true,
+            "paths": ["outputs/review.md"],
+            "validations": ["artifact-exists"],
+            "lifetime": "run"
+          }
+        ],
+        "evidence": [{ "id": "verdict", "required": true }]
+      }
+    ]
+  }
+}

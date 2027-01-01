@@ -1,0 +1,25 @@
+{
+  "lane": "reference",
+  "status": "DONE",
+  "dispatchMode": "manual-file",
+  "claims": [
+    {
+      "id": "reference:workflow-protocol",
+      "summary": "Recorded for the document-review example (reference:workflow-protocol)."
+    },
+    {
+      "id": "reference:resolved-skills",
+      "summary": "Recorded for the document-review example (reference:resolved-skills)."
+    },
+    {
+      "id": "reference:composition-report",
+      "summary": "Recorded for the document-review example (reference:composition-report)."
+    },
+    {
+      "id": "reference:authoring-lanes",
+      "summary": "Recorded for the document-review example (reference:authoring-lanes)."
+    }
+  ],
+  "artifacts": [],
+  "findings": []
+}

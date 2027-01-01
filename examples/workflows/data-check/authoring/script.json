@@ -1,0 +1,33 @@
+{
+  "lane": "script",
+  "status": "DONE",
+  "dispatchMode": "manual-file",
+  "claims": [
+    {
+      "id": "script:workflow-state",
+      "summary": "Recorded for the data-check example (script:workflow-state)."
+    },
+    {
+      "id": "script:workflow-guard",
+      "summary": "Recorded for the data-check example (script:workflow-guard)."
+    },
+    {
+      "id": "script:workflow-handoff",
+      "summary": "Recorded for the data-check example (script:workflow-handoff)."
+    },
+    {
+      "id": "script:badger-plan",
+      "summary": "Recorded for the data-check example (script:badger-plan)."
+    },
+    {
+      "id": "script:badger-check",
+      "summary": "Recorded for the data-check example (script:badger-check)."
+    },
+    {
+      "id": "script:badger-hook-guard",
+      "summary": "Recorded for the data-check example (script:badger-hook-guard)."
+    }
+  ],
+  "artifacts": [],
+  "findings": []
+}

@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "description": "Synthetic Orchard Metrics table summarized through the installed data-check workflow.",
+  "expectations": [
+    {
+      "id": "summary-exists",
+      "type": "file-exists",
+      "path": "outputs/summary.json"
+    },
+    {
+      "id": "summary-status",
+      "type": "text-contains",
+      "path": "outputs/summary.json",
+      "value": "\"status\": \"pass\""
+    },
+    {
+      "id": "summary-valid-rows",
+      "type": "text-contains",
+      "path": "outputs/summary.json",
+      "value": "\"valid\": 4"
+    },
+    {
+      "id": "summary-sha256",
+      "type": "file-sha256",
+      "path": "outputs/summary.json",
+      "value": "f2fc9b700d64b762fd0dbe10695c26b5c06a7c6b51e1d8c1ccc5d68bab7d1a49"
+    }
+  ]
+}

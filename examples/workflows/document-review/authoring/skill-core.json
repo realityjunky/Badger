@@ -1,0 +1,37 @@
+{
+  "lane": "skill-core",
+  "status": "DONE",
+  "dispatchMode": "manual-file",
+  "claims": [
+    {
+      "id": "skill-core:node-skill:extract",
+      "summary": "Recorded for the document-review example (skill-core:node-skill:extract)."
+    },
+    {
+      "id": "skill-core:node-skill:review",
+      "summary": "Recorded for the document-review example (skill-core:node-skill:review)."
+    },
+    {
+      "id": "skill-core:node-skill:finalize",
+      "summary": "Recorded for the document-review example (skill-core:node-skill:finalize)."
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "../document-review-extract/SKILL.md",
+      "kind": "markdown",
+      "content": "## Guidance\n\n### Prerequisites\n- Read the persisted current Node and the draft input `inputs/draft.md` before editing any file.\n- The draft input exists and is readable; if it is missing, stop with a bounded finding.\n\n### Steps\n1. Read `inputs/draft.md` and identify the owner, the dated reference, and the single decision it records.\n2. Write the review notes to `outputs/notes/review.md` with `Owner:`, `Date:`, and `Decision:` lines and a short checklist observation.\n3. Check that the notes cover the draft's owner, date, and decision before recording completion.\n4. Record bounded evidence for the notes so the exact artifact version can be handed to the review-gate decision.\n\n### Required Skill Calls\nNo additional Skill Calls are required for this Node; apply the bound document-review Skill directly.\n\n### Evidence\nOutput Schema extract.v1 requires artifact notes and evidence summary.\nArtifact notes needs the exact accepted version and content hash with the producer identity from WorkflowRuntime.\nRecord bounded evidence that names the draft read, the notes written, and any checklist gap observed.\n\n### Completion Reasoning\nConsider this Node complete when `outputs/notes/review.md` exists, names the draft's owner, date, and decision, and the recorded summary explains why the notes are sufficient for the review-gate decision.\n\n### Red Flags\n- Recording completion while `outputs/notes/review.md` is missing or empty.\n- Copying the draft into the notes without extracting the owner, date, and decision.\n- Guessing a missing field instead of recording a stop condition.\n\n### Recovery\nOn resume, read the persisted current Node and re-read `inputs/draft.md` before rewriting the notes. If a previous attempt left partial notes, recover from the persisted state and re-enter this Node with the complete notes.\n"
+    },
+    {
+      "path": "../document-review-review/SKILL.md",
+      "kind": "markdown",
+      "content": "## Guidance\n\n### Prerequisites\n- Read persisted state and the pending decision action before presenting the review-gate question.\n- The extract notes artifact must have an accepted version in the decision scope; if the scope is missing, record a stop condition.\n\n### Steps\n1. Confirm that `outputs/notes/review.md` carries the owner, date, and decision lines from the extract Node.\n2. Present the declared decision review-gate to the reviewer with the captured notes scope and the choices choice: `accept` and choice: `reject`.\n3. Forward the reviewer's answer with its rationale and the persisted scope snapshot, exactly as the reviewer gave it.\n4. Record the decision outcome as evidence; never invent an answer or choose a route yourself.\n\n### Required Skill Calls\nNo additional Skill Calls are required for this Node; use the document-review Skill checklist when summarizing the notes for the reviewer.\n\n### Evidence\nCapture evidence for decision review-gate: the choice identifier, the reviewer's rationale, and the accepted notes version captured in the decision scope. Record bounded evidence after WorkflowRuntime accepts the decision.\n\n### Completion Reasoning\nConsider this Node complete when WorkflowRuntime accepts the reviewer decision with its rationale and the exact accepted version of the notes artifact in scope.\n\n### Red Flags\n- Supplying a reviewer answer without the reviewer's confirmation.\n- Selecting choice: `accept` or choice: `reject` on the reviewer's behalf.\n- Forwarding a scope that does not match the pending scope snapshot.\n\n### Recovery\nOn resume, read the persisted current Node and the pending decision action. If the decision was interrupted, recover the pending action and present it again with the same scope; do not re-enter earlier Nodes without a persisted finding.\n"
+    },
+    {
+      "path": "../document-review-finalize/SKILL.md",
+      "kind": "markdown",
+      "content": "## Guidance\n\n### Prerequisites\n- Read persisted state and the accepted review-gate decision before writing the report.\n- The accepted notes version from the decision scope is available; if it is missing, record a stop condition instead of reusing an older notes file.\n\n### Steps\n1. Read the accepted notes artifact version that the review-gate decision carried in its scope.\n2. Write the final review report to `outputs/review.md` with a short summary of the notes and a final `Verdict: PASS` or `Verdict: FAIL` line.\n3. Run the bundled checker `scripts/check-review.mjs` against `outputs/notes/review.md` and `outputs/review.md`; stop when the checker fails.\n4. Record bounded evidence for the report, the checker outcome, and the accepted notes version carried forward.\n\n### Required Skill Calls\nNo additional Skill Calls are required for this Node; apply the bound document-review Skill directly.\n\n### Evidence\nOutput Schema report.v1 requires artifact report and evidence verdict.\nArtifact report needs the exact accepted version and content hash with the producer identity from WorkflowRuntime.\nGuardrail checklist requires the bundled checker script to report a passing result before the report is recorded.\nRecord bounded evidence that includes the checker result, the report verdict, and the carried-forward notes version reference.\n\n### Completion Reasoning\nConsider this Node complete when `outputs/review.md` contains the verdict line, the bundled checker passed, and the recorded evidence names the accepted notes version that the report summarizes.\n\n### Red Flags\n- Writing a report from notes that were not accepted by the review-gate decision.\n- Skipping the bundled checker script or reporting a verdict the checker contradicts.\n- Selecting a notes version by recency instead of the exact accepted version from the decision scope.\n\n### Recovery\nOn resume, read the persisted current Node and regenerate `outputs/review.md` from the accepted notes version. If the checker failed, recover the checker finding, fix the report, and re-enter this Node before recording again.\n"
+    }
+  ],
+  "findings": []
+}

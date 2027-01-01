@@ -1,0 +1,19 @@
+{
+  "lane": "skill-core",
+  "status": "DONE",
+  "dispatchMode": "manual-file",
+  "claims": [
+    {
+      "id": "skill-core:node-skill:inspect",
+      "summary": "Recorded for the data-check example (skill-core:node-skill:inspect)."
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "../data-check-inspect/SKILL.md",
+      "kind": "markdown",
+      "content": "## Guidance\n\n### Prerequisites\n- Read the persisted current Node and the input table `inputs/records.csv` before running the script.\n- The input table exists and has a header row; if it is missing, stop with a bounded finding.\n\n### Steps\n1. Read `inputs/records.csv` and confirm the header names the id, label, and amount columns.\n2. Run the bundled script `scripts/summarize.mjs` with `inputs/records.csv` and `outputs/summary.json`.\n3. Check that the script exited successfully and that the structured summary reports the expected row counts and status.\n4. Record bounded evidence for the structured summary and its counts before completing the Node.\n\n### Required Skill Calls\nNo additional Skill Calls are required for this Node; apply the bound data-check Skill directly.\n\n### Evidence\nOutput Schema summary.v1 requires artifact summary and evidence counts.\nArtifact summary needs the exact accepted version and content hash with the producer identity from WorkflowRuntime.\nRecord bounded evidence with the row count, valid count, invalid count, duplicate ids, missing columns, and status from the structured summary.\n\n### Completion Reasoning\nConsider this Node complete when `outputs/summary.json` is a valid JSON artifact produced by the bundled script and the recorded counts match its contents.\n\n### Red Flags\n- Writing the summary by hand instead of running the bundled script.\n- Recording completion while `outputs/summary.json` is missing or malformed.\n- Ignoring an invalid row or a missing column reported by the script.\n\n### Recovery\nOn resume, read the persisted current Node and re-run the bundled script against `inputs/records.csv`. If the summary is stale or incomplete, recover the persisted state and re-enter this Node.\n"
+    }
+  ],
+  "findings": []
+}
