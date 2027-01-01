@@ -18,6 +18,7 @@ export default defineConfig({
       "test/bundle.test.ts",
       "test/creator-proposal-binding.test.ts",
       "test/engine-evals.test.ts",
+      "test/examples.test.ts",
       "test/engine-foundation.integration.test.ts",
       "test/engine-guardrails.test.ts",
       "test/engine-loop.test.ts",

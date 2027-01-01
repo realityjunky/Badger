@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "goal": "Check a synthetic CSV table with a bundled script and write a structured JSON summary.",
+  "skillCreatorIntent": "new-skill",
+  "defaultLocale": "en",
+  "skillSources": [
+    {
+      "name": "data-check",
+      "location": "skills/data-check",
+      "scripts": { "scripts/summarize.mjs": "local-writes" }
+    }
+  ],
+  "workflow": {
+    "kind": "workflow-kernel",
+    "name": "data-check",
+    "goal": "Check a synthetic CSV table with a bundled script and write a structured JSON summary.",
+    "customNodes": [
+      {
+        "id": "inspect",
+        "label": "Inspect records",
+        "kind": "action",
+        "responsibility": "Run the bundled script to summarize the CSV records into a structured JSON artifact.",
+        "implementation": {
+          "skill": "data-check",
+          "operation": "default",
+          "scope": "main"
+        },
+        "operations": ["require", "augment", "disable"],
+        "outputSchemas": ["summary.v1"],
+        "guardrails": []
+      }
+    ],
+    "outputSchemas": [
+      {
+        "id": "summary.v1",
+        "description": "Structured summary of the checked CSV records.",
+        "artifacts": [
+          {
+            "id": "summary",
+            "kind": "file",
+            "required": true,
+            "paths": ["outputs/summary.json"],
+            "validations": ["artifact-exists"],
+            "lifetime": "run"
+          }
+        ],
+        "evidence": [{ "id": "counts", "required": true }]
+      }
+    ]
+  }
+}

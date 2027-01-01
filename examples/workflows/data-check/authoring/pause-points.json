@@ -1,0 +1,28 @@
+{
+  "lane": "pause-points",
+  "status": "DONE",
+  "dispatchMode": "manual-file",
+  "claims": [
+    {
+      "id": "pause:decision-points",
+      "summary": "Recorded for the data-check example (pause:decision-points)."
+    },
+    {
+      "id": "pause:recovery",
+      "summary": "Recorded for the data-check example (pause:recovery)."
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "reference/decision-points.md",
+      "kind": "markdown",
+      "content": "# Decision Points\n\n## Classification\nEvery interruption is classified from the persisted state and the WorkflowProtocol. This workflow has no decision Node, so no declared choice waits for a person.\n\n### Genuine User Decisions\nNo genuine user decision exists in this workflow; the inspect Node runs automatically when WorkflowRuntime offers it.\n\n### Automatic Handling\nAutomatic handling covers deterministic retries, re-reading persisted state, and re-running the bundled script. Automatic handling is not a genuine user decision.\n\n### Stop Conditions\nA missing input table, a failed script, or an invalid record is a stop condition. Report the reason and the required recovery without inventing a route.\n\n### Manual Handoffs\nA manual handoff returns control to the responsible person when the input table cannot be read in the current process. It does not add an undeclared runtime action.\n\n### Declared Routes\nDeclared route default runs the single inspect Node. Write route: `default` when citing the route.\n"
+    },
+    {
+      "path": "reference/recovery.md",
+      "kind": "markdown",
+      "content": "# Recovery\n\nRecovery Authority: WorkflowRuntime. WorkflowRuntime remains the recovery authority and owns recovery; this reference only explains its persisted boundary.\n\n## State First\nStart from persisted state in a fresh process. Read the current Node, the Run revision, and any bounded finding before relying on remembered context.\n\n## Resume Procedure\nUse the persisted next step for the current Node. Reuse accepted artifact versions that remain bound to the same protocol and input hashes; do not ask the operator to repeat work that is already persisted.\n\n## Drift Handling\nIf the current Node, the input table, or the package identity has drifted, report the blocked reason and keep the last valid record. Correct the prerequisite, then re-enter the current Node and verify the next step from the fresh persisted state.\n\n## Manual Recovery\nWhen no automatic repair is safe, preserve the finding and hand the exact recovery requirement to the responsible person. Never select an artifact by recency or version guess, and never rewrite persisted Run state from prose.\n"
+    }
+  ],
+  "findings": []
+}

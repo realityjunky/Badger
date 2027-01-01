@@ -1,0 +1,28 @@
+{
+  "lane": "pause-points",
+  "status": "DONE",
+  "dispatchMode": "manual-file",
+  "claims": [
+    {
+      "id": "pause:decision-points",
+      "summary": "Recorded for the document-review example (pause:decision-points)."
+    },
+    {
+      "id": "pause:recovery",
+      "summary": "Recorded for the document-review example (pause:recovery)."
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "reference/decision-points.md",
+      "kind": "markdown",
+      "content": "# Decision Points\n\n## Classification\nEvery interruption is classified from the persisted state and the WorkflowProtocol, not from conversation momentum. The workflow has one decision, identified as decision: `review-gate` on the review Node.\n\n### Genuine User Decisions\nPause only when the declared options change the outcome. The declared choices are choice: `accept` and choice: `reject`, both belonging to decision: `review-gate` and both requiring a rationale from the reviewer.\n\n### Automatic Handling\nAutomatic handling covers deterministic retries, re-reading persisted state, and re-running the bundled checker. Automatic handling never becomes a genuine user decision and must not ask for confirmation.\n\n### Stop Conditions\nA missing draft, a missing notes artifact, or a failing checker with no safe repair is a stop condition. Report the reason and the required recovery without inventing a choice.\n\n### Manual Handoffs\nA manual handoff returns control to the responsible person when the reviewer decision cannot be answered in the current process. It does not add a hidden runtime action or an undeclared route.\n\n### Declared Routes\nDeclared route default runs the linear order extract -> review -> finalize. Write route: `default` when citing the route.\n"
+    },
+    {
+      "path": "reference/recovery.md",
+      "kind": "markdown",
+      "content": "# Recovery\n\nRecovery Authority: WorkflowRuntime. WorkflowRuntime remains the recovery authority and owns recovery; this reference only explains its persisted boundary.\n\n## State First\nStart from persisted state in a fresh process. Read the current Node, the Run revision, and any bounded finding before relying on remembered context.\n\n## Resume Procedure\nUse the persisted next step for the current Node. Reuse accepted decisions and artifact versions that remain bound to the same protocol and input hashes; do not ask the reviewer to repeat a decision that is already persisted.\n\n## Drift Handling\nIf the current Node, the source document, or the package identity has drifted, report the blocked reason and keep the last valid record. Correct the prerequisite, then re-enter only the affected Node and verify the next step from the fresh persisted state.\n\n## Manual Recovery\nWhen no automatic repair is safe, preserve the finding and hand the exact recovery requirement to the responsible person. Never select an artifact by recency or version guess, and never rewrite persisted Run state from prose.\n"
+    }
+  ],
+  "findings": []
+}

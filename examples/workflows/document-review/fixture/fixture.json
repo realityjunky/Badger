@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "description": "Synthetic Lantern Press draft reviewed through the installed document-review workflow.",
+  "expectations": [
+    {
+      "id": "notes-exists",
+      "type": "file-exists",
+      "path": "outputs/notes/review.md"
+    },
+    {
+      "id": "notes-owner",
+      "type": "text-contains",
+      "path": "outputs/notes/review.md",
+      "value": "Owner: Avery Quill"
+    },
+    {
+      "id": "report-exists",
+      "type": "file-exists",
+      "path": "outputs/review.md"
+    },
+    {
+      "id": "report-verdict",
+      "type": "text-contains",
+      "path": "outputs/review.md",
+      "value": "Verdict: PASS"
+    },
+    {
+      "id": "report-sha256",
+      "type": "file-sha256",
+      "path": "outputs/review.md",
+      "value": "d9fb4fec4f4167e3e8a5720fabb2f005147f3d5d0b9f6fe1d212f91584c2389e"
+    }
+  ]
+}

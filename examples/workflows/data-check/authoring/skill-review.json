@@ -1,0 +1,34 @@
+{
+  "lane": "skill-review",
+  "status": "DONE",
+  "dispatchMode": "manual-file",
+  "claims": [
+    {
+      "id": "review:skill-review",
+      "summary": "Recorded for the data-check example (review:skill-review)."
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "reference/skill-review.md",
+      "kind": "markdown",
+      "content": "# Skill Review\n\n## Contract Fit\nThe authored leaves follow the declared protocol: the inspect Node produces artifact summary.v1.summary under Output Schema summary.v1 with evidence counts, and no decision Node or choice is declared. Declared route default covers the single Node.\n\n## Usability\nThe entry Decision Core separates automatic handling, a genuine user decision, a stop condition, and a manual handoff. The Node guidance names its steps, evidence, red flags, and recovery path from persisted state without relying on conversation history.\n\n## Strengths\nThe example stays small while exercising a bundled script and a structured JSON artifact that a fixture hashes. Authored guidance leaves route and state ownership with WorkflowRuntime.\n\n## Findings\nNo blocking findings. Minor wording notes do not change protocol behavior; any blocking finding would reject the lane and require re-authoring before assembly.\n\nVerdict: approved; blocking findings: none.\n"
+    }
+  ],
+  "findings": [],
+  "review": {
+    "passed": true,
+    "evidenceSource": "deterministic-check-only",
+    "voters": 0,
+    "lenses": [
+      "contract-fit",
+      "usability",
+      "evidence-trace",
+      "self-consistency"
+    ],
+    "rounds": 1,
+    "findings": [],
+    "reviewedAt": "2026-12-15T00:00:00.000Z",
+    "reviewer": "example-author"
+  }
+}

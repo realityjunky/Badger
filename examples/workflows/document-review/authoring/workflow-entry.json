@@ -1,0 +1,19 @@
+{
+  "lane": "workflow-entry",
+  "status": "DONE",
+  "dispatchMode": "manual-file",
+  "claims": [
+    {
+      "id": "workflow-entry",
+      "summary": "Recorded for the document-review example (workflow-entry)."
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "SKILL.md",
+      "kind": "markdown",
+      "content": "## Decision Core\n\n### Automatic Node Detection\n1. Read the persisted state and the WorkflowRuntime continuation before acting; the current Node is the one named there, not the one you remember.\n2. Match the request topic to the current Node responsibility: extract notes first, then the review-gate decision, then the final report.\n3. If the request is outside the current Node scope, report the ordering conflict instead of guessing a route.\n\n### Resume And Drift\nOn every resume, read persisted state and the current files again. Never trust conversation history when the persisted current Node disagrees with it. A topic change or a changed draft means the current Node is re-confirmed from persisted state; if the source draft changed after notes were recorded, capture that drift as a finding instead of silently continuing.\n\n### Decision Classification And Decision Points\nClassify each interruption as a genuine user decision, automatic handling, a stop condition, or a manual handoff. Pause only for a genuine user decision, such as the declared decision review-gate with its choices choice: `accept` and choice: `reject`. Automatic handling covers deterministic retries and re-reading persisted state. A stop condition is a missing input or an unresolved finding; report its recovery requirement. A manual handoff returns control to the responsible person without adding an undeclared route.\n\n### Red Flags\n- Treating conversation history as the source of the current Node hides drift after a fresh process.\n- Treating a missing file as a genuine user decision creates an unnecessary pause; report the stop condition instead.\n- Loading a later Node or choosing a route outside WorkflowRuntime breaks the declared route: `default`\n"
+    }
+  ],
+  "findings": []
+}

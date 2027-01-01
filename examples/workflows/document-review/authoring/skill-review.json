@@ -1,0 +1,34 @@
+{
+  "lane": "skill-review",
+  "status": "DONE",
+  "dispatchMode": "manual-file",
+  "claims": [
+    {
+      "id": "review:skill-review",
+      "summary": "Recorded for the document-review example (review:skill-review)."
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "reference/skill-review.md",
+      "kind": "markdown",
+      "content": "# Skill Review\n\n## Contract Fit\nThe authored leaves follow the declared protocol: decision: `review-gate` on the review Node uses choices choice: `accept` and choice: `reject`; the notes artifact extract.v1.notes is captured in the decision scope; the report artifact report.v1.report is guarded by guardrail checklist. Output Schema extract.v1 and Output Schema report.v1 keep their artifact and evidence fields.\n\n## Usability\nThe entry Decision Core separates automatic handling, a genuine user decision, a stop condition, and a manual handoff. Each Node guidance names its steps, evidence, red flags, and recovery path from persisted state without relying on conversation history.\n\n## Strengths\nThe example stays small while covering multiple Nodes, a decision gate, an artifact handoff, and a bundled checker script. Authored guidance leaves route and state ownership with WorkflowRuntime.\n\n## Findings\nNo blocking findings. Minor wording notes do not change protocol behavior; any blocking finding would reject the lane and require re-authoring before assembly.\n\nVerdict: approved; blocking findings: none.\n"
+    }
+  ],
+  "findings": [],
+  "review": {
+    "passed": true,
+    "evidenceSource": "deterministic-check-only",
+    "voters": 0,
+    "lenses": [
+      "contract-fit",
+      "usability",
+      "evidence-trace",
+      "self-consistency"
+    ],
+    "rounds": 1,
+    "findings": [],
+    "reviewedAt": "2026-12-15T00:00:00.000Z",
+    "reviewer": "example-author"
+  }
+}
