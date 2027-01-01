@@ -2,7 +2,7 @@ import type { TrialRunReport } from "@realityjunky/badger";
 import type { WriteContext } from "./audit.js";
 import type { Queryable } from "./database/database.js";
 import type { ServiceDependencies } from "./dependencies.js";
-import { RequestError } from "./http/errors.js";
+import { RequestError } from "./errors.js";
 import type { RecordTransaction } from "./records.js";
 import { lockBlobStore, type BlobStore } from "./skills/blobs.js";
 import { toIsoString } from "./util.js";
