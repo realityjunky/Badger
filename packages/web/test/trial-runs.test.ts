@@ -1,7 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+import type { InboxItem } from "../src/api/inbox.js";
 import type { PublicationTrial } from "../src/api/publications.js";
+import { InboxItemLink } from "../src/inbox/InboxPanel.js";
 import { catalogs, message } from "../src/i18n/catalog.js";
 import {
   TrialAcceptConfirmation,
@@ -162,6 +165,36 @@ describe("publication trial runs on the dashboard", () => {
     expect(
       renderToStaticMarkup(createElement(TrialEvidence, { records: [] })),
     ).toBe("");
+  });
+
+  it("renders a trial-submitted inbox item as a trial awaiting acceptance, not an invalidated publication", () => {
+    const item: InboxItem = {
+      id: "item-trial",
+      workflowVersionId: "version-1",
+      workflowName: "Report workflow",
+      versionNumber: 3,
+      semanticVersion: null,
+      gate: "publication",
+      kind: "trial-submitted",
+      questionId: null,
+      questionText: null,
+      concernId: null,
+      concernText: null,
+      state: "unread",
+      revision: 1,
+      href: "/workflows/wf-1/versions/version-1#review-publication",
+      createdAt: "2026-11-01T10:00:00.000Z",
+    };
+    const markup = renderToStaticMarkup(
+      createElement(MemoryRouter, null, createElement(InboxItemLink, { item })),
+    );
+    expect(markup).toContain(
+      "Report workflow · v3: trial run submitted for acceptance",
+    );
+    expect(markup).not.toContain("publication readiness invalidated");
+    expect(markup).toContain(
+      'href="/workflows/wf-1/versions/version-1#review-publication"',
+    );
   });
 
   it("provides every trial message in English and Chinese", () => {

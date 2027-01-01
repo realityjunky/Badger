@@ -1,16 +1,107 @@
 import { Alert, Button, Input, Select, Space, Tag } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { EMPTY_INBOX_FILTERS } from "../api/inbox.js";
+import { EMPTY_INBOX_FILTERS, type InboxItem } from "../api/inbox.js";
 import { loadWorkflows, type WorkflowCatalog } from "../api/workflows.js";
 import { readBasePath } from "../app/paths.js";
 import { ReloadRecordsButton } from "../components/ReloadRecordsButton.js";
+import type { MessageId } from "../i18n/catalog.js";
 import { useI18n } from "../i18n/I18nContext.js";
 import { skillVersionCaption } from "../api/questionnaire.js";
 import { useLiveUpdates } from "../live/LiveUpdatesContext.js";
 import { useInbox } from "./InboxContext.js";
 import { useDemoMode } from "../app/DemoContext.js";
 import { workflowVersionLabel } from "../util/workflowVersion.js";
+
+/** The localized message and values that describe one inbox item. */
+export function inboxItemMessage(item: InboxItem): {
+  id: MessageId;
+  values: { name: string; version: string };
+} {
+  return {
+    id:
+      item.kind === "finding-updated"
+        ? "inbox.findingUpdated"
+        : item.kind === "package-published"
+          ? "inbox.packagePublished"
+          : item.kind === "script-effect-review"
+            ? item.gate === "script-effect-clarification"
+              ? "inbox.scriptEffectClarification"
+              : "inbox.scriptEffectReview"
+            : item.kind === "evaluation-finished"
+              ? "inbox.evaluationFinished"
+              : item.kind === "answer-submitted"
+                ? "inbox.answerSubmitted"
+                : item.kind === "job-submitted"
+                  ? "inbox.jobSubmitted"
+                  : item.kind === "concern-raised"
+                    ? "inbox.concernRaised"
+                    : item.kind === "restatement-ready"
+                      ? "inbox.restatementReady"
+                      : item.kind === "question-reopened"
+                        ? "inbox.questionReopened"
+                        : item.kind === "question-assigned"
+                          ? "inbox.questionAssigned"
+                          : item.kind === "trial-submitted"
+                            ? "inbox.trialSubmitted"
+                            : item.kind === "gate-ready"
+                              ? item.gate.startsWith("run:")
+                                ? "inbox.runGateReady"
+                                : item.gate === "publication"
+                                  ? "inbox.publicationReady"
+                                  : item.gate === "dossier"
+                                    ? "inbox.dossierReady"
+                                    : item.gate === "plan"
+                                      ? "inbox.planReady"
+                                      : item.gate === "proposal"
+                                        ? "inbox.proposalReady"
+                                        : "inbox.gateReady"
+                              : item.gate === "publication"
+                                ? "inbox.publicationInvalidated"
+                                : item.gate === "package"
+                                  ? "inbox.packageInvalidated"
+                                  : item.gate === "generation"
+                                    ? "inbox.generationInvalidated"
+                                    : item.gate === "dossier"
+                                      ? "inbox.dossierInvalidated"
+                                      : item.gate === "plan"
+                                        ? "inbox.planInvalidated"
+                                        : item.gate === "proposal"
+                                          ? "inbox.proposalInvalidated"
+                                          : "inbox.gateInvalidated",
+    values: {
+      name: item.skillSubject?.skillName ?? item.workflowName!,
+      version: item.skillSubject
+        ? skillVersionCaption(
+            item.skillSubject.versionHash,
+            item.skillSubject.label,
+          )
+        : workflowVersionLabel({
+            number: item.versionNumber!,
+            semanticVersion: item.semanticVersion,
+          }),
+    },
+  };
+}
+
+/** One inbox item's linked description, shared by the panel and its tests. */
+export function InboxItemLink({
+  item,
+  onClick,
+}: {
+  item: InboxItem;
+  onClick?: () => void;
+}) {
+  const { format } = useI18n();
+  const { id, values } = inboxItemMessage(item);
+  return (
+    <Link to={item.href} onClick={onClick}>
+      {format(id, values)}
+      {item.questionText !== null && ` · ${item.questionText}`}
+      {item.concernText !== null && ` · ${item.concernText}`}
+    </Link>
+  );
+}
 
 export function InboxPanel() {
   const demoMode = useDemoMode();
@@ -179,76 +270,12 @@ export function InboxPanel() {
         {page.items.map((item) => (
           <li key={item.id} className={`inbox-item inbox-item-${item.state}`}>
             <div>
-              <Link
-                to={item.href}
+              <InboxItemLink
+                item={item}
                 onClick={() => {
                   if (!demoMode && item.state === "unread") void mark(item);
                 }}
-              >
-                {format(
-                  item.kind === "finding-updated"
-                    ? "inbox.findingUpdated"
-                    : item.kind === "package-published"
-                      ? "inbox.packagePublished"
-                      : item.kind === "script-effect-review"
-                        ? item.gate === "script-effect-clarification"
-                          ? "inbox.scriptEffectClarification"
-                          : "inbox.scriptEffectReview"
-                        : item.kind === "evaluation-finished"
-                          ? "inbox.evaluationFinished"
-                          : item.kind === "answer-submitted"
-                            ? "inbox.answerSubmitted"
-                            : item.kind === "job-submitted"
-                              ? "inbox.jobSubmitted"
-                              : item.kind === "concern-raised"
-                                ? "inbox.concernRaised"
-                                : item.kind === "restatement-ready"
-                                  ? "inbox.restatementReady"
-                                  : item.kind === "question-reopened"
-                                    ? "inbox.questionReopened"
-                                    : item.kind === "question-assigned"
-                                      ? "inbox.questionAssigned"
-                                      : item.kind === "gate-ready"
-                                        ? item.gate.startsWith("run:")
-                                          ? "inbox.runGateReady"
-                                          : item.gate === "publication"
-                                            ? "inbox.publicationReady"
-                                            : item.gate === "dossier"
-                                              ? "inbox.dossierReady"
-                                              : item.gate === "plan"
-                                                ? "inbox.planReady"
-                                                : item.gate === "proposal"
-                                                  ? "inbox.proposalReady"
-                                                  : "inbox.gateReady"
-                                        : item.gate === "publication"
-                                          ? "inbox.publicationInvalidated"
-                                          : item.gate === "package"
-                                            ? "inbox.packageInvalidated"
-                                            : item.gate === "generation"
-                                              ? "inbox.generationInvalidated"
-                                              : item.gate === "dossier"
-                                                ? "inbox.dossierInvalidated"
-                                                : item.gate === "plan"
-                                                  ? "inbox.planInvalidated"
-                                                  : item.gate === "proposal"
-                                                    ? "inbox.proposalInvalidated"
-                                                    : "inbox.gateInvalidated",
-                  {
-                    name: item.skillSubject?.skillName ?? item.workflowName!,
-                    version: item.skillSubject
-                      ? skillVersionCaption(
-                          item.skillSubject.versionHash,
-                          item.skillSubject.label,
-                        )
-                      : workflowVersionLabel({
-                          number: item.versionNumber!,
-                          semanticVersion: item.semanticVersion,
-                        }),
-                  },
-                )}
-                {item.questionText !== null && ` · ${item.questionText}`}
-                {item.concernText !== null && ` · ${item.concernText}`}
-              </Link>
+              />
               <p className="muted">
                 {new Date(item.createdAt).toLocaleString(locale)}
               </p>

@@ -4,13 +4,15 @@ import { initializedFixture } from "./packages.js";
 import { engineer } from "./planning.js";
 import { reportLaneOutput } from "./authoring.js";
 
-/** An assembled report package, reached entirely through confirmed HTTP actions. */
-export async function assembledFixture(
+/**
+ * Runs one generation, its authoring waves, and assembly for a prepared
+ * fixture. A second call with the same fixture regenerates the package.
+ */
+export async function generateAndAssemble(
   service: TestService,
-  configurePlan?: Parameters<typeof initializedFixture>[1],
-  nodeIds?: readonly string[],
+  fixture: Awaited<ReturnType<typeof initializedFixture>>,
+  options: { secret?: string; suffix: string },
 ) {
-  const fixture = await initializedFixture(service, configurePlan, nodeIds);
   const { call, base, approve } = fixture;
   const before = await call(`${base}/package`);
   const { confirmation } = await approve("generation");
@@ -21,23 +23,28 @@ export async function assembledFixture(
       confirmed: true,
       confirmationHash: confirmation.confirmationHash,
       stateHash: before.currentStateHash,
-      requestId: "generate-evaluation",
+      requestId: `generate-${options.suffix}`,
     },
     engineer,
     202,
   );
   await service.worker().runOnce();
-  const { secret } = await call(
-    "/me/tokens",
-    "POST",
-    {
-      workflowRoles: await tokenRoles(service, engineer),
-      name: "evaluation-authoring",
-      scopes: ["engineer"],
-    },
-    engineer,
-    201,
-  );
+  let secret = options.secret;
+  if (secret === undefined) {
+    secret = (
+      await call(
+        "/me/tokens",
+        "POST",
+        {
+          workflowRoles: await tokenRoles(service, engineer),
+          name: `evaluation-authoring-${options.suffix}`,
+          scopes: ["engineer"],
+        },
+        engineer,
+        201,
+      )
+    ).secret;
+  }
   for (let wave = 0; wave < 3; wave++) {
     const { jobs } = await call(
       `${base}/package/authoring-jobs`,
@@ -114,7 +121,7 @@ export async function assembledFixture(
         ...decision,
         confirmed: true,
         confirmationHash: preview.confirmationHash,
-        requestId: `accept-evaluation-${job.laneId}`,
+        requestId: `accept-${options.suffix}-${job.laneId}`,
       });
     }
   }
@@ -126,7 +133,20 @@ export async function assembledFixture(
   const assembled = await call(`${base}/package/assemble`, "POST", {
     confirmed: true,
     confirmationHash: preview.confirmationHash,
-    requestId: "assemble-evaluation",
+    requestId: `assemble-${options.suffix}`,
+  });
+  return { assembled, secret };
+}
+
+/** An assembled report package, reached entirely through confirmed HTTP actions. */
+export async function assembledFixture(
+  service: TestService,
+  configurePlan?: Parameters<typeof initializedFixture>[1],
+  nodeIds?: readonly string[],
+) {
+  const fixture = await initializedFixture(service, configurePlan, nodeIds);
+  const { assembled, secret } = await generateAndAssemble(service, fixture, {
+    suffix: "evaluation",
   });
   return { ...fixture, assembled, secret };
 }
