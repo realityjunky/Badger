@@ -12,6 +12,7 @@ export default defineConfig({
     include: [
       "test/dashboard-navigation.test.ts",
       "test/demo.test.ts",
+      "test/findings.test.ts",
       "test/invitation-delivery.test.ts",
       "test/local-mode.test.ts",
       "test/preferences.test.ts",
